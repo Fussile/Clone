@@ -34,6 +34,20 @@ def fitted_sections(folder, name):
 
 def dress_gltf(folder, name, path, glb):
     model, binary = glb["read_glb"](path)
+    candidates = []
+    for mesh in model["meshes"]:
+        kept = [p for p in mesh["primitives"] if not model["materials"][p["material"]]["name"].startswith("Viewmodel")]
+        if len(kept) < len(mesh["primitives"]):
+            mesh["primitives"] = kept
+            candidates.append(mesh)
+    if len(candidates) != 1:
+        raise ValueError(f"Expected one animated arms mesh in {name}")
+    append_sections(model, binary, candidates[0], fitted_sections(folder,name), name)
+    binary.extend(bytes(-len(binary) % 4))
+    glb["write_glb"](path, model, binary)
+
+
+def append_sections(model, binary, mesh, sections, name):
     model.setdefault("textures", [])
     model.setdefault("images", [])
     textures = {}
@@ -54,15 +68,7 @@ def dress_gltf(folder, name, path, glb):
                                    "max": list(map(max, zip(*values)))})
         return len(model["accessors"]) - 1
 
-    candidates = []
-    for mesh in model["meshes"]:
-        kept = [p for p in mesh["primitives"] if not model["materials"][p["material"]]["name"].startswith("Viewmodel")]
-        if len(kept) < len(mesh["primitives"]):
-            mesh["primitives"] = kept
-            candidates.append(mesh)
-    if len(candidates) != 1:
-        raise ValueError(f"Expected one animated arms mesh in {name}")
-    for section, texture, attrs, indices in fitted_sections(folder, name):
+    for section, texture, attrs, indices in sections:
         # These two holds put the open shoulder ends in front of the camera.
         # The forearm surface already reaches the lower edge of the view.
         if name in ("Sidearm", "ScrapRifle") and section == "ViewmodelUpperSleeves":
@@ -75,10 +81,8 @@ def dress_gltf(folder, name, path, glb):
             "baseColorTexture": {"index": textures[texture]}, "metallicFactor": 0, "roughnessFactor": .62}})
         channels = {key: accessor(values, 5123 if key == "JOINTS_0" else 5126, f"VEC{len(values[0])}")
                     for key, values in attrs.items()}
-        candidates[0]["primitives"].append({"attributes": channels, "material": len(model["materials"])-1,
+        mesh["primitives"].append({"attributes": channels, "material": len(model["materials"])-1,
                                              "indices": accessor([(i,) for i in indices], 5123, "SCALAR")})
-    binary.extend(bytes(-len(binary) % 4))
-    glb["write_glb"](path, model, binary)
 
 
 def dress_usd(folder, name, rig):

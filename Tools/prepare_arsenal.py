@@ -188,7 +188,7 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
             return f"{dest}/{name}/Actions"
         if name in ("Sidearm", "ScrapRifle", "Sniper"):
             return f"{dest}/{name}/FittedArms"
-        return f"{dest}/{name}/PlayerArms"
+        return f"{dest}/{name}/HeldHands" if name=="Makarov" else f"{dest}/{name}/PlayerArms"
 
     def prepare_base(name, rig_name, takes, donor, prop, extra):
         directory = rig_dir(name)
@@ -227,6 +227,17 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
                     del node["mesh"]
                     node.pop("skin", None)
         section_tools["split_props"](model, binary, name, view=True)
+        if name == "Makarov":
+            # Both mesh nodes have the same parent, identity transform and skin.
+            # A single mesh prevents Interchange assigning Rig0 to the pistol alone.
+            prop, hands = [node for node in model["nodes"] if "mesh" in node]
+            if prop["skin"] != hands["skin"] or any(k in n for n in (prop,hands) for k in ("matrix","translation","rotation","scale")):
+                raise ValueError("Makarov grip and receiver must share bind space")
+            mesh = model["meshes"][prop["mesh"]]
+            mesh["primitives"].extend(model["meshes"][hands.pop("mesh")]["primitives"])
+            hands.pop("skin")
+            prop["mesh"] = 0
+            model["meshes"] = [mesh]
         joint_name = "Body_015" if name == "Makarov" else "Body_057"
         joint = next(i for i, node in enumerate(model["nodes"]) if node.get("name") == joint_name)
         markers = ((0,.056,-.06), (0,.056,.10), (0,.077,-.06)) if name == "Makarov" else (

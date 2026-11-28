@@ -33,6 +33,7 @@ class ASurvivalCharacter : public ACharacter
 public:
     ASurvivalCharacter();
     FString BicyclePrompt() const;
+    FString AttachmentFitSummary() const;
     void CloseBicycleMenu();
 
 
@@ -134,6 +135,13 @@ private:
     TArray<TObjectPtr<USpotLightComponent>> AttachmentLights;
     bool bHighOpticZoom = false;
     void RefreshAttachments();
+    FTransform AttachmentOffset(int32 Model,int32 Mod) const;
+    void ToggleAttachmentFitting();
+    void UpdateAttachmentFitting();
+    int32 FitModel=INDEX_NONE;
+    int32 FitMod=INDEX_NONE;
+    TMap<int32,FTransform> FitDraft;
+    FString FitStatus;
     void UpdateFirearmModel();
     FVector RifleCameraPose = FVector::ZeroVector;
     struct FRifleClearancePoint

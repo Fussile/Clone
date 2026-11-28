@@ -65,7 +65,7 @@ UStaticMesh* FirearmWorldMesh(int32 Model)
 {
     if (Model < 0 || Model >= UE_ARRAY_COUNT(Arsenal)) return nullptr;
     const TCHAR* AssetName = Model == 0 ? TEXT("Sidearm") : Model == 1 ? TEXT("Sniper") : Arsenal[Model].Asset;
-    const TCHAR* Directory = IsFieldWeapon(Arsenal[Model].Family) ? TEXT("Field") : Model == 5 || Model == 7 || Model == 8 ? TEXT("BareSurface") :
+    const TCHAR* Directory = IsFieldWeapon(Arsenal[Model].Family) ? TEXT("FieldHands") : Model == 5 || Model == 7 || Model == 8 ? TEXT("BareSurface") :
         Model == 3 || Model >= 5 ? TEXT("UnifiedSurface") :
         Model == 2 ? TEXT("WeaponSurface") : TEXT("Assembly/Geometry");
     const FString Path = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/World.World"), AssetName, Directory);
@@ -236,6 +236,9 @@ void ASurvivalCharacter::BeginPlay()
 void ASurvivalCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+#if WITH_EDITOR
+    UpdateAttachmentFitting();
+#endif
     BikeTick();
     if (HasAuthority() && HealthPoints > 0)
     {
@@ -330,6 +333,9 @@ void ASurvivalCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 {
     Super::SetupPlayerInputComponent(PlayerInputComponent);
     PlayerInputComponent->BindAxis(TEXT("SwimVertical"), this, &ASurvivalCharacter::SwimVertical);
+#if WITH_EDITOR
+    PlayerInputComponent->BindKey(EKeys::F7, IE_Pressed, this, &ASurvivalCharacter::ToggleAttachmentFitting);
+#endif
     PlayerInputComponent->BindAxis(TEXT("MoveForward"), this, &ASurvivalCharacter::MoveForward);
     PlayerInputComponent->BindAxis(TEXT("MoveRight"), this, &ASurvivalCharacter::MoveRight);
     PlayerInputComponent->BindAxis(TEXT("Turn"), this, &APawn::AddControllerYawInput);
@@ -1344,7 +1350,7 @@ void ASurvivalCharacter::UpdateFirearmModel()
     };
     if (IsFieldWeapon(Active.Item))
     {
-        const FString Directory = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/Field/"), Arsenal[Model].Asset);
+        const FString Directory = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/FieldHands/"), Arsenal[Model].Asset);
         auto* Rig = LoadObject<USkeletalMesh>(nullptr, *(Directory + TEXT("Rig0.Rig0")), nullptr, LOAD_NoWarn);
         RifleHold = LoadObject<UAnimSequence>(nullptr, *(Directory + TEXT("Presentation0.Presentation0")), nullptr, LOAD_NoWarn);
         if (!Rig || !RifleHold || !Surface)
@@ -1353,6 +1359,7 @@ void ASurvivalCharacter::UpdateFirearmModel()
             return;
         }
         View->SetSkeletalMesh(Rig);
+        RefreshViewmodelGear(View);
         View->PlayAnimation(RifleHold, false);
         View->SetPlayRate(0.f);
         View->SetPosition(0.f, false);
@@ -1379,7 +1386,7 @@ void ASurvivalCharacter::UpdateFirearmModel()
     const auto Path = [Model](const TCHAR* Name)
     {
         const TCHAR* Folder = Model == 3 || Model >= 5 ? TEXT("Actions") :
-            Model == 4 ? TEXT("FittedArms") : TEXT("PlayerArms");
+            Model == 4 ? TEXT("FittedArms") : TEXT("HeldHands");
         return FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/%s.%s"), Arsenal[Model].Asset, Folder, Name, Name);
     };
     auto* Rig = LoadObject<USkeletalMesh>(nullptr, *Path(TEXT("Rig0")), nullptr, LOAD_NoWarn);
@@ -3556,7 +3563,15 @@ void ASurvivalCharacter::RefreshAttachments()
     const int32 InstanceId = GetWeaponId(Weapon);
     if (!WeaponItems.IsValidIndex(InstanceId)) return;
     const auto& Assembly = WeaponItems[InstanceId].Assembly;
-    const bool bFactoryScope = HasWeaponMod(Weapon, FactoryScope);
+    const int32 GunModel=FirearmIndex(Weapon,WeaponItems[InstanceId].Firearm);
+    const bool bFitting=!bPreview && GunModel==FitModel && FitMod!=INDEX_NONE;
+    const auto ShowMod=[&](int32 Index)
+    {
+        if (bFitting && WeaponMods[Index].Slot==WeaponMods[FitMod].Slot) return Index==FitMod;
+        return HasWeaponMod(Weapon,Index);
+    };
+    const bool bFactoryScope=ShowMod(FactoryScope);
+    const bool bMoveScope=bFactoryScope && !AttachmentOffset(GunModel,FactoryScope).Equals(FTransform::Identity);
     // Material sections retain the authored skin weights and move with the animation.
     const auto ApplySections = [&](UMeshComponent* Component)
     {
@@ -3585,7 +3600,7 @@ void ASurvivalCharacter::RefreshAttachments()
             if (Prefix == INDEX_NONE || Name.Len() <= Prefix + 7) continue;
             const int32 Slot = Name[Prefix + 7] - '0';
             if (Slot < 0 || Slot > 4) continue;
-            const bool bInstalled = Slot == 4 ? bFactoryScope : Assembly.GetPartQuality(Slot) > 0;
+            const bool bInstalled = Slot == 4 ? (bFactoryScope && !bMoveScope) : Assembly.GetPartQuality(Slot) > 0;
             Component->SetMaterial(Index, bInstalled ? nullptr : Hidden);
         }
     };
@@ -3610,8 +3625,10 @@ void ASurvivalCharacter::RefreshAttachments()
         Parent->GetSocketLocation(TEXT("MountMuzzle"))) / FirearmLength[FirearmIndex(Weapon, WeaponItems[InstanceId].Firearm)];
     constexpr const TCHAR* MountNames[] = {TEXT("MountOptic"), TEXT("MountMuzzle"), TEXT("MountLaser"),
         TEXT("MountMagazine"), TEXT("MountLight"), TEXT("MountUnderbarrel"), TEXT("MountSling"), TEXT("MountAction"), TEXT("MountStock")};
-    auto Mount = [&](const FWeaponModDefinition& Mod, const TCHAR* Asset)
+    auto Mount = [&](int32 Index, const TCHAR* Asset)
     {
+        const auto& Mod=WeaponMods[Index];
+        const FTransform Offset=AttachmentOffset(GunModel,Index);
         const FName Bone(MountNames[static_cast<int32>(Mod.Slot)]);
         const FTransform Anchor = Parent->GetSocketTransform(Bone);
         auto* Part = NewObject<UStaticMeshComponent>(this);
@@ -3644,7 +3661,29 @@ void ASurvivalCharacter::RefreshAttachments()
         default: break;
         }
         const FQuat Frame = Anchor.GetRotation();
-        const FTransform Target(Frame * Orient, Anchor.GetLocation() - Frame.RotateVector(Contact), Scale);
+        const FQuat Fitted=Frame*Offset.GetRotation();
+        FTransform Target(Fitted*Orient, Anchor.GetLocation()+Frame.RotateVector(Offset.GetTranslation()*Cm)
+            - Fitted.RotateVector(Contact),Scale);
+        if (Index==FactoryScope && Model && Model->GetStaticMesh())
+        {
+            // Retain the authored scope geometry and pivot relative to the optic socket.
+            Part->SetStaticMesh(Model->GetStaticMesh());
+            const FTransform Socket=Model->GetSocketTransform(Bone,RTS_Component);
+            const double SourceLength=FVector::Dist(Model->GetSocketTransform(TEXT("MountRear"),RTS_Component).GetLocation(),
+                Model->GetSocketTransform(TEXT("MountMuzzle"),RTS_Component).GetLocation());
+            const double Fit=Cm*FirearmLength[GunModel]/FMath::Max(.001,SourceLength);
+            const FQuat Rot=Fitted*Socket.GetRotation().Inverse();
+            Target=FTransform(Rot,Anchor.GetLocation()+Frame.RotateVector(Offset.GetTranslation()*Cm)
+                - Rot.RotateVector(Socket.GetLocation()*Fit),FVector(Fit));
+            auto* Hidden=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Art/Crossroads/Arsenal/M_RemovedPart.M_RemovedPart"));
+            const auto Slots=Part->GetMaterialSlotNames();
+            for (int32 I=0; I<Slots.Num(); ++I)
+            {
+                const auto* Original=Part->GetStaticMesh()->GetMaterial(I);
+                const bool Scope=Slots[I].ToString().Contains(TEXT("GunPart4")) || (Original && Original->GetName().Contains(TEXT("GunPart4")));
+                Part->SetMaterial(I,Scope ? nullptr : Hidden);
+            }
+        }
         Part->SetRelativeTransform(Target.GetRelativeTransform(Anchor));
         Part->SetVisibleInSceneCaptureOnly(bPreview);
         Part->SetOnlyOwnerSee(bViewmodel);
@@ -3653,9 +3692,9 @@ void ASurvivalCharacter::RefreshAttachments()
         if (bPreview) PortraitCapture->ShowOnlyComponent(Part);
     };
     for (int32 Index=0; Index<UE_ARRAY_COUNT(WeaponMods); ++Index)
-        if (HasWeaponMod(Weapon,Index))
+        if (ShowMod(Index))
         {
-            if (Index == FactoryScope || Index == BurstTrigger || Index == AutoTrigger || Index == BowBinding || Index == KnifeWrap || Index == KnifeBalance) continue;
+            if ((Index == FactoryScope && !bMoveScope) || Index == BurstTrigger || Index == AutoTrigger || Index == BowBinding || Index == KnifeWrap || Index == KnifeBalance) continue;
             const auto& Mod = WeaponMods[Index];
             const TCHAR* Art = nullptr;
             if (Index == Suppressor) Art = bRifle ? TEXT("SuppressorRifle") : TEXT("SuppressorPistol");
@@ -3668,7 +3707,7 @@ void ASurvivalCharacter::RefreshAttachments()
             else if (Index == ReflexSight || Index == BowSight) Art = TEXT("ReflexSight");
             else if (Index == ThermalSight) Art = TEXT("ThermalSight");
             else if (Mod.Slot == EWeaponMount::Laser || Index == IRIlluminator) Art = TEXT("PEQ15");
-            Mount(Mod, Art);
+            Mount(Index, Art);
             const bool bLaser = Mod.Slot == EWeaponMount::Laser;
             if (bPreview || !IsLocallyControlled() || (!bLaser && Mod.Slot != EWeaponMount::Light)) continue;
             const bool bInfrared = Index == IRLaser || Index == IRIlluminator;
@@ -3680,6 +3719,10 @@ void ASurvivalCharacter::RefreshAttachments()
             })) continue;
             auto* Light = NewObject<USpotLightComponent>(this);
             Light->SetupAttachment(Parent, FName(MountNames[static_cast<int32>(Mod.Slot)]));
+            const FTransform Offset=AttachmentOffset(GunModel,Index);
+            const FTransform Anchor=Parent->GetSocketTransform(FName(MountNames[static_cast<int32>(Mod.Slot)]));
+            Light->SetRelativeLocation(Anchor.InverseTransformVector(Anchor.GetRotation().RotateVector(Offset.GetTranslation()*Cm)));
+            Light->SetRelativeRotation(Offset.GetRotation());
             Light->SetCastShadows(false);
             Light->SetAttenuationRadius(bLaser ? 3500.f : 1800.f);
             Light->SetInnerConeAngle(bLaser ? .2f : 10.f);
