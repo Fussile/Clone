@@ -67,9 +67,9 @@ FVector ASurvivalStation::Extent(ESurvivalItem Kind)
     }
 }
 
-void ASurvivalStation::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Props) const
+void ASurvivalStation::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-    Super::GetLifetimeReplicatedProps(Props);
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ASurvivalStation, Kit);
     DOREPLIFETIME(ASurvivalStation, InstalledMask);
 }

@@ -607,9 +607,9 @@ void ASurvivalBuildChunk::ReceivePlayerPieces()
     RebuildSolids();
 }
 
-void ASurvivalBuildChunk::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Props) const
+void ASurvivalBuildChunk::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-    Super::GetLifetimeReplicatedProps(Props);
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ASurvivalBuildChunk, PlayerPieces);
     DOREPLIFETIME(ASurvivalBuildChunk, Plans);
 }
