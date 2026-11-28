@@ -9,6 +9,7 @@
 #include "SurvivalSupplyCrate.h"
 #include "SurvivalCharacter.generated.h"
 
+class ASurvivalPower;
 class ASurvivalBicycle;
 class ASurvivalStation;
 class ASurvivalSidearm;
@@ -228,6 +229,18 @@ protected:
 private:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     UPROPERTY(Replicated) TArray<int32> CarriedBikeParts;
+    UPROPERTY(Replicated) TArray<int32> ScooterPouch;
+    UPROPERTY(Replicated) float PouchCharge=0;
+    UPROPERTY(Replicated) int32 PowerKit=-1;
+    float PackedFuel=0;
+    UPROPERTY(Replicated) TObjectPtr<ASurvivalPower> WireStart;
+    void PlaceElectrical();
+    bool PowerInteract(const FHitResult& Hit);
+    FString PowerPrompt() const;
+    void ReleaseJumpOrBrake();
+    UFUNCTION(Server,Reliable) void ServerScooterBrake(bool bHeld);
+    UFUNCTION(Server,Reliable) void ServerPlaceElectrical(FVector_NetQuantize10 Point);
+    UFUNCTION(Server,Reliable) void ServerPowerInteract(ASurvivalPower* Device,FVector_NetQuantize10 Point,uint8 Action);
     UFUNCTION() void OnRep_MountedBike();
     UPROPERTY(ReplicatedUsing=OnRep_MountedBike) TObjectPtr<ASurvivalBicycle> MountedBike;
     TWeakObjectPtr<ASurvivalBicycle> TargetBike;

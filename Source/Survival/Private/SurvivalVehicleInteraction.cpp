@@ -1,5 +1,6 @@
 #include "SurvivalCharacter.h"
 #include "SurvivalBicycle.h"
+#include "SurvivalPower.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -54,15 +55,19 @@ bool ASurvivalCharacter::CanReachBike(const ASurvivalBicycle* Bike, FVector Poin
 }
 FString ASurvivalCharacter::BicyclePrompt() const
 {
+    if (MountedBike && MountedBike->IsElectric())
+        return FString::Printf(TEXT("Scooter   %.0f%%   [Space] Brake   [E] Dismount"),100.f*MountedBike->Charge/FMath::Max(1.f,ScooterPower::Capacity(MountedBike->Parts[3])));
     if (MountedBike) return TEXT("[E] Dismount");
     if (BikeWidget || bBuildMode || bInventoryOpen || HasOpenContainer()) return {};
     FHitResult Hit;
+    const FString Electrical=PowerPrompt();
+    if (!Electrical.IsEmpty()) return Electrical;
     if (!FindWorldAimHit(Reach,Hit) || !HasReachTo(Hit.ImpactPoint,Reach)) return {};
     const auto* Bike=Cast<ASurvivalBicycle>(Hit.GetActor());
     if (!Bike) return {};
-    if (Bike->Rider) return TEXT("Bicycle (occupied)");
-    if (!Bike->CanAccess(*this)) return TEXT("Bicycle (locked)");
-    return TEXT("Bicycle   [E] Board   [Hold E] Options");
+    if (Bike->Rider) return FString(Bike->VehicleName())+TEXT(" (occupied)");
+    if (!Bike->CanAccess(*this)) return FString(Bike->VehicleName())+TEXT(" (locked)");
+    return FString(Bike->VehicleName())+TEXT("   [E] Board   [Hold E] Options");
 }
 void ASurvivalCharacter::ReleaseInteract()
 {
@@ -146,26 +151,29 @@ void ASurvivalCharacter::OpenBikePage(int32 Page)
     }
     else
     {
-        const FString Title=Page==2 ? FString::Printf(TEXT("Bicycle trunk   |   %d unit capacity"),Bike->CargoLimit())
-            : FString::Printf(TEXT("Bicycle hood   |   Quality %d   |   %d expansion slots"),Bike->Quality(),Bike->ExpansionSlots());
+        const FString Title=Page==2 ? FString::Printf(TEXT("%s trunk   |   %d unit capacity"),Bike->VehicleName(),Bike->CargoLimit())
+            : FString::Printf(TEXT("%s hood   |   Quality %d   |   %d expansion slots"),Bike->VehicleName(),Bike->Quality(),Bike->ExpansionSlots());
         Rows->AddSlot().AutoHeight().Padding(6)[SNew(STextBlock).Text(FText::FromString(Title))];
         TSharedRef<SScrollBox> List=SNew(SScrollBox);
         Rows->AddSlot().AutoHeight()[SNew(SBox).MaxDesiredHeight(360)[List]];
         if (Page==3)
         {
+            const auto& Pouch=Bike->IsElectric() ? ScooterPouch : CarriedBikeParts;
+            if (Bike->IsElectric())
+                List->AddSlot()[SNew(STextBlock).Text(FText::FromString(FString::Printf(TEXT("Battery   %.1f / %.1f   |   Carry battery, then [P] to place"),Bike->Charge,ScooterPower::Capacity(Bike->Parts[3]))))];
             for (int32 I=0; I<Bike->PartCount; ++I)
             {
-                if (!Bike->Parts.IsValidIndex(I) || !Bike->Spares.IsValidIndex(I) || !CarriedBikeParts.IsValidIndex(I)) continue;
-                const int32 Spare=CarriedBikeParts[I] ? CarriedBikeParts[I] : Bike->Spares[I];
+                if (!Bike->Parts.IsValidIndex(I) || !Bike->Spares.IsValidIndex(I) || !Pouch.IsValidIndex(I)) continue;
+                const int32 Spare=Pouch[I] ? Pouch[I] : Bike->Spares[I];
                 const FString Label=FString::Printf(TEXT("%s   Q%d    /    Fit Q%d"),Bike->PartName(I),Bike->Parts[I],Spare);
                 List->AddSlot()[SNew(SHorizontalBox)
                     +SHorizontalBox::Slot()[Button(Label,Exchange,I,Spare>0)]
-                    +SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Carry part"),Remove,I,Bike->Parts[I]>0 && Bike->Mods==0 && !CarriedBikeParts[I])]];
+                    +SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Carry part"),Remove,I,Bike->Parts[I]>0 && (Bike->Mods==0 || (Bike->IsElectric() && I==3)) && !Pouch[I])]];
             }
             List->AddSlot()[SNew(STextBlock).Text(FText::FromString(TEXT("Expansion kits are stored in the trunk.")))];
             for (int32 I=0; I<Bike->ModCount; ++I)
             {
-                const bool Open=I<Bike->ExpansionSlots();
+                const bool Open=I<Bike->ExpansionSlots() || (Bike->Mods & (1<<I));
                 const FString Label=FString::Printf(TEXT("%s   /   %s"),Bike->ModName(I),Open ?
                     ((Bike->Mods & (1<<I)) ? TEXT("Uninstall") : TEXT("Install")) : (I==0 ? TEXT("Requires Q250") : TEXT("Requires Q850")));
                 List->AddSlot()[Button(Label,Exchange,Bike->PartCount+I,Open)];
@@ -234,6 +242,17 @@ void ASurvivalCharacter::ServerBikeAction_Implementation(ASurvivalBicycle* Bike,
         SetActorLocation(Bike->GetActorLocation()+FVector::UpVector*36,true);
         Bike->Mount(*this); MountedBike=Bike; OnRep_MountedBike(); ForceNetUpdate();
     }
-    if ((Action==Exchange || Action==Remove) && Bike->Revision==Revision && !Bike->Service(Slot,Action==Remove,CarriedBikeParts))
-        if (auto* PC=Cast<APlayerController>(Controller)) PC->ClientMessage(TEXT("Unload cargo or remove incompatible mods first."));
+    if ((Action!=Exchange && Action!=Remove) || Bike->Revision!=Revision) return;
+    auto& Pouch=Bike->IsElectric() ? ScooterPouch : CarriedBikeParts;
+    const bool bFromPouch=Slot==3 && (Action==Remove || Pouch[3]>0);
+    if (Bike->Service(Slot,Action==Remove,Pouch))
+    {
+        if (Bike->IsElectric() && Slot==3)
+        {
+            float& Other=bFromPouch ? PouchCharge : Bike->SpareCharge;
+            Swap(Other,Bike->Charge);
+            Bike->ForceNetUpdate(); ForceNetUpdate();
+        }
+    }
+    else if (auto* PC=Cast<APlayerController>(Controller)) PC->ClientMessage(TEXT("Unload cargo or remove incompatible mods first."));
 }

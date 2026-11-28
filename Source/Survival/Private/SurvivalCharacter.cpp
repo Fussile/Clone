@@ -1,5 +1,6 @@
 #include "SurvivalCharacter.h"
 #include "SurvivalBicycle.h"
+#include "SurvivalPower.h"
 #include "WaterBodyActor.h"
 #include "WaterBodyComponent.h"
 #include "SurvivalStation.h"
@@ -97,6 +98,7 @@ const FName ViewmodelGripBone(TEXT("PBody_058"));
 
 ASurvivalCharacter::ASurvivalCharacter()
 {
+    ScooterPouch.Init(0, ASurvivalBicycle::PartCount);
     CarriedBikeParts.Init(0, ASurvivalBicycle::PartCount);
     Pack.SetNum(PackSize);
     PrimaryActorTick.bCanEverTick = true;
@@ -333,7 +335,8 @@ void ASurvivalCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
     PlayerInputComponent->BindAxis(TEXT("Turn"), this, &APawn::AddControllerYawInput);
     PlayerInputComponent->BindAxis(TEXT("LookUp"), this, &APawn::AddControllerPitchInput);
     PlayerInputComponent->BindAction(TEXT("Jump"), IE_Pressed, this, &ASurvivalCharacter::StartJump);
-    PlayerInputComponent->BindAction(TEXT("Jump"), IE_Released, this, &ACharacter::StopJumping);
+    PlayerInputComponent->BindAction(TEXT("Jump"), IE_Released, this, &ASurvivalCharacter::ReleaseJumpOrBrake);
+    PlayerInputComponent->BindAction(TEXT("PlaceElectrical"),IE_Pressed,this,&ASurvivalCharacter::PlaceElectrical);
     PlayerInputComponent->BindAction(TEXT("Sprint"), IE_Pressed, this, &ASurvivalCharacter::StartSprint);
     PlayerInputComponent->BindAction(TEXT("Sprint"), IE_Released, this, &ASurvivalCharacter::StopSprint);
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -472,6 +475,7 @@ void ASurvivalCharacter::MoveRight(float Value)
 
 void ASurvivalCharacter::StartJump()
 {
+    if (MountedBike && MountedBike->IsElectric()) { ServerScooterBrake(true); return; }
     if (MountedBike) return;
     if (!bWaterSwimming && !bIsCrouched && !bInventoryOpen)
     {
@@ -1084,6 +1088,7 @@ void ASurvivalCharacter::Interact()
     FHitResult BikeHit;
     if (!bBuildMode && FindWorldAimHit(InteractReach, BikeHit) && HasReachTo(BikeHit.ImpactPoint, InteractReach))
     {
+        if (PowerInteract(BikeHit)) return;
         if (auto* Bike = Cast<ASurvivalBicycle>(BikeHit.GetActor()))
         {
             TargetBike = Bike;
@@ -3161,6 +3166,10 @@ void ASurvivalCharacter::Dismantle()
 void ASurvivalCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME_CONDITION(ASurvivalCharacter, ScooterPouch, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ASurvivalCharacter, PouchCharge, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ASurvivalCharacter, PowerKit, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ASurvivalCharacter, WireStart, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, CarriedBikeParts, COND_OwnerOnly);
     DOREPLIFETIME(ASurvivalCharacter, MountedBike);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, OwnedGear, COND_OwnerOnly);

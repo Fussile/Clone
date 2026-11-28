@@ -16,8 +16,10 @@ public:
     ASurvivalBicycle();
     static constexpr int32 PartCount = 4;
     static constexpr int32 ModCount = 2;
-    static const TCHAR* PartName(int32 Slot);
-    static const TCHAR* ModName(int32 Slot);
+    bool IsElectric() const { return bElectric; }
+    const TCHAR* VehicleName() const { return bElectric ? TEXT("Electric scooter") : TEXT("Bicycle"); }
+    const TCHAR* PartName(int32 Slot) const;
+    const TCHAR* ModName(int32 Slot) const;
     static bool AcceptsCargo(ESurvivalItem Item);
     int32 Quality() const;
     int32 ExpansionSlots() const;
@@ -35,13 +37,32 @@ public:
     UPROPERTY(EditAnywhere, ReplicatedUsing=RefreshParts, Category="Bicycle") TArray<int32> Parts;
     UPROPERTY(EditAnywhere, Replicated, Category="Bicycle") TArray<int32> Spares;
     UPROPERTY(Replicated) int32 Revision = 0;
-    UPROPERTY(Replicated) uint8 Mods = 0;
+    UPROPERTY(ReplicatedUsing=RefreshParts) uint8 Mods = 0;
     UPROPERTY(Replicated) TArray<int32> Cargo;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    UPROPERTY(Replicated) float Charge=0.f;
+    UPROPERTY(Replicated) bool bBraking=false;
+    float SpareCharge=0.f;
+protected:
+    explicit ASurvivalBicycle(bool bScooter);
 private:
+    bool bElectric=false;
+    float LastSpeed=0.f;
+    float RegenReserve=0.f;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> Basket;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> DistanceProxy;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> ScooterParts;
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
     UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> Wheels;
     float WheelAngle = 0.f;
     UFUNCTION() void RefreshParts();
+};
+
+UCLASS()
+class ASurvivalElectricScooter : public ASurvivalBicycle
+{
+    GENERATED_BODY()
+public:
+    ASurvivalElectricScooter();
 };

@@ -54,7 +54,9 @@ def prepare_if_needed():
     revision = digest.hexdigest()
 
     assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
-    required = (
+    required = tuple(f"/Game/Art/Crossroads/Vehicles/{n}/{n}" for n in
+                     ("BicycleHLOD", "ScooterHLOD", "ScooterFrame", "ScooterWheel", "ScooterBars",
+                      "ScooterBattery", "ScooterBasket", "car_battery", "solar_panel", "generator_lp")) + (
         REGION,
         "/Game/Art/Crossroads/World/SM_WarehouseDoorwayShell",
         "/Game/Art/Crossroads/World/SM_WeatheredShelf",
