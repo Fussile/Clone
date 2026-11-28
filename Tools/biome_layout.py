@@ -54,21 +54,27 @@ class Cover:
         forest = smooth(-.12,.99,grove)*smooth(960,2110,y+ripple)*(1-urban)*(1-.70*snow)
         return dry,forest,snow,urban
 
-    def write_mask(self, path, plan, height, size=512):
+    def write_mask(self, path, plan, height, grass_path, clear, size=1024):
         rows=bytearray()
+        grasses=bytearray()
         w,d=plan["size_m"]
         for j in range(size):
             y=d*(1-(j+.5)/size)
             rows.append(0)
+            grasses.append(0)
             for i in range(size):
                 x=w*(i+.5)/size
-                dry,forest,snow,_ = self.weights(x,y,height(x,y))
+                dry,forest,snow,urban = self.weights(x,y,height(x,y))
                 grade=math.hypot(height(x+5,y)-height(x-5,y),height(x,y+5)-height(x,y-5))/10
+                density = (1-.92*dry)*(1-.78*snow)*(1-.83*urban)*(1-.46*forest)*(1-smooth(.35,.79,grade))
+                grasses.append(round(255*density) if clear.allows(x,y) else 0)
                 # Keep PNG alpha nonzero. Importers may rewrite RGB in fully transparent texels.
                 rows.extend(round(v*255) for v in (dry,forest,snow))
                 rows.append(32+round(223*smooth(.28,.82,grade)))
         def chunk(kind,data):
             return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data))
+        grass_path.write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",size,size,8,0,0,0,0))
+                              +chunk(b"IDAT",zlib.compress(grasses))+chunk(b"IEND",b""))
         path.write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",size,size,8,6,0,0,0))
                          +chunk(b"IDAT",zlib.compress(rows))+chunk(b"IEND",b""))
 

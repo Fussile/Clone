@@ -59,7 +59,9 @@ def watershed(plan, height):
         distance,level = min(((math.hypot((x-l["center"][0])/l["radii"][0],
                                            (y-l["center"][1])/l["radii"][1])-1)*min(l["radii"]), l["z"]) for l in lakes)
         t = max(0., min(1., distance/32))
-        return level+(bed-level)*t*t*(3-2*t)
+        # A lake level extended through a high bank can bury the adjoining river.
+        # Only blend as far as the channel floor permits.
+        return max(bed-1.25,level+(bed-level)*t*t*(3-2*t))
 
     rivers = []
     for river in plan["rivers"]:
@@ -82,6 +84,19 @@ def watershed(plan, height):
             reaches = [(river["id"]+"-head",line[:start+1]), ("hydro-bend",line[start:end+1]),
                        (river["id"],line[end:])]
         for name,points in reaches:
+            # Preserve the footprint and endpoint keys of the locally baked simulation.
+            if name != "hydro-bend":
+                fitted = [points[0]]
+                for a,b in zip(points,points[1:]):
+                    count = max(1,math.ceil(math.dist(a[:2],b[:2])/4.))
+                    for j in range(1,count):
+                        x = a[0]+(b[0]-a[0])*j/count
+                        y = a[1]+(b[1]-a[1])*j/count
+                        reference = waterline(x,y)
+                        if abs(reference-(a[2]+(b[2]-a[2])*j/count))>.15:
+                            fitted.append((x,y,reference))
+                    fitted.append(b)
+                points = fitted
             rivers.append(dict(id=name, points=points, half_width=river["width_m"]/2,
                                depths=[max(.3,p[2]-height(*p[:2])) for p in points]))
     return lakes,rivers

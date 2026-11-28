@@ -4,7 +4,7 @@ import math
 
 import unreal
 
-from fab_biomes import FOREST, catalog, plant_banks, surface_maps
+from fab_biomes import FOREST, catalog, grass_type, plant_banks, surface_maps
 from regional_water import place_water
 from biome_layout import Clearances, Cover, Surface, forage, scatter
 
@@ -15,12 +15,38 @@ COLORS = ("Meadow","Sand","DryPlain","CityLawn","Forest","Snow","Rock")
 NORMALS = ("Meadow","Sand","Snow","Rock","DryPlain","Forest")
 
 
-def ground_material(plan, mask_path, source, import_asset, west, north):
+def ground_material(plan, mask_path, grass_mask_path, grass, source, import_asset, west, north):
     assets=unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
     editing=unreal.MaterialEditingLibrary
+    # Finish imports and saves before replacing any expressions on the live material.
+    masks=[]
+    for filename in (mask_path,grass_mask_path):
+        tex=import_asset(filename,PACKAGE,unreal.Texture2D,refresh_if_source_changed=True)
+        tex.set_editor_property("srgb",False)
+        tex.set_editor_property("compression_settings",unreal.TextureCompressionSettings.TC_MASKS)
+        tex.set_editor_property("address_x",unreal.TextureAddress.TA_CLAMP)
+        tex.set_editor_property("address_y",unreal.TextureAddress.TA_CLAMP)
+        if not assets.save_loaded_asset(tex):
+            raise RuntimeError(f"Could not save {filename}")
+        masks.append(tex)
+    mask,grass_mask=masks
+    colors={name:import_asset(source/f"T_{name}.jpg",PACKAGE,unreal.Texture2D,refresh_if_source_changed=True)
+            for name in COLORS}
+    normal_maps={}
+    for name in NORMALS:
+        tex=import_asset(source/f"T_{name}_Normal.jpg",PACKAGE,unreal.Texture2D,refresh_if_source_changed=True)
+        tex.set_editor_property("compression_settings",unreal.TextureCompressionSettings.TC_NORMALMAP)
+        tex.set_editor_property("srgb",False)
+        if not assets.save_loaded_asset(tex):
+            raise RuntimeError(f"Could not save {name} normal map")
+        normal_maps[name]=tex
     path=PACKAGE+"/M_CrossroadsGround"
     mat=assets.load_asset(path) if assets.does_asset_exist(path) else None
     if mat:
+        # Detach live outputs before deletion so previews cannot traverse half-deleted custom inputs.
+        neutral=editing.create_material_expression(mat,unreal.MaterialExpressionConstant3Vector)
+        for prop in (unreal.MaterialProperty.MP_BASE_COLOR,unreal.MaterialProperty.MP_NORMAL,unreal.MaterialProperty.MP_ROUGHNESS):
+            editing.connect_material_property(neutral,"",prop)
         editing.delete_all_material_expressions(mat)
     else:
         mat=unreal.AssetToolsHelpers.get_asset_tools().create_asset(
@@ -46,13 +72,6 @@ def ground_material(plan, mask_path, source, import_asset, west, north):
             connect(value,output,node,name)
         return node
 
-    mask=import_asset(mask_path,PACKAGE,unreal.Texture2D,refresh_if_source_changed=True)
-    mask.set_editor_property("srgb",False)
-    mask.set_editor_property("compression_settings",unreal.TextureCompressionSettings.TC_MASKS)
-    mask.set_editor_property("address_x",unreal.TextureAddress.TA_CLAMP)
-    mask.set_editor_property("address_y",unreal.TextureAddress.TA_CLAMP)
-    if not assets.save_loaded_asset(mask):
-        raise RuntimeError("Could not save the regional biome weights")
     vec=unreal.CustomMaterialOutputType
     basepos=editing.create_material_expression(mat,unreal.MaterialExpressionWorldPosition,-1450,0)
     w,d=plan["size_m"];cx,cy=plan["downtown_xy_m"]
@@ -95,18 +114,14 @@ def ground_material(plan, mask_path, source, import_asset, west, north):
     surface_rough={}
     for idx,name in enumerate(COLORS):
         uv=custom(f"return P.xy/{repeats[name]*100:.1f};",vec.CMOT_FLOAT2,{"P":(basepos,"")},-1000,idx*210)
-        texture=import_asset(source/f"T_{name}.jpg",PACKAGE,unreal.Texture2D,refresh_if_source_changed=True)
+        texture=colors[name]
         scan=scans.get(name,{})
         detail=sample(scan.get("color") or texture,uv,sampler.SAMPLERTYPE_COLOR,idx*210)
         broad=sample(scan.get("color") or texture,broad_uv,sampler.SAMPLERTYPE_COLOR,idx*210+90)
         bindings[name]=(custom("return Detail*(.85+.3*saturate(dot(Broad,float3(.21,.72,.07))*2));",vec.CMOT_FLOAT3,
                                {"Detail":(detail,"RGB"),"Broad":(broad,"RGB")},-320,idx*210),"")
         if name in NORMALS:
-            texture=import_asset(source/f"T_{name}_Normal.jpg",PACKAGE,unreal.Texture2D,refresh_if_source_changed=True)
-            texture.set_editor_property("compression_settings",unreal.TextureCompressionSettings.TC_NORMALMAP)
-            texture.set_editor_property("srgb",False)
-            if not assets.save_loaded_asset(texture):
-                raise RuntimeError(f"Could not save {name} normal map")
+            texture=normal_maps[name]
             normals[name]=(sample(scan.get("normal") or texture,uv,sampler.SAMPLERTYPE_NORMAL,1650+idx*200),"RGB")
         if name in ("Forest","Rock") and ("rough" in scan or "packed" in scan):
             packed="rough" not in scan
@@ -144,6 +159,13 @@ def ground_material(plan, mask_path, source, import_asset, west, north):
                       (rough,unreal.MaterialProperty.MP_ROUGHNESS)):
         if not editing.connect_material_property(node,"",prop):
             raise RuntimeError(f"Could not connect ground material output {prop}")
+    grass_output=editing.create_material_expression(mat,unreal.MaterialExpressionLandscapeGrassOutput)
+    grass_pin=unreal.GrassInput()
+    grass_pin.set_editor_property("name","FieldGrass")
+    grass_pin.set_editor_property("grass_type",grass)
+    grass_output.set_editor_property("grass_types",[grass_pin])
+    density=sample(grass_mask,map_uv,sampler.SAMPLERTYPE_MASKS,3400)
+    connect(density,"R",grass_output,"FieldGrass")
     editing.recompile_material(mat)
     if not assets.save_loaded_asset(mat):
         raise RuntimeError("Could not save the regional ground material")
@@ -179,7 +201,9 @@ def place(plan, raw, output, source, import_asset, make_material):
     height=Surface(raw,plan)
     cover=Cover(plan)
     mask=output/"T_CrossroadsBiomes.png"
-    cover.write_mask(mask,plan,height)
+    clear=Clearances(plan)
+    grass_mask=output/"T_CrossroadsGrassDensity.png"
+    cover.write_mask(mask,plan,height,grass_mask,clear)
     actors=unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     assets=unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
     existing=actors.get_all_level_actors()
@@ -192,7 +216,8 @@ def place(plan, raw, output, source, import_asset, make_material):
     w,d=plan["size_m"]
     if abs(east-west-w*100)>400 or abs(south-north-d*100)>400:
         raise RuntimeError("The landscape bounds are incomplete for the biome bake.")
-    material=ground_material(plan,mask,source,import_asset,west,north)
+    grass=grass_type(PACKAGE,make_material)
+    material=ground_material(plan,mask,grass_mask,grass,source,import_asset,west,north)
     turf=unreal.load_asset(PACKAGE+"/T_CityLawn")
     make_material("/Game/Art/Crossroads/World","M_Region_grass",
                   [(turf,unreal.MaterialSamplerType.SAMPLERTYPE_COLOR,"RGB",unreal.MaterialProperty.MP_BASE_COLOR)],
@@ -212,7 +237,6 @@ def place(plan, raw, output, source, import_asset, make_material):
     meshes["Trunks"]=unreal.load_asset("/Engine/BasicShapes/Cylinder.Cylinder")
     resources=[a for a in existing if any(str(tag).startswith("CrossroadsForage_") for tag in a.tags)]
     lakes,rivers=place_water(plan,height,actors,existing,west,north,origin.z,material,meshes["Boulder"])
-    clear=Clearances(plan)
     place_resources(plan,height,cover,clear,meshes,resources,actors,west,north,origin.z)
     batches=scatter(plan,height,cover,clear)
     alder_heights=plant_banks(batches,meshes,lakes,rivers,height,clear,cover)

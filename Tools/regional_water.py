@@ -33,6 +33,21 @@ def place_water(plan, height, actors, existing, west, north, base_z, ground, bou
     zone = managed("zone",unreal.WaterZone,world((w/2,d/2,0)),"Crossroads watershed")
     zone.set_editor_property("is_spatially_loaded",False)
     zone.set_editor_property("zone_extent",unreal.Vector2D((w+128)*100,(d+128)*100))
+    # Keep narrow channels several water-info texels wide across the entire region.
+    zone.set_editor_property("render_target_resolution",unreal.IntPoint(2048,2048))
+    zone.water_mesh.set_editor_property("tile_size",1200.)
+    # Coarse terrain LODs can bridge a narrow trench and cover its water. Bias only
+    # components traversed by a channel, leaving their distance-based LOD transitions active.
+    channel_points = [(west+x*100,north+(d-y)*100,r["half_width"]*100)
+                      for r in rivers for x,y,_ in r["points"]]
+    for terrain in existing:
+        if isinstance(terrain,unreal.LandscapeProxy):
+            for patch in terrain.get_components_by_class(unreal.LandscapeComponent):
+                center,extent,_ = unreal.SystemLibrary.get_component_bounds(patch)
+                if any(abs(x-center.x)<=extent.x+radius and abs(y-center.y)<=extent.y+radius
+                       for x,y,radius in channel_points):
+                    patch.modify()
+                    patch.set_lod_bias(-1)
     # Create the zone before the bodies so their editor factory can find it.
     bodies = {}
     for spec in lakes+rivers:
@@ -104,6 +119,7 @@ def place_water(plan, height, actors, existing, west, north, base_z, ground, bou
         comp.set_collision_profile_name("BlockAll")
 
     reach = bodies["hydro-bend"]
+    reach.set_editor_property("is_spatially_loaded",False)
     new_sim = prefix+"hydro_sim" not in previous
     bend = next(r for r in rivers if r["id"]=="hydro-bend")
     bounds = boulder.get_bounding_box()
@@ -119,11 +135,13 @@ def place_water(plan, height, actors, existing, west, north, base_z, ground, bou
         rise = max(scale,(a[2]+.35-bed)*100/max(1,bounds.max.z-bounds.min.z))
         z = bed-bounds.min.z*rise/100
         rock = managed(f"hydro_rock_{i}",unreal.StaticMeshActor,world((x,y,z)),f"Hydro bend - boulder {i}")
+        rock.set_editor_property("is_spatially_loaded",False)
         rock.static_mesh_component.set_static_mesh(boulder)
         rock.static_mesh_component.set_collision_profile_name("BlockAll")
         rock.set_actor_scale3d(unreal.Vector(scale,scale,rise))
         rocks.append(rock)
     sim = managed("hydro_sim",unreal.ShallowWaterRiver,reach.get_actor_location(),"Hydro bend - baked river")
+    sim.set_editor_property("is_spatially_loaded",False)
     sim_comp = sim.get_component_by_class(unreal.ShallowWaterRiverComponent)
     if not sim_comp:
         raise RuntimeError("Water Advanced river component unavailable")

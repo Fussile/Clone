@@ -135,3 +135,64 @@ def plant_banks(batches, meshes, lakes, rivers, height, clear, cover):
                 plant(a[0]-dy*offset,a[1]+dx*offset,a[2])
     unreal.log(f"Crossroads: placed {len(occupied)} native Black Alder instances using {len(names)} meshes.")
     return sizes
+
+
+def grass_type(package, make_material):
+    """Build a landscape grass type from actual grass clumps in the installed STF pack."""
+    assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
+    meshes = []
+    for asset in catalog("/Game/STF","StaticMesh"):
+        path = str(asset.package_name).lower()
+        name = str(asset.asset_name).lower()
+        if not re.search(r"grass|tuft",path) or re.search(r"ground|terrain|landscape_tile|billboard|_lod|rock|tree|flower|bush",name):
+            continue
+        mesh = asset.get_asset()
+        bounds = mesh.get_bounding_box()
+        if 5 < bounds.max.z-bounds.min.z < 160 and max(bounds.max.x-bounds.min.x,bounds.max.y-bounds.min.y)<500:
+            meshes.append(mesh)
+            if len(meshes)==2:
+                break
+    if not meshes:
+        path = package+"/SM_FieldGrassTuft"
+        mesh = assets.load_asset(path) if assets.does_asset_exist(path) else None
+        if not mesh:
+            material = make_material(package,"M_FieldGrassBlade",(),tint=unreal.LinearColor(.115,.185,.048,1))
+            rng = random.Random(617)
+            verts, uvs, indices = [], [], []
+            for blade in range(40):
+                angle = rng.uniform(0,math.tau)
+                radius = 24*math.sqrt(rng.random())
+                x,y = radius*math.cos(angle),radius*math.sin(angle)
+                height,width,lean = rng.uniform(17,40),rng.uniform(.55,1.25),rng.uniform(4,17)
+                c,s = math.cos(angle),math.sin(angle)
+                start = len(verts)
+                for offset,side,z in ((0,-width,0),(0,width,0),(lean*.3,-width*.65,height*.62),
+                                      (lean*.3,width*.65,height*.62),(lean,0,height)):
+                    verts.append(unreal.Vector(x+c*offset-s*side,y+s*offset+c*side,z))
+                    uvs.append(unreal.Vector2D(.5+side/(2*width),z/height))
+                for a,b,c in ((0,2,1),(1,2,3),(2,4,3)):
+                    indices.extend(start+i for i in (a,b,c,c,b,a))
+            mesh = unreal.CrossroadsWorldBake.create_road_mesh(path,verts,uvs,indices,material)
+            if not mesh or not assets.save_loaded_asset(mesh):
+                raise RuntimeError("Could not create field grass tuft")
+        meshes.append(mesh)
+    path = package+"/GT_CrossroadsGrass"
+    grass = assets.load_asset(path) if assets.does_asset_exist(path) else None
+    if not grass:
+        grass = unreal.AssetToolsHelpers.get_asset_tools().create_asset("GT_CrossroadsGrass",package,unreal.LandscapeGrassType,None)
+    if not grass:
+        raise RuntimeError("Could not create regional landscape grass type")
+    varieties = []
+    for mesh in meshes:
+        variety = unreal.GrassVariety()
+        for key,value in (("grass_mesh",mesh),("grass_density",unreal.PerPlatformFloat(default=180./len(meshes))),
+                          ("start_cull_distance",unreal.PerPlatformInt(default=5500)),
+                          ("end_cull_distance",unreal.PerPlatformInt(default=8500)),
+                          ("random_rotation",True),("align_to_surface",True),("cast_dynamic_shadow",False)):
+            variety.set_editor_property(key,value)
+        varieties.append(variety)
+    grass.set_editor_property("grass_varieties",varieties)
+    if not assets.save_loaded_asset(grass):
+        raise RuntimeError("Could not save regional landscape grass type")
+    unreal.log("Crossroads: landscape grass meshes: "+", ".join(m.get_path_name() for m in meshes))
+    return grass
