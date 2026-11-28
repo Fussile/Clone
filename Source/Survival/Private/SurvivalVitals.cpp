@@ -60,6 +60,8 @@ constexpr FWorkshopItem WorkshopItems[] = {
     {TEXT("Machining manual"), 3},
     {TEXT("Chemistry manual"), 3},
     {TEXT("Steelworking manual"), 3},
+    {TEXT("Pannier rack"), 1},
+    {TEXT("Touring gears"), 1},
 };
 static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::Count));
 }
