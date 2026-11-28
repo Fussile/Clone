@@ -437,7 +437,8 @@ void ASurvivalHUD::DrawHUD()
     }
 
     const FSurvivalPlanTarget Target = Character->FindPlan();
-    const FString Field = Character->FieldPrompt();
+    const FString Bicycle = Character->BicyclePrompt();
+    const FString Field = Bicycle.IsEmpty() ? Character->FieldPrompt() : Bicycle;
     if (!Field.IsEmpty()) DrawText(Field, Cyan, CenterX + 14.0f, CenterY + 12.0f);
     else if (const ASurvivalWorldDoor* Door = Character->FindWorldDoor())
     {

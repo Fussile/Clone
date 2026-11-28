@@ -1,4 +1,6 @@
 #include "SurvivalGameMode.h"
+#include "SurvivalBicycle.h"
+#include "GameFramework/PlayerStart.h"
 
 #include "CollisionQueryParams.h"
 #include "Components/DirectionalLightComponent.h"
@@ -42,6 +44,15 @@ ASurvivalGameMode::ASurvivalGameMode()
 void ASurvivalGameMode::BeginPlay()
 {
     Super::BeginPlay();
+    TActorIterator<ASurvivalBicycle> ExistingBike(GetWorld());
+    TActorIterator<APlayerStart> Start(GetWorld());
+    if (!ExistingBike && Start)
+    {
+        const FVector NearStart = Start->GetActorLocation() + Start->GetActorForwardVector()*220 + Start->GetActorRightVector()*95;
+        FHitResult Ground;
+        if (GetWorld()->LineTraceSingleByChannel(Ground, NearStart+FVector::UpVector*150, NearStart-FVector::UpVector*800, ECC_Visibility))
+            GetWorld()->SpawnActor<ASurvivalBicycle>(Ground.ImpactPoint+FVector::UpVector*53, Start->GetActorRotation());
+    }
     for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
     {
         if (It->ActorHasTag(SunTag))

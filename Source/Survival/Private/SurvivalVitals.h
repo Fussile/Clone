@@ -22,7 +22,7 @@ enum class ESurvivalItem : uint8
     Forge, Campfire, Stove, Printer, Catalyst, Decanter,
     Chamber, Lathe, Sawmill, Mill, Bellows, Mold,
     Pot, Grill, Oven, PowerSupply, Filament, ToughFilament,
-    FuelCell, GrilledMeal, OvenMeal, ToolManual, ScienceManual, SteelManual, Count
+    FuelCell, GrilledMeal, OvenMeal, ToolManual, ScienceManual, SteelManual, PannierRack, TouringGears, Count
 };
 
 constexpr float SurvivalWaterIllnessChance(ESurvivalItem Water)
@@ -188,7 +188,7 @@ struct FSurvivalItems
 
     static_assert(FSurvivalWeaponAssembly::PartCount == 4);
     UPROPERTY()
-    int32 WorkshopStacks[50]{};
+    int32 WorkshopStacks[52]{};
     static_assert(WorkshopIndex(ESurvivalItem::Count) == UE_ARRAY_COUNT(WorkshopStacks));
     void Add(const FSurvivalItems& Other);
 };

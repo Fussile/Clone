@@ -9,6 +9,7 @@
 #include "SurvivalSupplyCrate.h"
 #include "SurvivalCharacter.generated.h"
 
+class ASurvivalBicycle;
 class ASurvivalStation;
 class ASurvivalSidearm;
 class ASurvivalZombie;
@@ -30,6 +31,9 @@ class ASurvivalCharacter : public ACharacter
 
 public:
     ASurvivalCharacter();
+    FString BicyclePrompt() const;
+    void CloseBicycleMenu();
+
 
     ASurvivalSupplyCrate* FindSupplyCrate(FVector* ImpactPoint = nullptr) const;
     ASurvivalWorldDoor* FindWorldDoor(FVector* ImpactPoint = nullptr) const;
@@ -222,6 +226,23 @@ protected:
     virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 private:
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    UPROPERTY(Replicated) TArray<int32> CarriedBikeParts;
+    UFUNCTION() void OnRep_MountedBike();
+    UPROPERTY(ReplicatedUsing=OnRep_MountedBike) TObjectPtr<ASurvivalBicycle> MountedBike;
+    TWeakObjectPtr<ASurvivalBicycle> TargetBike;
+    FVector BikeContact = FVector::ZeroVector;
+    double BikePressTime = -1.;
+    int32 BikePage = 0;
+    int32 BikeRevision = INDEX_NONE;
+    TSharedPtr<class SWidget> BikeWidget;
+    void BikeTick();
+    void ReleaseInteract();
+    void OpenBikePage(int32 Page);
+    void BikeChoice(int32 Action, int32 Slot = 0);
+    bool CanReachBike(const ASurvivalBicycle* Bike, FVector Contact) const;
+    UFUNCTION(Server, Reliable)
+    void ServerBikeAction(ASurvivalBicycle* Bike, FVector_NetQuantize10 Contact, int32 Action, int32 Slot, int32 Revision);
     const UCameraComponent& GetAimCamera() const;
     bool FindPlanAimHit(double Reach, FHitResult& Hit) const;
     bool FindWorldAimHit(double Reach, FHitResult& Hit) const;

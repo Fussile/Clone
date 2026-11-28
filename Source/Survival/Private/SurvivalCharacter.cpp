@@ -1,4 +1,5 @@
 #include "SurvivalCharacter.h"
+#include "SurvivalBicycle.h"
 #include "WaterBodyActor.h"
 #include "WaterBodyComponent.h"
 #include "SurvivalStation.h"
@@ -96,6 +97,7 @@ const FName ViewmodelGripBone(TEXT("PBody_058"));
 
 ASurvivalCharacter::ASurvivalCharacter()
 {
+    CarriedBikeParts.Init(0, ASurvivalBicycle::PartCount);
     Pack.SetNum(PackSize);
     PrimaryActorTick.bCanEverTick = true;
     bReplicates = true;
@@ -232,6 +234,7 @@ void ASurvivalCharacter::BeginPlay()
 void ASurvivalCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    BikeTick();
     if (HasAuthority() && HealthPoints > 0)
     {
         SurvivalAgeSeconds += DeltaSeconds;
@@ -287,7 +290,8 @@ void ASurvivalCharacter::UpdateSurvivorAnimation(float DeltaSeconds)
     const bool bShowJump = bAirborne && (Velocity.Z > 80.0 || AirborneAnimationTime > 0.10f
         || (JumpAnimation && CurrentAnimation == JumpAnimation));
     UAnimSequence* Desired = IdleAnimation.Get();
-    if (Stance == EStance::Prone)
+    if (MountedBike) Desired = CrouchIdleAnimation.Get();
+    else if (Stance == EStance::Prone)
     {
         Desired = bMoving ? ProneMoveAnimation.Get() : ProneIdleAnimation.Get();
     }
@@ -338,6 +342,7 @@ void ASurvivalCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
     PlayerInputComponent->BindAction(TEXT("Crouch"), IE_Pressed, this, &ASurvivalCharacter::ToggleCrouch);
     PlayerInputComponent->BindAction(TEXT("Prone"), IE_Pressed, this, &ASurvivalCharacter::ToggleProne);
     PlayerInputComponent->BindAction(TEXT("Interact"), IE_Pressed, this, &ASurvivalCharacter::Interact);
+    PlayerInputComponent->BindAction(TEXT("Interact"), IE_Released, this, &ASurvivalCharacter::ReleaseInteract);
     PlayerInputComponent->BindAction(TEXT("CloseLoot"), IE_Pressed, this, &ASurvivalCharacter::CloseContainer);
     PlayerInputComponent->BindAction(TEXT("Inventory"), IE_Pressed, this, &ASurvivalCharacter::ToggleInventory);
     PlayerInputComponent->BindAction(TEXT("HotbarOne"), IE_Pressed, this, &ASurvivalCharacter::HotbarOne);
@@ -461,11 +466,13 @@ void ASurvivalCharacter::MoveForward(float Value)
 
 void ASurvivalCharacter::MoveRight(float Value)
 {
-    AddMovementInput(GetActorRightVector(), Value);
+    if (MountedBike) AddControllerYawInput(Value * GetWorld()->GetDeltaSeconds() * 70.f);
+    else AddMovementInput(GetActorRightVector(), Value);
 }
 
 void ASurvivalCharacter::StartJump()
 {
+    if (MountedBike) return;
     if (!bWaterSwimming && !bIsCrouched && !bInventoryOpen)
     {
         Jump();
@@ -508,11 +515,13 @@ void ASurvivalCharacter::ToggleDevSpeed()
 
 void ASurvivalCharacter::ToggleCrouch()
 {
+    if (MountedBike) return;
     SetStance(Stance == EStance::Crouched ? EStance::Standing : EStance::Crouched);
 }
 
 void ASurvivalCharacter::ToggleProne()
 {
+    if (MountedBike) return;
     SetStance(Stance == EStance::Prone ? EStance::Standing : EStance::Prone);
 }
 
@@ -1071,6 +1080,18 @@ void ASurvivalCharacter::Interact()
         return;
     }
     if (bInventoryOpen) return;
+    if (MountedBike) { ServerBikeAction(MountedBike, GetActorLocation(), 4, 0, 0); return; }
+    FHitResult BikeHit;
+    if (!bBuildMode && FindWorldAimHit(InteractReach, BikeHit) && HasReachTo(BikeHit.ImpactPoint, InteractReach))
+    {
+        if (auto* Bike = Cast<ASurvivalBicycle>(BikeHit.GetActor()))
+        {
+            TargetBike = Bike;
+            BikeContact = BikeHit.ImpactPoint;
+            BikePressTime = GetWorld()->GetTimeSeconds();
+            return;
+        }
+    }
     if (FieldInteract()) return;
     FHitResult LadderHit;
     if (FindWorldAimHit(InteractReach, LadderHit) && IsValid(LadderHit.GetActor()) &&
@@ -1211,9 +1232,9 @@ void ASurvivalCharacter::UpdateSidearmView()
     RefreshPrimitiveTool();
     UpdateFirearmModel();
     UpdateRifleView();
-    HeldWeaponSurface->SetHiddenInGame(!HeldWeaponSurface->GetStaticMesh() || bThirdPerson || bBuildMode
+    HeldWeaponSurface->SetHiddenInGame(!HeldWeaponSurface->GetStaticMesh() || MountedBike || bThirdPerson || bBuildMode
         || bInventoryOpen || HealthPoints <= 0 || !IsWeaponItem(GetHotbarItem(ActiveHotbarSlot)));
-    const bool bVisible = IsSidearmSelected() && !bBuildMode && !bInventoryOpen && HealthPoints > 0;
+    const bool bVisible = !MountedBike && IsSidearmSelected() && !bBuildMode && !bInventoryOpen && HealthPoints > 0;
     SidearmViewmodel->SetHiddenInGame(!bVisible || bThirdPerson || !bViewmodelReady);
     RefreshAttachments();
     if (!Sidearm)
@@ -1540,7 +1561,7 @@ void ASurvivalCharacter::UpdateSidearmAnimation()
 
 bool ASurvivalCharacter::IsAimingSidearm() const
 {
-    return bAimHeld && bHasSidearm && GetWeaponAssembly(ESurvivalItem::Sidearm).IsComplete() && IsSidearmSelected() && !bThirdPerson && !bBuildMode && !bInventoryOpen && !IsReloading() && HealthPoints > 0;
+    return !MountedBike && bAimHeld && bHasSidearm && GetWeaponAssembly(ESurvivalItem::Sidearm).IsComplete() && IsSidearmSelected() && !bThirdPerson && !bBuildMode && !bInventoryOpen && !IsReloading() && HealthPoints > 0;
 }
 
 void ASurvivalCharacter::PressAim()
@@ -1565,7 +1586,7 @@ UTextureRenderTarget2D* ASurvivalCharacter::GetScopeTexture() const
 
 bool ASurvivalCharacter::IsAimingRifle() const
 {
-    return bAimHeld && (RifleHold || HeldWeaponSurface->GetStaticMesh()) && bHasRifle && GetWeaponAssembly(ESurvivalItem::Rifle).IsComplete() && IsRifleSelected() && !bThirdPerson
+    return !MountedBike && bAimHeld && (RifleHold || HeldWeaponSurface->GetStaticMesh()) && bHasRifle && GetWeaponAssembly(ESurvivalItem::Rifle).IsComplete() && IsRifleSelected() && !bThirdPerson
         && !bBuildMode && !bInventoryOpen && !IsRifleReloading() && HealthPoints > 0
         && (EquippedFirearm != 1 || GetWorld()->GetTimeSeconds() >= RifleReadyAt);
 }
@@ -1705,6 +1726,7 @@ bool ASurvivalCharacter::ShowHitMarker() const
 
 void ASurvivalCharacter::PressTrigger()
 {
+    if (MountedBike) return;
     if (TriggerWeapon != INDEX_NONE) return;
     const bool bAutomaticRifle = IsRifleSelected() && ActiveAutomaticInterval() > 0.f;
     const int32 Before = GetAmmo();
@@ -1994,7 +2016,7 @@ void ASurvivalCharacter::LoadRifleViewmodel()
 
 void ASurvivalCharacter::UpdateRifleView()
 {
-    const bool bVisible = ((bHasRifle && IsRifleSelected()) || IsFieldWeapon(GetHotbarItem(ActiveHotbarSlot))) && !bBuildMode && !bInventoryOpen && HealthPoints > 0;
+    const bool bVisible = !MountedBike && ((bHasRifle && IsRifleSelected()) || IsFieldWeapon(GetHotbarItem(ActiveHotbarSlot))) && !bBuildMode && !bInventoryOpen && HealthPoints > 0;
     RifleViewmodel->SetHiddenInGame(!bVisible || bThirdPerson || !RifleHold);
     RifleWorldMesh->SetHiddenInGame(!bVisible || !bThirdPerson ||
         !GetMesh()->DoesSocketExist(FName(TEXT("RightHand"))));
@@ -2234,7 +2256,7 @@ void ASurvivalCharacter::UpdateVitals(float DeltaSeconds)
         Progression.AwardXP(Practices * 10);
     }
     const float NormalSpeed = bSprintAllowed && Vitals.CanSprint() ? SprintSpeed : WalkSpeed;
-    GetCharacterMovement()->MaxWalkSpeed = bDevSpeedActive ? DevWalkSpeed : NormalSpeed;
+    GetCharacterMovement()->MaxWalkSpeed = MountedBike ? MountedBike->RidingSpeed() : bDevSpeedActive ? DevWalkSpeed : NormalSpeed;
     if (Damage > 0)
     {
         TakeSurvivalDamage(Damage);
@@ -2926,6 +2948,7 @@ void ASurvivalCharacter::ChangeItemCount(ESurvivalItem Item, int32 Delta)
 
 void ASurvivalCharacter::ToggleBuildMode()
 {
+    if (MountedBike) return;
     SetInventoryOpen(false);
     bBuildMode = HealthPoints > 0 && !bBuildMode;
     UpdateSidearmView();
@@ -3138,6 +3161,8 @@ void ASurvivalCharacter::Dismantle()
 void ASurvivalCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME_CONDITION(ASurvivalCharacter, CarriedBikeParts, COND_OwnerOnly);
+    DOREPLIFETIME(ASurvivalCharacter, MountedBike);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, OwnedGear, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, LootGameStage, COND_OwnerOnly);
     DOREPLIFETIME(ASurvivalCharacter, WornGear);
@@ -3705,7 +3730,7 @@ void ASurvivalCharacter::RefreshPrimitiveTool()
 {
     const auto Item = GetHotbarItem(ActiveHotbarSlot);
     const bool bTool = Item == ESurvivalItem::Hammer || Item == ESurvivalItem::StoneAxe || Item == ESurvivalItem::StoneSpear;
-    const bool bShow = bTool && !bInventoryOpen && !bBuildMode && HealthPoints > 0;
+    const bool bShow = !MountedBike && bTool && !bInventoryOpen && !bBuildMode && HealthPoints > 0;
     PrimitiveHandle->SetVisibility(bShow);
     PrimitiveHandle->SetHiddenInGame(!bShow);
     PrimitiveHead->SetHiddenInGame(!bShow);
