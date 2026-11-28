@@ -1,0 +1,87 @@
+"""Fit Crossroads water splines to the imported Landscape samples, in map metres."""
+import math
+
+
+def segment_distance(x, y, a, b):
+    dx, dy = b[0]-a[0], b[1]-a[1]
+    t = max(0., min(1., ((x-a[0])*dx + (y-a[1])*dy) / max(.0001, dx*dx+dy*dy)))
+    return math.hypot(x-a[0]-t*dx, y-a[1]-t*dy)
+
+
+def watershed(plan, height):
+    channels = [(a,b,r["width_m"]/2) for r in plan["rivers"]
+                for a,b in zip(r["points_m"],r["points_m"][1:])]
+    lakes = []
+    for lake in plan["lakes"]:
+        x,y = lake["xy_m"]
+        rx,ry = lake["radii_m"]
+        level = height(x,y)+3.
+        rim, banks = [], []
+        samples = max(72, math.ceil(math.tau*max(rx,ry)/6))
+        for i in range(samples):
+            angle = math.tau*i/samples
+            dx,dy = rx*math.cos(angle),ry*math.sin(angle)
+            r = math.hypot(dx,dy)
+            dx,dy = dx/r,dy/r
+            # Seek the local bank. Beyond this band a low ray may enter a different valley.
+            lo = .7*r
+            hi = lo
+            while hi < r+26 and height(x+dx*hi,y+dy*hi) < level+.18:
+                lo,hi = hi,hi+2
+            open_bank = height(x+dx*hi,y+dy*hi) < level+.18
+            if open_bank:
+                end = r+3*math.sin(5*angle)+2*math.cos(9*angle)
+            else:
+                for _ in range(8):
+                    mid = (lo+hi)/2
+                    if height(x+dx*mid,y+dy*mid) < level+.18:
+                        lo = mid
+                    else:
+                        hi = mid
+                end = hi
+            px,py = x+dx*end,y+dy*end
+            rim.append((px,py,level))
+            # On low ground close the basin with a walkable sediment bank. Taper it
+            # down at stream mouths so inflows are never dammed by the bank mesh.
+            clearance = min(segment_distance(px,py,a,b)-half for a,b,half in channels)
+            taper = max(0., min(1., clearance/6))
+            row = []
+            for offset, crest in ((-8,-2.),(-3,-.55),(1,.36),(5,.5),(12,-.3)):
+                sx,sy = px+dx*offset,py+dy*offset
+                bed = height(sx,sy)-.25
+                weight = taper if open_bank and offset not in (-8,12) else 0.
+                row.append((sx,sy,bed+weight*max(0.,level+crest-bed)))
+            banks.append(row)
+        lakes.append(dict(id=lake["id"], center=(x,y), radii=(rx,ry), z=level, points=rim, banks=banks))
+
+    def waterline(x,y):
+        bed = height(x,y)+2.4
+        distance,level = min(((math.hypot((x-l["center"][0])/l["radii"][0],
+                                           (y-l["center"][1])/l["radii"][1])-1)*min(l["radii"]), l["z"]) for l in lakes)
+        t = max(0., min(1., distance/32))
+        return level+(bed-level)*t*t*(3-2*t)
+
+    rivers = []
+    for river in plan["rivers"]:
+        pts = river["points_m"]
+        line = []
+        for a,b in zip(pts,pts[1:]):
+            count = math.ceil(math.dist(a,b)/18.)
+            for j in range(count):
+                x,y = (a[k]+(b[k]-a[k])*j/count for k in range(2))
+                line.append((x,y,waterline(x,y)))
+        line.append((*pts[-1],waterline(*pts[-1])))
+        # Give the simulation its own bounded source and sink. Adjacent reaches
+        # share endpoints, elevations and widths.
+        reaches = [(river["id"],line)]
+        if river["id"] == "great-lake-inlet" and len(line)>12:
+            intake = plan["hydro_intake"][:2]
+            nearest = min(range(len(line)),key=lambda i:math.dist(line[i][:2],intake))
+            start = max(1,min(nearest-3,len(line)-9))
+            end = start+7
+            reaches = [(river["id"]+"-head",line[:start+1]), ("hydro-bend",line[start:end+1]),
+                       (river["id"],line[end:])]
+        for name,points in reaches:
+            rivers.append(dict(id=name, points=points, half_width=river["width_m"]/2,
+                               depths=[max(.3,p[2]-height(*p[:2])) for p in points]))
+    return lakes,rivers

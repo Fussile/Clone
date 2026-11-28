@@ -16,6 +16,8 @@
     }
   ],
   "Plugins": [
+    {"Name": "Water", "Enabled": true},
+    {"Name": "WaterAdvanced", "Enabled": true},
     {"Name": "USDImporter", "Enabled": true, "TargetAllowList": ["Editor"]},
     {
       "Name": "PythonScriptPlugin",

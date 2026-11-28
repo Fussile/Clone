@@ -4,6 +4,8 @@ import math
 
 import unreal
 
+from fab_biomes import FOREST, catalog, plant_banks, surface_maps
+from regional_water import place_water
 from biome_layout import Clearances, Cover, Surface, forage, scatter
 
 
@@ -59,8 +61,15 @@ def ground_material(plan, mask_path, source, import_asset, west, north):
     def sample(texture,uv,kind,y):
         node=editing.create_material_expression(mat,unreal.MaterialExpressionTextureSample,-520,y)
         node.set_editor_property("texture",texture)
+        virtual = texture.get_editor_property("virtual_texture_streaming")
+        if virtual:
+            kind = {sampler.SAMPLERTYPE_COLOR:sampler.SAMPLERTYPE_VIRTUAL_COLOR,
+                    sampler.SAMPLERTYPE_NORMAL:sampler.SAMPLERTYPE_VIRTUAL_NORMAL,
+                    sampler.SAMPLERTYPE_LINEAR_COLOR:sampler.SAMPLERTYPE_VIRTUAL_LINEAR_COLOR,
+                    sampler.SAMPLERTYPE_MASKS:sampler.SAMPLERTYPE_VIRTUAL_MASKS,
+                    sampler.SAMPLERTYPE_LINEAR_GRAYSCALE:sampler.SAMPLERTYPE_VIRTUAL_LINEAR_GRAYSCALE}[kind]
         node.set_editor_property("sampler_type",kind)
-        if kind != unreal.MaterialSamplerType.SAMPLERTYPE_MASKS:
+        if not virtual and kind != unreal.MaterialSamplerType.SAMPLERTYPE_MASKS:
             node.set_editor_property("sampler_source",unreal.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
         connect(uv,"",node,"UVs")
         return node
@@ -76,12 +85,21 @@ def ground_material(plan, mask_path, source, import_asset, west, north):
     repeats={"Meadow":4,"DryPlain":4,"Sand":5,"Snow":4,"Rock":5,"Forest":2.5,"CityLawn":1.4}
     broad_uv=custom("return float2(dot(P.xy,float2(.8,.6)),dot(P.xy,float2(-.6,.8)))/2250.;",
                     vec.CMOT_FLOAT2,{"P":(basepos,"")},-1100,-600)
+    scans={"Forest":surface_maps(FOREST)}
+    stf=catalog("/Game/STF","Texture2D")
+    if not stf:
+        unreal.log_warning("Crossroads: Landscape Pro textures unavailable in /Game/STF; using regional terrain.")
+    for layer,pattern in (("Rock","rock|cliff|stone|fels"),("Meadow","grass|meadow"),
+                          ("Snow","snow"),("Sand","sand|desert")):
+        scans[layer]=surface_maps("/Game/STF",pattern,stf)
+    surface_rough={}
     for idx,name in enumerate(COLORS):
         uv=custom(f"return P.xy/{repeats[name]*100:.1f};",vec.CMOT_FLOAT2,{"P":(basepos,"")},-1000,idx*210)
         texture=import_asset(source/f"T_{name}.jpg",PACKAGE,unreal.Texture2D,refresh_if_source_changed=True)
-        detail=sample(texture,uv,sampler.SAMPLERTYPE_COLOR,idx*210)
-        broad=sample(texture,broad_uv,sampler.SAMPLERTYPE_COLOR,idx*210+90)
-        bindings[name]=(custom("return Detail*.8+Broad*.2;",vec.CMOT_FLOAT3,
+        scan=scans.get(name,{})
+        detail=sample(scan.get("color") or texture,uv,sampler.SAMPLERTYPE_COLOR,idx*210)
+        broad=sample(scan.get("color") or texture,broad_uv,sampler.SAMPLERTYPE_COLOR,idx*210+90)
+        bindings[name]=(custom("return Detail*(.85+.3*saturate(dot(Broad,float3(.21,.72,.07))*2));",vec.CMOT_FLOAT3,
                                {"Detail":(detail,"RGB"),"Broad":(broad,"RGB")},-320,idx*210),"")
         if name in NORMALS:
             texture=import_asset(source/f"T_{name}_Normal.jpg",PACKAGE,unreal.Texture2D,refresh_if_source_changed=True)
@@ -89,7 +107,15 @@ def ground_material(plan, mask_path, source, import_asset, west, north):
             texture.set_editor_property("srgb",False)
             if not assets.save_loaded_asset(texture):
                 raise RuntimeError(f"Could not save {name} normal map")
-            normals[name]=(sample(texture,uv,sampler.SAMPLERTYPE_NORMAL,1650+idx*200),"RGB")
+            normals[name]=(sample(scan.get("normal") or texture,uv,sampler.SAMPLERTYPE_NORMAL,1650+idx*200),"RGB")
+        if name in ("Forest","Rock") and ("rough" in scan or "packed" in scan):
+            packed="rough" not in scan
+            tex=scan["packed" if packed else "rough"]
+            compression=tex.get_editor_property("compression_settings")
+            kind=(sampler.SAMPLERTYPE_MASKS if compression==unreal.TextureCompressionSettings.TC_MASKS
+                  else sampler.SAMPLERTYPE_LINEAR_GRAYSCALE if compression==unreal.TextureCompressionSettings.TC_GRAYSCALE and not tex.get_editor_property("srgb")
+                  else sampler.SAMPLERTYPE_COLOR if tex.get_editor_property("srgb") else sampler.SAMPLERTYPE_LINEAR_COLOR)
+            surface_rough[name]=(sample(tex,uv,kind,2900+idx*120),"G" if packed else "R")
     color_code="""
         float steep = saturate((Exposure*255-32)/223);
         float3 soil = lerp(Meadow, DryPlain, smoothstep(0,.65,Zones.r));
@@ -110,8 +136,10 @@ def ground_material(plan, mask_path, source, import_asset, west, north):
     """
     color=custom(color_code,vec.CMOT_FLOAT3,bindings,-80,0)
     normal=custom(normal_code,vec.CMOT_FLOAT3,normals,-80,800)
-    rough=editing.create_material_expression(mat,unreal.MaterialExpressionConstant,-80,1450)
-    rough.set_editor_property("r",.87)
+    rough=custom("float slope=saturate((Exposure*255-32)/223); "
+                 "float r=lerp(.87,"+("Forest" if "Forest" in surface_rough else ".81")+",Zones.g*(1-City)); "
+                 "return lerp(lerp(r,"+("Rock" if "Rock" in surface_rough else ".74")+",slope),.92,Zones.b*(1-.82*slope));",
+                 vec.CMOT_FLOAT1,{"Zones":(weights,"RGB"),"Exposure":(weights,"A"),"City":(urban,""),**surface_rough},-80,1450)
     for node,prop in ((color,unreal.MaterialProperty.MP_BASE_COLOR),(normal,unreal.MaterialProperty.MP_NORMAL),
                       (rough,unreal.MaterialProperty.MP_ROUGHNESS)):
         if not editing.connect_material_property(node,"",prop):
@@ -120,119 +148,6 @@ def ground_material(plan, mask_path, source, import_asset, west, north):
     if not assets.save_loaded_asset(mat):
         raise RuntimeError("Could not save the regional ground material")
     return mat
-
-
-def water_geometry(plan, height):
-    lakes = []
-    for lake in plan["lakes"]:
-        x,y = lake["xy_m"]
-        rx,ry = lake["radii_m"]
-        level = height(x,y)+3
-        lakes.append((x,y,rx,ry,level))
-        yield lake["id"], "Disk", x,y,level, 2*rx,2*ry,1,0,0
-
-    def surface(x,y):
-        # Match the level basin at a river mouth before following the channel inland.
-        bed = height(x,y)+2.4
-        shore,level = min(((math.hypot((x-cx)/rx,(y-cy)/ry)-1)*min(rx,ry),z)
-                          for cx,cy,rx,ry,z in lakes)
-        blend = min(1,max(0,shore/24))
-        return level+(bed-level)*blend
-
-    for river in plan["rivers"]:
-        width = river["width_m"]
-        points = river["points_m"]
-        for i,(a,b) in enumerate(zip(points,points[1:])):
-            dx,dy = b[0]-a[0],b[1]-a[1]
-            length = math.hypot(dx,dy)
-            if not length:
-                continue
-            count = math.ceil(length/20)
-            run = length/count
-            yaw = math.degrees(math.atan2(-dy,dx))
-            z = surface(*a)
-            for j in range(count):
-                x,y = a[0]+dx*(j+1)/count,a[1]+dy*(j+1)/count
-                end = surface(x,y)
-                yield (f"{river['id']}_{i}_{j}", "Plane", x-dx/(2*count),y-dy/(2*count),
-                       (z+end)/2,math.hypot(run,end-z)+.04,width,1,
-                       math.degrees(math.atan2(end-z,run)),yaw)
-                z=end
-            if i+1<len(points)-1:
-                yield f"{river['id']}_bend_{i}", "Disk", *b,z-.015,width,width,1,0,0
-
-
-def place_water(plan,height,actors,existing,west,north,base_z,make_material,disk):
-    mat = make_material(PACKAGE,"M_CrossroadsOpenWater",(),tint=unreal.LinearColor(.032,.12,.127,1),
-                        scalars=[(.13,unreal.MaterialProperty.MP_ROUGHNESS)])
-    editing = unreal.MaterialEditingLibrary
-    assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
-    if not assets.get_metadata_tag(mat,"WaterRipples"):
-        mat.set_editor_property("blend_mode",unreal.BlendMode.BLEND_TRANSLUCENT)
-        mat.set_editor_property("two_sided",True)
-        mat.set_editor_property("translucency_lighting_mode",unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
-        fade=editing.create_material_expression(mat,unreal.MaterialExpressionDepthFade,-600,-250)
-        fade.set_editor_property("opacity_default",.78)
-        fade.set_editor_property("fade_distance_default",185.0)
-        fresnel=editing.create_material_expression(mat,unreal.MaterialExpressionFresnel,-600,-100)
-        opacity=editing.create_material_expression(mat,unreal.MaterialExpressionLinearInterpolate,-240,-250)
-        opacity.set_editor_property("const_b",.94)
-        if not (editing.connect_material_expressions(fade,"",opacity,"A") and
-                editing.connect_material_expressions(fresnel,"",opacity,"Alpha") and
-                editing.connect_material_property(opacity,"",unreal.MaterialProperty.MP_OPACITY)):
-            raise RuntimeError("Could not build shoreline and reflection falloff")
-        pos=editing.create_material_expression(mat,unreal.MaterialExpressionWorldPosition,-800,200)
-        time=editing.create_material_expression(mat,unreal.MaterialExpressionTime,-800,340)
-        ripple=editing.create_material_expression(mat,unreal.MaterialExpressionCustom,-400,200)
-        inputs=[]
-        for name in ("P","T"):
-            pin=unreal.CustomInput()
-            pin.set_editor_property("input_name",unreal.Name(name))
-            inputs.append(pin)
-        ripple.set_editor_property("inputs",inputs)
-        ripple.set_editor_property("output_type",unreal.CustomMaterialOutputType.CMOT_FLOAT3)
-        ripple.set_editor_property("code","""
-            float2 p=P.xy*.01;
-            float swell=sin(dot(p,float2(.83,.46))+.82*T);
-            float2 ripples=float2(sin(dot(p,float2(3.6,1.4))+1.8*T+.9*swell),
-                                  cos(dot(p,float2(-1.9,4.7))-1.4*T+.65*swell));
-            float2 wind=float2(cos(p.x*8.7+p.y*4.2+2.7*T),sin(p.y*7.4-p.x*3.2+2.1*T));
-            return normalize(float3(.11*ripples+.034*wind+.05*swell,1));
-        """)
-        if not (editing.connect_material_expressions(pos,"",ripple,"P") and
-                editing.connect_material_expressions(time,"",ripple,"T") and
-                editing.connect_material_property(ripple,"",unreal.MaterialProperty.MP_NORMAL)):
-            raise RuntimeError("Could not connect the water ripple material")
-        editing.recompile_material(mat)
-        assets.set_metadata_tag(mat,"WaterRipples","1")
-        if not assets.save_loaded_asset(mat):
-            raise RuntimeError("Could not save water material")
-    meshes={"Plane":unreal.load_asset("/Engine/BasicShapes/Plane.Plane"),"Disk":disk}
-    groups=defaultdict(list)
-    for key,shape,x,y,z,w,d,h,pitch,yaw in water_geometry(plan,height):
-        i,j=int(x//256),int(y//256)
-        pos=unreal.Vector((x-i*256)*100,(j*256-y)*100,z*100)
-        groups[i,j,shape].append(unreal.Transform(pos,unreal.Rotator(pitch=pitch,yaw=yaw),unreal.Vector(w,d,h)))
-    old={str(t):a for a in existing for t in a.tags if str(t).startswith("CrossroadsSurfaceWater_")}
-    cls=unreal.load_class(None,"/Script/Survival.SurvivalFacade")
-    for (i,j,shape),instances in groups.items():
-        key=f"CrossroadsSurfaceWater_{i}_{j}_{shape}"
-        at=unreal.Vector(west+i*25600,north+(plan["size_m"][1]-j*256)*100,base_z)
-        actor=old.pop(key,None)
-        if actor is None:
-            actor=actors.spawn_actor_from_class(cls,at)
-            actor.set_editor_property("tags",[unreal.Name(key)])
-            actor.set_actor_label(f"Surface water ({i}, {j})")
-        else:
-            actor.set_actor_location(at,False,False)
-        actor.set_static_instances(meshes[shape],instances)
-        component=actor.get_component_by_class(unreal.InstancedStaticMeshComponent)
-        component.set_editor_property("disallow_nanite",True)
-        component.set_material(0,mat)
-        component.set_collision_profile_name("CrossroadsWater")
-        component.set_editor_property("cast_shadow",False)
-    for actor in old.values():
-        actors.destroy_actor(actor)
 
 
 def place_resources(plan,height,cover,clear,meshes,existing,actors,west,north,base_z):
@@ -290,23 +205,28 @@ def place(plan, raw, output, source, import_asset, make_material):
     root=next(a for a in existing if isinstance(a,unreal.Landscape))
     origin=root.get_actor_location()
     meshes={name:import_asset(source/f"SM_{name}.glb",f"{PACKAGE}/{name}",unreal.StaticMesh,
-                              refresh_if_source_changed=True) for name in (*NAMES,"WaterDisk","Deadwood","Saguaro","Geode")}
-    for name in ("Boulder","Stones","WaterDisk","Deadwood","Saguaro","Geode"):
+                              refresh_if_source_changed=True) for name in (*NAMES,"Deadwood","Saguaro","Geode")}
+    for name in ("Boulder","Stones","Deadwood","Saguaro","Geode"):
         if not unreal.CrossroadsWorldBake.set_static_mesh_collision(meshes[name]) or not assets.save_loaded_asset(meshes[name]):
             raise RuntimeError(f"Could not save {name} collision")
     meshes["Trunks"]=unreal.load_asset("/Engine/BasicShapes/Cylinder.Cylinder")
     resources=[a for a in existing if any(str(tag).startswith("CrossroadsForage_") for tag in a.tags)]
-    place_water(plan,height,actors,existing,west,north,origin.z,make_material,meshes["WaterDisk"])
+    lakes,rivers=place_water(plan,height,actors,existing,west,north,origin.z,material,meshes["Boulder"])
     clear=Clearances(plan)
     place_resources(plan,height,cover,clear,meshes,resources,actors,west,north,origin.z)
     batches=scatter(plan,height,cover,clear)
+    alder_heights=plant_banks(batches,meshes,lakes,rivers,height,clear,cover)
     trunks=defaultdict(list)
     for (i,j,name),points in batches.items():
         if name.startswith("Birch"):
             trunks[i,j,"Trunks"].extend(points)
+        elif name in alder_heights and alder_heights[name]>=3:
+            trunk_scale=min(1.8,max(.45,alder_heights[name]/13))
+            trunks[i,j,"Trunks"].extend((x,y,z,yaw,scale*trunk_scale) for x,y,z,yaw,scale in points)
     batches.update(trunks)
     actor_class=unreal.load_class(None,"/Script/Survival.SurvivalFacade")
     limits={"BirchA":1100,"BirchB":1100,"FirSapling":165,"Boulder":650,"Stones":300,"Shrub":210,"Fern":115,"Weeds":95}
+    limits.update({n:900 if h>=6 else 230 for n,h in alder_heights.items()})
     for (i,j,name),points in sorted(batches.items()):
         key=f"{prefix}{i}_{j}_{name}"
         # World Partition assigns an actor to a cell by its bounds. Local instance positions

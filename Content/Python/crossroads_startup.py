@@ -49,6 +49,8 @@ def prepare_if_needed():
             digest.update(path.relative_to(project).as_posix().encode("utf-8"))
             stat = path.stat()
             digest.update(f"{stat.st_size}:{stat.st_mtime_ns}".encode())
+    inputs = runpy.run_path(str(project/"Tools"/"fab_biomes.py"))
+    digest.update(inputs["biome_input_revision"](project).encode())
     revision = digest.hexdigest()
 
     assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
@@ -132,9 +134,9 @@ def prepare_if_needed():
         required += ("/Game/Art/Crossroads/Local/MedicineSheet",)
     biome_package = "/Game/Art/Crossroads/World/Biomes"
     biome_sources = project / "SourceArt" / "Crossroads" / "Biomes"
-    biome_packages = [biome_package+"/M_CrossroadsGround",biome_package+"/T_CrossroadsBiomes",biome_package+"/M_CrossroadsOpenWater"]
+    biome_packages = [biome_package+"/M_CrossroadsGround",biome_package+"/T_CrossroadsBiomes"]
     biome_packages.extend(f"{biome_package}/{p.stem}" for p in biome_sources.glob("*.jpg"))
-    biome_packages.extend(f"{biome_package}/{p.stem[3:]}/{p.stem}" for p in biome_sources.glob("SM_*.glb"))
+    biome_packages.extend(f"{biome_package}/{p.stem[3:]}/{p.stem}" for p in biome_sources.glob("SM_*.glb") if p.stem != "SM_WaterDisk")
     required += tuple(f"/Game/Art/Crossroads/Enemies/{role}/{name}" for role in ("Hound", "Toxic")
                       for name in ("SK_"+role, role+"Loop"))
     required += tuple(biome_packages)

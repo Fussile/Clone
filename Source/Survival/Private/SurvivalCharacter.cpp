@@ -1,4 +1,6 @@
 #include "SurvivalCharacter.h"
+#include "WaterBodyActor.h"
+#include "WaterBodyComponent.h"
 #include "SurvivalStation.h"
 #include "Algo/Find.h"
 #include "SurvivalGear.h"
@@ -364,14 +366,33 @@ void ASurvivalCharacter::UpdateWaterState(float DeltaSeconds)
     const FVector Center = GetActorLocation();
     const double HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     const double Feet = Center.Z - HalfHeight;
-    FHitResult Surface;
-    static const FName WaterProfile(TEXT("CrossroadsWater"));
-    const bool bInWater = GetWorld()->LineTraceSingleByChannel(Surface,
-        Center + FVector(0, 0, 10000), Center - FVector(0, 0, HalfHeight),
-        ECC_GameTraceChannel3, FCollisionQueryParams(SCENE_QUERY_STAT(WaterSurface), true, this))
-        && Surface.GetComponent() && Surface.GetComponent()->GetCollisionProfileName() == WaterProfile;
+    TArray<FHitResult> Hits;
+    GetWorld()->LineTraceMultiByChannel(Hits, Center + FVector(0, 0, 10000), FVector(Center.X, Center.Y, Feet),
+        ECC_GameTraceChannel3, FCollisionQueryParams(SCENE_QUERY_STAT(WaterSurface), false, this));
+    double Depth = 0.;
+    FVector Flow = FVector::ZeroVector;
+    for (const auto& Hit : Hits)
+    {
+        if (const auto* Body = Cast<AWaterBody>(Hit.GetActor()))
+        {
+            FVector Surface, Normal, Velocity;
+            float BedDepth = 0.f;
+            const UWaterBodyComponent* Water = Body->GetWaterBodyComponent();
+            if (Water && Water->GetWaterSurfaceInfoAtLocation(Center, Surface, Normal, Velocity, BedDepth, false)
+                && Surface.Z - Feet > Depth)
+            {
+                Depth = Surface.Z - Feet;
+                Flow = Velocity;
+            }
+        }
+        else if (Hit.GetComponent() && Hit.GetComponent()->GetCollisionProfileName() == TEXT("CrossroadsWater"))
+        {
+            // Saved regions created before the Water plugin migration.
+            Depth = FMath::Max(Depth, Hit.ImpactPoint.Z - Feet);
+        }
+    }
+    const bool bInWater = Depth > 0.;
     bTouchingWater = bInWater;
-    const double Depth = bInWater ? Surface.ImpactPoint.Z - Feet : 0.0;
     bHeadUnderwater = Depth > HalfHeight * 2;
     // A lower exit threshold lets the swimmer hold their head above the surface.
     const bool bShouldSwim = Depth > HalfHeight * (bWaterSwimming ? .85 : 1.35);
@@ -388,6 +409,9 @@ void ASurvivalCharacter::UpdateWaterState(float DeltaSeconds)
     }
     if (bShouldSwim)
     {
+        // A weak current carries an idle swimmer, while input can still overcome it.
+        const FVector Current = FVector(Flow.X, Flow.Y, 0.).GetClampedToMaxSize(80.);
+        Movement->AddForce(Current * Movement->Mass);
         // Ease an idle swimmer toward a breathable waterline. Dive input can overcome buoyancy.
         const float Buoyancy = FMath::Clamp(float(Depth / HalfHeight - 1.64), 0.0f, 1.0f);
         Movement->AddForce(FVector::UpVector * (Movement->Mass * 95.0f * Buoyancy));

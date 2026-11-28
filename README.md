@@ -58,6 +58,10 @@ For editor-only work, build and open `Survival.uproject`. The first editor launc
 
 To update an existing checkout from a GitHub source ZIP, close Unreal Editor and merge the ZIP into the project root, overwriting matching files. Keep `Content/CitySampleBuildings`, `Content/OvergrownFactoryENV`, and the existing generated content. Rebuild the **Development Editor** target and reopen the project. Crossroads detects the changed bake scripts and refreshes the existing map.
 
+The regional appearance bake reads Black Alder from `Content/BlackAlder` with its `MSPresets` dependencies, Landscape Pro surface textures from `Content/STF`, and the High tier of `Forest_Floor_wgyhdgy` from `Content/Fab/Megascans/Surfaces`. The Output Log names the terrain scans and counts the planted alders. A change to these packs refreshes the biome stage on an already prepared region.
+
+To finish the optional Water Advanced bake, select **Hydro bend - baked river** at the northern hydro intake. In the river component choose **Live Sim**, press **Reset**, and let the current settle around the three boulders. Use **Bake**, switch to **Water Component With Baked Sim**, and save the generated assets and level. The bend uses ordinary river water until a simulation is baked.
+
 If an incremental bake leaves broken buildings, close Unreal Editor and run this from the project root before reopening the project.
 
 ```powershell

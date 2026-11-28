@@ -450,8 +450,15 @@ def build_region(force_structures=False, force_biomes=False):
     import_surfaces()
     import_building()
     prepare_region = runpy.run_path(str(TOOLS / "prepare_region.py"))["prepare_region"]
-    return prepare_region(TOOLS, unreal.load_asset(f"{SURFACES}/M_Ground036"), import_asset, make_material,
-                          force_structures, force_biomes)
+    marker = TOOLS.parent/"Saved"/"WorldBake"/"RiparianAppearance.sha256"
+    inputs = runpy.run_path(str(TOOLS/"fab_biomes.py"))
+    revision = inputs["biome_input_revision"](TOOLS.parent)
+    changed = not marker.is_file() or marker.read_text(encoding="ascii") != revision
+    region = prepare_region(TOOLS, unreal.load_asset(f"{SURFACES}/M_Ground036"), import_asset, make_material,
+                          force_structures, force_biomes or changed)
+    if changed:
+        marker.write_text(revision,encoding="ascii")
+    return region
 
 
 def prepare(force_structures=False, force_biomes=False):
