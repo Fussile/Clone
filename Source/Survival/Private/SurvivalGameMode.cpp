@@ -1,5 +1,7 @@
 #include "SurvivalGameMode.h"
 #include "SurvivalBicycle.h"
+#include "SurvivalPower.h"
+#include "Components/BoxComponent.h"
 #include "GameFramework/PlayerStart.h"
 
 #include "CollisionQueryParams.h"
@@ -44,14 +46,39 @@ ASurvivalGameMode::ASurvivalGameMode()
 void ASurvivalGameMode::BeginPlay()
 {
     Super::BeginPlay();
-    TActorIterator<ASurvivalBicycle> ExistingBike(GetWorld());
-    TActorIterator<APlayerStart> Start(GetWorld());
-    if (!ExistingBike && Start)
+    if (TActorIterator<APlayerStart> Start{GetWorld()}; Start)
     {
-        const FVector NearStart = Start->GetActorLocation() + Start->GetActorForwardVector()*220 + Start->GetActorRightVector()*95;
-        FHitResult Ground;
-        if (GetWorld()->LineTraceSingleByChannel(Ground, NearStart+FVector::UpVector*150, NearStart-FVector::UpVector*800, ECC_Visibility))
-            GetWorld()->SpawnActor<ASurvivalBicycle>(Ground.ImpactPoint+FVector::UpVector*53, Start->GetActorRotation());
+        const auto GroundAt=[&](float Forward,float Right,FVector& Point)
+        {
+            const FVector Near=Start->GetActorLocation()+Start->GetActorForwardVector()*Forward+Start->GetActorRightVector()*Right;
+            FHitResult Ground;
+            if (!GetWorld()->LineTraceSingleByChannel(Ground,Near+FVector::UpVector*150,Near-FVector::UpVector*800,ECC_Visibility)) return false;
+            Point=Ground.ImpactPoint; return true;
+        };
+        bool bBike=false,bScooter=false,bSolar=false,bGenerator=false;
+        for (TActorIterator<ASurvivalBicycle> It(GetWorld()); It; ++It)
+        {
+            if (It->IsElectric()) bScooter=true; else bBike=true;
+        }
+        for (TActorIterator<ASurvivalPower> It(GetWorld()); It; ++It)
+        {
+            bSolar |= It->Type()==EPowerUnit::Solar;
+            bGenerator |= It->Type()==EPowerUnit::Generator;
+        }
+        FVector Point;
+        if (!bBike && GroundAt(220,95,Point))
+            GetWorld()->SpawnActor<ASurvivalBicycle>(Point+FVector::UpVector*53,Start->GetActorRotation());
+        if (!bScooter && GroundAt(220,-95,Point))
+            GetWorld()->SpawnActor<ASurvivalElectricScooter>(Point+FVector::UpVector*53,Start->GetActorRotation());
+        for (auto Type : {EPowerUnit::Solar,EPowerUnit::Generator})
+        {
+            if ((Type==EPowerUnit::Solar ? bSolar : bGenerator) || !GroundAt(355,Type==EPowerUnit::Solar ? -125 : 125,Point)) continue;
+            if (auto* Unit=GetWorld()->SpawnActor<ASurvivalPower>(Point+FVector::UpVector*100,Start->GetActorRotation()))
+            {
+                Unit->Initialize(Type);
+                Unit->SetActorLocation(Point+FVector::UpVector*(CastChecked<UBoxComponent>(Unit->GetRootComponent())->GetScaledBoxExtent().Z+1));
+            }
+        }
     }
     for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
     {
