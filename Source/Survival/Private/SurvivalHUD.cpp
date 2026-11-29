@@ -308,7 +308,16 @@ void ASurvivalHUD::DrawHUD()
     }
     if (!bScoped && !Character->IsAimingSidearm() && !Character->IsInventoryOpen() && !Character->HasOpenContainer())
     {
-        DrawRect(FLinearColor::White, CenterX - 1.5f, CenterY - 1.5f, 3.0f, 3.0f);
+        FVector2D Dot(CenterX, CenterY);
+        if (SurvivalFear::Handling(Character->GetFear()) > 0.f)
+        {
+            FVector Eye;
+            FRotator View;
+            PlayerOwner->GetPlayerViewPoint(Eye, View);
+            const FVector Screen = Project(Eye + Character->WeaponAimDirection() * 10000.);
+            Dot = FVector2D(Screen.X, Screen.Y);
+        }
+        DrawRect(FLinearColor::White, Dot.X - 1.5f, Dot.Y - 1.5f, 3.0f, 3.0f);
     }
     if (Character->ShowHitMarker())
     {
@@ -347,6 +356,13 @@ void ASurvivalHUD::DrawHUD()
     if (Character->GetWetnessPercent() > 0)
         Meter(Character->IsHeadUnderwater() || Character->GetOxygenPercent() < 100 ? 485.0f : 392.0f,
               TEXT("Wet"), Character->GetWetnessPercent(), Cyan);
+
+    if (Character->GetFear() >= 13)
+    {
+        const int32 WaterMeters = int32(Character->IsHeadUnderwater() || Character->GetOxygenPercent() < 100)
+            + int32(Character->GetWetnessPercent() > 0);
+        Meter(392.f + 93.f * WaterMeters, TEXT("Fear"), Character->GetFear(), FLinearColor(.77f,.48f,.65f));
+    }
 
     const float Right = Canvas->SizeX - 20.0f;
     if (const ASurvivalGameMode* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>())

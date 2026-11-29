@@ -175,7 +175,7 @@ void ASurvivalZombie::ApplyAttack()
     }
     else if (ASurvivalCharacter* Target = Cast<ASurvivalCharacter>(Hit.GetActor()))
     {
-        Target->TakeSurvivalDamage(ContactDamage);
+        Target->TakeSurvivalDamage(ContactDamage, true);
     }
 }
 
@@ -188,8 +188,14 @@ bool ASurvivalZombie::ProbePath(const FVector& Destination, FHitResult& Hit) con
         FCollisionQueryParams(SCENE_QUERY_STAT(StationZombie), false, this));
 }
 
+bool ASurvivalZombie::IsPursuing(const ASurvivalCharacter& Player, double Now) const
+{
+    return Health > 0 && Now < SearchUntil && PursuedPlayer.Get() == &Player;
+}
+
 void ASurvivalZombie::RememberTarget(const ASurvivalCharacter& Target, double Now)
 {
+    PursuedPlayer = &Target;
     LastKnownLocation = Target.GetActorLocation();
     SearchUntil = Now + 8.0;
 }
@@ -222,8 +228,11 @@ void ASurvivalZombie::UpdatePerception(double Now)
         const double MovementNoise = It->GetVelocity().Size2D() > 650.0 ? 1300.0 : 550.0;
         const double HearingRange = EnemyKind == EEncounterEnemy::Hound ? 2.0 * MovementNoise : MovementNoise;
         const bool bHeard = It->GetVelocity().SizeSquared2D() > FMath::Square(150.0)
-            && Distance <= FMath::Square(HearingRange);
-        const bool bSeen = !GetWorld()->LineTraceTestByChannel(Eyes, TargetPoint, ECC_Visibility, Query);
+            && Distance <= FMath::Square(It->bIsCrouched ? HearingRange * .35 : HearingRange);
+        // A crouched survivor outside the enemy's forward arc can watch an unaware group.
+        const bool bInSight = !It->bIsCrouched || Distance < FMath::Square(220.) ||
+            FVector::DotProduct(GetActorForwardVector(), (TargetPoint - Eyes).GetSafeNormal2D()) > .35;
+        const bool bSeen = bInSight && !GetWorld()->LineTraceTestByChannel(Eyes, TargetPoint, ECC_Visibility, Query);
         if (AggroRange <= 0.0f || bHeard || bSeen)
         {
             Nearest = *It;
@@ -326,6 +335,7 @@ void ASurvivalZombie::HitByShot(ASurvivalCharacter* Shooter, int32 Damage)
 {
     if (Shooter)
     {
+        Shooter->RecordEnemyContact(this);
         RememberTarget(*Shooter, GetWorld()->GetTimeSeconds());
     }
     Health -= Damage;

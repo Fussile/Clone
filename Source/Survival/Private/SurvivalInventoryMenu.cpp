@@ -1056,8 +1056,8 @@ void SSurvivalInventoryMenu::Construct(const FArguments& Args)
         Column->AddSlot().FillHeight(1).Padding(2)[SNew(SWearSlot).Player(Player.Get()).WearSlot(FString(WearSlots[I])).GearIcons(GearIcons.GetData())];
     }
     Profile->AddSlot().AutoHeight().Padding(0,0,0,12)[SectionLabel(TEXT("STATUS"))];
-    const TCHAR* VitalNames[] = {TEXT("Health"), TEXT("Stamina"), TEXT("Food"), TEXT("Water")};
-    const FLinearColor VitalColors[] = {{.65f,.21f,.16f}, {.35f,.49f,.20f}, {.67f,.44f,.21f}, {.18f,.43f,.56f}};
+    const TCHAR* VitalNames[] = {TEXT("Health"), TEXT("Stamina"), TEXT("Food"), TEXT("Water"), TEXT("Fear")};
+    const FLinearColor VitalColors[] = {{.65f,.21f,.16f}, {.35f,.49f,.20f}, {.67f,.44f,.21f}, {.18f,.43f,.56f}, {.67f,.34f,.49f}};
     for (int32 Index = 0; Index < UE_ARRAY_COUNT(VitalNames); ++Index)
     {
         auto Value = [this, Index]() -> float
@@ -1069,7 +1069,8 @@ void SSurvivalInventoryMenu::Construct(const FArguments& Args)
             case 0: return Player->GetHealthPoints();
             case 1: return Vitals.Stamina;
             case 2: return Vitals.Hunger;
-            default: return Vitals.Thirst;
+            case 3: return Vitals.Thirst;
+            default: return Player->GetFear();
             }
         };
         Profile->AddSlot().AutoHeight()
