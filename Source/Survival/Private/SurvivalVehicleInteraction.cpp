@@ -17,7 +17,7 @@
 
 namespace
 {
-enum EBikeAction { Board, Lock, Trunk, Hood, Dismount, Exchange, Remove, Deposit, Withdraw };
+enum EBikeAction { Board, Lock, Trunk, Hood, Dismount, ExchangeBikePart, Remove, Deposit, Withdraw };
 constexpr float Reach = 260.f;
 class SBicyclePanel : public SCompoundWidget
 {
@@ -167,7 +167,7 @@ void ASurvivalCharacter::OpenBikePage(int32 Page)
                 const int32 Spare=Pouch[I] ? Pouch[I] : Bike->Spares[I];
                 const FString Label=FString::Printf(TEXT("%s   Q%d    /    Fit Q%d"),Bike->PartName(I),Bike->Parts[I],Spare);
                 List->AddSlot()[SNew(SHorizontalBox)
-                    +SHorizontalBox::Slot()[Button(Label,Exchange,I,Spare>0)]
+                    +SHorizontalBox::Slot()[Button(Label,ExchangeBikePart,I,Spare>0)]
                     +SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Carry part"),Remove,I,Bike->Parts[I]>0 && (Bike->Mods==0 || (Bike->IsElectric() && I==3)) && !Pouch[I])]];
             }
             List->AddSlot()[SNew(STextBlock).Text(FText::FromString(TEXT("Expansion kits are stored in the trunk.")))];
@@ -176,7 +176,7 @@ void ASurvivalCharacter::OpenBikePage(int32 Page)
                 const bool Open=I<Bike->ExpansionSlots() || (Bike->Mods & (1<<I));
                 const FString Label=FString::Printf(TEXT("%s   /   %s"),Bike->ModName(I),Open ?
                     ((Bike->Mods & (1<<I)) ? TEXT("Uninstall") : TEXT("Install")) : (I==0 ? TEXT("Requires Q250") : TEXT("Requires Q850")));
-                List->AddSlot()[Button(Label,Exchange,Bike->PartCount+I,Open)];
+                List->AddSlot()[Button(Label,ExchangeBikePart,Bike->PartCount+I,Open)];
             }
         }
         else
@@ -242,7 +242,7 @@ void ASurvivalCharacter::ServerBikeAction_Implementation(ASurvivalBicycle* Bike,
         SetActorLocation(Bike->GetActorLocation()+FVector::UpVector*36,true);
         Bike->Mount(*this); MountedBike=Bike; OnRep_MountedBike(); ForceNetUpdate();
     }
-    if ((Action!=Exchange && Action!=Remove) || Bike->Revision!=Revision) return;
+    if ((Action!=ExchangeBikePart && Action!=Remove) || Bike->Revision!=Revision) return;
     auto& Pouch=Bike->IsElectric() ? ScooterPouch : CarriedBikeParts;
     const bool bFromPouch=Slot==3 && (Action==Remove || Pouch[3]>0);
     if (Bike->Service(Slot,Action==Remove,Pouch))
