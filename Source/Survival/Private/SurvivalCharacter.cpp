@@ -116,8 +116,10 @@ ASurvivalCharacter::ASurvivalCharacter()
     FirstPersonCamera->SetRelativeLocation(FVector(0.0, 0.0, BaseEyeHeight));
     FirstPersonCamera->bUsePawnControlRotation = true;
 
+    WeaponSwayRoot = CreateDefaultSubobject<USceneComponent>(TEXT("WeaponSway"));
+    WeaponSwayRoot->SetupAttachment(FirstPersonCamera);
     PrimitiveToolRoot = CreateDefaultSubobject<USceneComponent>(TEXT("PrimitiveToolPose"));
-    PrimitiveToolRoot->SetupAttachment(FirstPersonCamera);
+    PrimitiveToolRoot->SetupAttachment(WeaponSwayRoot);
     PrimitiveHandle = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FieldToolHandle"));
     PrimitiveHead = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FieldToolHead"));
     for (auto* ToolPart : {PrimitiveHandle.Get(), PrimitiveHead.Get()})
@@ -131,7 +133,7 @@ ASurvivalCharacter::ASurvivalCharacter()
     }
 
     SidearmViewmodel = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SidearmViewmodel"));
-    SidearmViewmodel->SetupAttachment(FirstPersonCamera);
+    SidearmViewmodel->SetupAttachment(WeaponSwayRoot);
     SidearmViewmodel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     SidearmViewmodel->SetCastShadow(false);
     SidearmViewmodel->SetOnlyOwnerSee(true);
@@ -148,7 +150,7 @@ ASurvivalCharacter::ASurvivalCharacter()
     ScopeCapture->FOVAngle = 20.0f;
 
     RifleViewmodel = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("RifleViewmodel"));
-    RifleViewmodel->SetupAttachment(FirstPersonCamera);
+    RifleViewmodel->SetupAttachment(WeaponSwayRoot);
     RifleViewmodel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     RifleViewmodel->SetCastShadow(false);
     RifleViewmodel->SetOnlyOwnerSee(true);
@@ -156,7 +158,7 @@ ASurvivalCharacter::ASurvivalCharacter()
     RifleViewmodel->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 
     HeldWeaponSurface = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeldWeaponSurface"));
-    HeldWeaponSurface->SetupAttachment(FirstPersonCamera);
+    HeldWeaponSurface->SetupAttachment(WeaponSwayRoot);
     HeldWeaponSurface->SetOnlyOwnerSee(true);
     HeldWeaponSurface->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     HeldWeaponSurface->SetCastShadow(false);
@@ -273,6 +275,8 @@ void ASurvivalCharacter::Tick(float DeltaSeconds)
         PrimitiveToolRoot->SetRelativeRotation(FRotator(-28. + 32.*FMath::Sin(PI * Phase), 0., -12.));
     }
     UpdateVitals(DeltaSeconds);
+    UpdateFear(DeltaSeconds);
+    if (IsLocallyControlled()) WeaponSwayRoot->SetRelativeRotation(WeaponSway());
     UpdateRifle();
     UpdateSurvivorAnimation(DeltaSeconds);
     if (bHasSidearm && HealthPoints > 0)
@@ -1549,7 +1553,7 @@ void ASurvivalCharacter::PlaySidearmAnimation(UAnimSequence* Sequence, bool bLoo
         bPlayingSidearmLoop = bLoop;
         CurrentViewmodelAnimation = Sequence;
         SidearmViewmodel->PlayAnimation(Sequence, bLoop);
-        SidearmViewmodel->SetPlayRate(IsReloading() && HasWeaponMod(ESurvivalItem::Sidearm, QuickMagazine) ? 1.35f : 1.f);
+        SidearmViewmodel->SetPlayRate(1.f);
     }
 }
 
@@ -1684,7 +1688,7 @@ void ASurvivalCharacter::UpdateWeaponAim(float DeltaSeconds)
         FVector Pose = FMath::Lerp(RifleHip, RifleAim, RifleADS);
         if (!RifleReload && IsRifleReloading())
         {
-            const double Duration = HasWeaponMod(ESurvivalItem::Rifle, QuickMagazine) ? 1.8 / 1.35 : 1.8;
+            const double Duration = RifleReloadDuration;
             const double Phase = FMath::Clamp((RifleReloadAt - GetWorld()->GetTimeSeconds()) / Duration, 0., 1.);
             Pose.Z -= 12 * FMath::Sin(PI * Phase);
         }
@@ -1707,7 +1711,7 @@ void ASurvivalCharacter::UpdateWeaponAim(float DeltaSeconds)
                 ScopeCapture->HideActorComponents(Sidearm.Get(), false);
             }
         }
-        ScopeCapture->SetWorldRotation(GetControlRotation());
+        ScopeCapture->SetWorldRotation(WeaponAimDirection().Rotation());
         ScopeCapture->CaptureSceneDeferred();
     }
 }
@@ -1725,8 +1729,9 @@ void ASurvivalCharacter::StartReload()
     {
         Clip = ViewmodelReloadEmpty.Get();
     }
-    const float Rate = HasWeaponMod(ESurvivalItem::Sidearm, QuickMagazine) ? 1.35f : 1.0f;
-    ReloadCompleteAt = Now + (Clip ? Clip->GetPlayLength() : 1.4f) / Rate;
+    const float Rate = (HasWeaponMod(ESurvivalItem::Sidearm, QuickMagazine) ? 1.35f : 1.0f) / FearRecoveryScale();
+    SidearmReloadDuration = (Clip ? Clip->GetPlayLength() : 1.4f) / Rate;
+    ReloadCompleteAt = Now + SidearmReloadDuration;
     PlaySidearmAnimation(Clip, false);
     SidearmViewmodel->SetPlayRate(Rate);
 }
@@ -1877,9 +1882,9 @@ void ASurvivalCharacter::UseFieldWeapon(ESurvivalItem Weapon)
         return;
     }
     FieldActionAt = Now;
-    FieldReadyAt = Now + (HasWeaponMod(Weapon, KnifeWrap) ? .56 : .7);
+    FieldReadyAt = Now + (HasWeaponMod(Weapon, KnifeWrap) ? .56 : .7) * FearRecoveryScale();
     FHitResult Hit;
-    if (!FindWorldAimHit(175., Hit) || !HasReachTo(Hit.ImpactPoint, 175.)) return;
+    if (!FindWeaponHit(175., Hit) || !HasReachTo(Hit.ImpactPoint, 175.)) return;
     const float Damage = (18.f + .032f * GetWeaponAssembly(Weapon).GetQuality()) * (HasWeaponMod(Weapon, KnifeBalance) ? 1.15f : 1.f);
     if (auto* Zombie = Cast<ASurvivalZombie>(Hit.GetActor()))
     {
@@ -1901,7 +1906,7 @@ void ASurvivalCharacter::ShootFieldArrow(ESurvivalItem Weapon, double Charge)
     if (!FireRound(Origin, 7000., false, Damage * (.4f + .6f * Charge), 1800.f + 2900.f * Charge)) return;
     ChangeItemCount(Ammo, -1);
     FieldActionAt = GetWorld()->GetTimeSeconds();
-    FieldReadyAt = FieldActionAt + (bCrossbow ? (HasWeaponMod(Weapon, BowBinding) ? .92 : 1.2) : .22);
+    FieldReadyAt = FieldActionAt + (bCrossbow ? (HasWeaponMod(Weapon, BowBinding) ? .92 : 1.2) * FearRecoveryScale() : .22);
 }
 
 void ASurvivalCharacter::NotifyFieldHit(bool bHitZombie, bool bBlade)
@@ -1918,8 +1923,8 @@ bool ASurvivalCharacter::FireRound(const FVector& Origin, double Range, bool bRi
 {
     const UCameraComponent& Camera = GetAimCamera();
     FHitResult Aim;
-    const FVector Target = FindWorldAimHit(Range, Aim)
-        ? Aim.ImpactPoint : Camera.GetComponentLocation() + Camera.GetForwardVector() * Range;
+    const FVector Target = FindWeaponHit(Range, Aim)
+        ? Aim.ImpactPoint : Camera.GetComponentLocation() + WeaponAimDirection() * Range;
     const FVector Eyes = FirstPersonCamera->GetComponentLocation();
     FVector Muzzle = Origin;
     FHitResult Obstruction;
@@ -1944,6 +1949,8 @@ bool ASurvivalCharacter::FireRound(const FVector& Origin, double Range, bool bRi
     {
         Round->SetRifleRound(GetWeaponAssembly(ESurvivalItem::Rifle).GetDamage());
     }
+    if (Round && ArrowDamage <= 0.f)
+        RecentGunshots.Add(GetWorld()->GetTimeSeconds());
     return Round != nullptr;
 
 }
@@ -2067,7 +2074,9 @@ void ASurvivalCharacter::ReloadRifle()
         && GetRifleAmmo() < WeaponCapacity(ESurvivalItem::Rifle) && Items.RifleRounds > 0 && Now >= RifleReadyAt)
     {
         CurrentRifleAnimation = nullptr;
-        RifleReloadAt = Now + (RifleReload ? RifleReload->GetPlayLength() : 1.8f) / (HasWeaponMod(ESurvivalItem::Rifle, QuickMagazine) ? 1.35 : 1.0);
+        RifleReloadRate = (HasWeaponMod(ESurvivalItem::Rifle, QuickMagazine) ? 1.35f : 1.f) / FearRecoveryScale();
+        RifleReloadDuration = (RifleReload ? RifleReload->GetPlayLength() : 1.8f) / RifleReloadRate;
+        RifleReloadAt = Now + RifleReloadDuration;
     }
 }
 
@@ -2101,7 +2110,7 @@ void ASurvivalCharacter::UpdateRifle()
         const bool bFire = Phase == 1 && RifleFire;
         const bool bReload = Phase == 2 && RifleReload;
         const float Rate = bFire && HasWeaponMod(ESurvivalItem::Rifle, FasterBolt) ? 1.25f :
-            bReload && HasWeaponMod(ESurvivalItem::Rifle, QuickMagazine) ? 1.35f :
+            bReload ? RifleReloadRate :
             1.f;
         RifleViewmodel->SetPlayRate(Rate);
     }
@@ -2214,8 +2223,15 @@ void ASurvivalCharacter::TestHordeNight()
     }
 }
 
-void ASurvivalCharacter::TakeSurvivalDamage(int32 Amount)
+void ASurvivalCharacter::TakeSurvivalDamage(int32 Amount, bool bEnemyStrike)
 {
+    if (HealthPoints <= 0 || Amount <= 0) return;
+    if (HasAuthority())
+    {
+        FearState.Injure(FMath::Min(HealthPoints, Amount), CurrentStress());
+        FearPercent = FMath::RoundToInt(FearState.Value);
+        if (bEnemyStrike) LastEnemyStrike = GetWorld()->GetTimeSeconds();
+    }
     HealthPoints = FMath::Max(0, HealthPoints - Amount);
     if (HealthPoints == 0)
     {
@@ -3182,6 +3198,7 @@ void ASurvivalCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, OwnedGear, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, LootGameStage, COND_OwnerOnly);
     DOREPLIFETIME(ASurvivalCharacter, WornGear);
+    DOREPLIFETIME_CONDITION(ASurvivalCharacter, FearPercent, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, OxygenPercent, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, WetnessPercent, COND_OwnerOnly);
 }
@@ -3796,7 +3813,7 @@ void ASurvivalCharacter::RefreshPrimitiveTool()
     }
     else
     {
-        PrimitiveToolRoot->AttachToComponent(FirstPersonCamera, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+        PrimitiveToolRoot->AttachToComponent(WeaponSwayRoot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
         PrimitiveToolRoot->SetRelativeLocation(FVector(39,20,-13));
     }
     PrimitiveHandle->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));

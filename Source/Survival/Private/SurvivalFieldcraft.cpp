@@ -266,8 +266,12 @@ void ASurvivalCharacter::ServerWearFiber_Implementation(uint8 ItemId)
 void ASurvivalCharacter::UsePrimitiveTool(I Tool)
 {
     FHitResult Hit;
-    ToolSwingStart = GetWorld()->GetTimeSeconds();
-    if (FindFieldHit(Hit)) ServerPrimitiveHit(Hit.GetActor(), FVector_NetQuantize10(Hit.ImpactPoint), static_cast<uint8>(Tool));
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (Now < FieldReadyAt) return;
+    ToolSwingStart = Now;
+    FieldReadyAt = Now + .85 * FearRecoveryScale();
+    if (FindWeaponHit(FieldReach, Hit) && HasReachTo(Hit.ImpactPoint, FieldReach))
+        ServerPrimitiveHit(Hit.GetActor(), FVector_NetQuantize10(Hit.ImpactPoint), static_cast<uint8>(Tool));
 }
 
 void ASurvivalCharacter::ServerPrimitiveHit_Implementation(AActor* Target, FVector_NetQuantize10 Point, uint8 ToolId)
@@ -285,7 +289,7 @@ void ASurvivalCharacter::ServerPrimitiveHit_Implementation(AActor* Target, FVect
     }
     else if (auto* Zombie = Cast<ASurvivalZombie>(Target); Zombie && Tool != I::None)
     {
-        NextServerFieldAction = Now + .85;
+        NextServerFieldAction = Now + .85 * FearRecoveryScale();
         Zombie->HitByShot(this, Tool == I::StoneSpear ? 24 : 18);
     }
 }

@@ -5,6 +5,7 @@
 #include "Misc/Optional.h"
 #include "SurvivalBuilding.h"
 #include "SurvivalVitals.h"
+#include "SurvivalFear.h"
 #include "SurvivalProgression.h"
 #include "SurvivalSupplyCrate.h"
 #include "SurvivalCharacter.generated.h"
@@ -197,7 +198,10 @@ public:
     TOptional<FSurvivalBuildPlacement> FindPlacement() const;
     bool CanFinish(const FSurvivalBuildPlacement& Placement) const;
     const FSurvivalFinishedPiece* FindFinishedPiece() const;
-    void TakeSurvivalDamage(int32 Amount);
+    void TakeSurvivalDamage(int32 Amount, bool bEnemyStrike = false);
+    int32 GetFear() const { return FearPercent; }
+    void RecordEnemyContact(ASurvivalZombie* Enemy);
+    FVector WeaponAimDirection() const;
     bool IsHeadUnderwater() const { return bHeadUnderwater; }
     int32 GetOxygenPercent() const { return OxygenPercent; }
     int32 GetWetnessPercent() const { return WetnessPercent; }
@@ -412,6 +416,28 @@ private:
     void HotbarSix() { ChooseHotbarSlot(5); }
     bool IsSidearmSelected() const { return GetHotbarItem(ActiveHotbarSlot) == ESurvivalItem::Sidearm; }
     void UpdateVitals(float DeltaSeconds);
+    void UpdateFear(float DeltaSeconds);
+    SurvivalFear::FThreat ObserveThreats(double Now) const;
+    FRotator WeaponSway() const;
+    bool FindWeaponHit(double Reach, FHitResult& Hit) const;
+    float FearRecoveryScale() const { return 1.f + .55f * SurvivalFear::Handling(FearPercent); }
+    float CurrentStress() const;
+    UFUNCTION(Server, Unreliable)
+    void ServerReportFearInputs(uint8 Shots, uint8 Targets, uint8 VitalStress, uint8 Fatigue);
+    UPROPERTY(Replicated)
+    uint8 FearPercent = 0;
+    SurvivalFear::FState FearState;
+    float FearSampleTime = 0.f;
+    double LastEnemyStrike = -100.;
+    double LastCrowdSeen = -100.;
+    TArray<double> RecentGunshots;
+    TMap<TWeakObjectPtr<ASurvivalZombie>, double> RecentEnemyContacts;
+    double LastFearReport = -100.;
+    uint8 ReportedShots = 0, ReportedTargets = 0, ReportedStress = 0, ReportedFatigue = 0;
+    UPROPERTY()
+    TObjectPtr<USceneComponent> WeaponSwayRoot;
+    float RifleReloadRate = 1.f;
+    double RifleReloadDuration = 0.;
     void ToggleBuildMode();
     void RotatePiece();
     void NextPiece();
@@ -505,6 +531,7 @@ private:
     ESurvivalItem SelectedInventoryItem = ESurvivalItem::Food;
     FSurvivalPackCell Toolbelt[HotbarSize];
     float CharacterPortraitYaw = 0.0f;
+    double SidearmReloadDuration = 0.;
     double ReloadCompleteAt = -1.0;
     double NextShotAt = 0.0;
     double SidearmAimedShotAt = -1.0;

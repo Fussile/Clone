@@ -17,6 +17,7 @@ public:
     ASurvivalZombie();
     static ASurvivalZombie* SpawnOnGround(UWorld& World, const FVector& Around,
         EEncounterEnemy Kind, int32 Stage, bool bHorde);
+    bool IsPursuing(const ASurvivalCharacter& Player, double Now) const;
     void HitByShot(ASurvivalCharacter* Shooter, int32 Damage);
 
 protected:
@@ -38,6 +39,7 @@ private:
     UPROPERTY(EditAnywhere, Category = "Survival")
     bool bIsRunner = false;
 
+    TWeakObjectPtr<const ASurvivalCharacter> PursuedPlayer;
     FVector Home = FVector::ZeroVector;
     FVector LastKnownLocation = FVector::ZeroVector;
     double SearchUntil = -1.0;
