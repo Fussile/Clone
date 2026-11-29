@@ -292,6 +292,15 @@ void ASurvivalHUD::DrawHUD()
 
     const float CenterX = Canvas->SizeX * 0.5f;
     const float CenterY = Canvas->SizeY * 0.5f;
+    const FString Fit=Character->AttachmentFitSummary();
+    if (!Fit.IsEmpty())
+    {
+        TArray<FString> Lines; Fit.ParseIntoArrayLines(Lines,false);
+        const float Y=Canvas->SizeY-145.f;
+        DrawRect(FLinearColor(0,0,0,.78f),12,Y,760,128);
+        for (int32 I=0; I<Lines.Num(); ++I) DrawText(Lines[I],FLinearColor::White,24,Y+6+I*22);
+        return;
+    }
     const bool bScoped = Character->GetScopeBlend() > 0.0f && Character->GetScopeTexture();
     if (bScoped && !Character->IsInventoryOpen() && !Character->HasOpenContainer())
     {
@@ -425,7 +434,12 @@ void ASurvivalHUD::DrawHUD()
             : FString::Printf(TEXT("Still needed   %s"), *Shortage.ToText());
         DrawText(Status, Shortage.IsEmpty() ? Muted : Blocked, 32.0f, PanelY + 50.0f);
     }
-    DrawText(TEXT("[B] Build   [I] Inventory   [V] View"), Muted, 32.0f, PanelY + PanelHeight - 22.0f);
+    FString Controls=TEXT("[B] Build   [I] Inventory   [V] View");
+#if WITH_EDITOR
+    const auto HeldItem=Character->GetHotbarItem(Character->GetActiveHotbarSlot());
+    if (HeldItem==ESurvivalItem::Sidearm || HeldItem==ESurvivalItem::Rifle) Controls+=TEXT("   [F7] Fit mounts");
+#endif
+    DrawText(Controls, Muted, 32.0f, PanelY + PanelHeight - 22.0f);
 
     if (Character->IsBuilding())
     {

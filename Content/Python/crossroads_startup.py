@@ -106,14 +106,14 @@ def prepare_if_needed():
     )
     required += ("/Game/Art/Crossroads/Interface/T_UI_GearAtlas", "/Game/Art/Crossroads/Arsenal/M_RemovedPart")
     for model in ("PrimitiveBow", "WoodenBow", "CompoundBow", "Crossbow", "Knife"):
-        required += tuple(f"/Game/Art/Crossroads/Arsenal/{model}/Field/{asset}" for asset in ("World", "Rig0", "Presentation0"))
+        required += tuple(f"/Game/Art/Crossroads/Arsenal/{model}/FieldHands/{asset}" for asset in ("World", "Rig0", "Presentation0"))
     for model in ("Sidearm", "Sniper", "AK12", "HK416", "MP7", "Scorpion", "Python357", "Makarov", "ScrapRifle"):
         directory = f"/Game/Art/Crossroads/Arsenal/{model}"
         rig, idle = {"Sidearm": ("SK_SidearmViewmodel", "ViewmodelIdle"),
                      "Sniper": ("SK_SniperViewmodel", "SniperHold")}.get(model, ("Rig0", "Presentation0"))
         portable = model in ("AK12", "HK416", "MP7", "Scorpion", "Python357")
         geometry = "BareSurface" if model in ("AK12", "MP7", "Scorpion") else "UnifiedSurface" if portable else "WeaponSurface" if model == "Makarov" else "Assembly/Geometry"
-        rigs = "Actions" if portable else "FittedArms" if model in ("Sidearm", "ScrapRifle", "Sniper") else "PlayerArms"
+        rigs = "Actions" if portable else "FittedArms" if model in ("Sidearm", "ScrapRifle", "Sniper") else "HeldHands" if model=="Makarov" else "PlayerArms"
         if portable:
             required += tuple(f"{directory}/{rigs}/{role}" for role in ("Idle", "Walk", "Fire", "Reload"))
         required += (f"{directory}/{rigs}/{rig}", f"{directory}/{rigs}/{idle}", f"{directory}/{geometry}/World")

@@ -65,15 +65,25 @@ def prepare(tools, source, art, import_asset):
     import_rig = runpy.run_path(str(tools/"prepare_arsenal.py"))["import_rig"]
     assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
     directory = source/"Archery"
+    helpers=runpy.run_path(str(tools/"field_hands.py"))
+    append=runpy.run_path(str(tools/"player_viewmodel_arms.py"))["append_sections"]
+    sections=None
     for name in PACKS:
-        dest = f"{art}/Arsenal/{name}/Field"
+        dest = f"{art}/Arsenal/{name}/FieldHands"
         rig = unreal.load_asset(dest+"/Rig0") if assets.does_asset_exist(dest+"/Rig0") else None
         world = unreal.load_asset(dest+"/World") if assets.does_asset_exist(dest+"/World") else None
         if not (rig and world and assets.does_asset_exist(dest+"/Presentation0")):
             output = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()))/"FieldWeapons"/name
             build_models(name,directory,output,glb)
             world = import_asset(output/"World.glb",dest,unreal.StaticMesh)
-            import_rig(output/"Action.glb",dest,{})
+            if sections is None:
+                sections=helpers["held_sections"](source)
+            path=output/"Action.glb"
+            model,data=glb["read_glb"](path)
+            append(model,data,model["meshes"][0],helpers["fitted_grips"](name,sections,model),name)
+            data.extend(bytes(-len(data)%4))
+            glb["write_glb"](path,model,data)
+            import_rig(path,dest,{})
             rig = unreal.load_asset(dest+"/Rig0")
         if assets.get_metadata_tag(world,"FieldMounts") != "1":
             if not unreal.CrossroadsWorldBake.prepare_field_mounts(world,rig):
