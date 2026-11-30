@@ -144,7 +144,7 @@ class Clearances:
         return not any(test(x,y) for test in self.cells.get((int(x//64),int(y//64)),()))
 
 
-def scatter(plan,height,cover,clear):
+def scatter(plan,height,cover,clear,canopy,edge,saplings,ground_foliage=False):
     w,d=plan["size_m"]
     # Each candidate has a private seed so a blocked plot never shifts another district's planting.
     batches=defaultdict(list)
@@ -161,7 +161,7 @@ def scatter(plan,height,cover,clear):
                 draw=rng.random()
                 if band==0:
                     if grade<.55 and draw<.82*forest+.01*(1-urban)*(1-dry):
-                        name=rng.choice(("BirchA","BirchB"))
+                        name=rng.choice(canopy if forest>.48 else edge)
                         size=rng.uniform(.62,1.26)
                     elif draw>1-(.025+.22*smooth(.2,.9,grade)+.016*dry)*(1-urban):
                         name="Boulder" if rng.random()<.37 else "Stones"
@@ -173,8 +173,12 @@ def scatter(plan,height,cover,clear):
                         continue
                     name="Shrub" if dry>.42 or rng.random()<.18 else "Fern" if forest>.45 else "Weeds"
                     if forest>.38 and name in ("Fern","Shrub") and rng.random()<.18:
-                        name="FirSapling"
-                    size=rng.uniform(.7,1.5) if name!="FirSapling" else rng.uniform(1.0,2.1)
+                        name=rng.choice(saplings)
+                        size=rng.uniform(.82,1.20) if name!="FirSapling" else rng.uniform(1.0,2.1)
+                    elif ground_foliage and dry<.42 and forest>.45:
+                        continue
+                    else:
+                        size=rng.uniform(.7,1.5)
                 batches[int(x//256),int(y//256),name].append((x,y,z,rng.uniform(-180,180),size))
     return batches
 

@@ -138,7 +138,7 @@ def prepare_if_needed():
     biome_sources = project / "SourceArt" / "Crossroads" / "Biomes"
     biome_packages = [biome_package+"/M_CrossroadsGround",biome_package+"/T_CrossroadsBiomes"]
     biome_packages.extend(f"{biome_package}/{p.stem}" for p in biome_sources.glob("*.jpg"))
-    biome_packages.extend(f"{biome_package}/{p.stem[3:]}/{p.stem}" for p in biome_sources.glob("SM_*.glb") if p.stem != "SM_WaterDisk")
+    biome_packages.extend(f"{biome_package}/{p.stem[3:]}/{p.stem}" for p in biome_sources.glob("SM_*.glb") if p.stem not in {"SM_WaterDisk","SM_BirchA","SM_BirchB"})
     required += tuple(f"/Game/Art/Crossroads/Enemies/{role}/{name}" for role in ("Hound", "Toxic")
                       for name in ("SK_"+role, role+"Loop"))
     required += tuple(biome_packages)

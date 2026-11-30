@@ -7,7 +7,10 @@ import re
 import unreal
 
 FOREST = "/Game/Fab/Megascans/Surfaces/Forest_Floor_wgyhdgy"
-PACK_FOLDERS = ("BlackAlder","MSPresets","STF",FOREST.removeprefix("/Game/"))
+SPRUCE = "/Game/PN_interactiveSpruceForest"
+FOLIAGE = "/Game/PN_FoliageCollection"
+KITE = "/Game/KiteDemo"
+PACK_FOLDERS = (SPRUCE[6:],FOLIAGE[6:],KITE[6:],"BlackAlder","MSPresets","STF",FOREST.removeprefix("/Game/"))
 
 
 def biome_input_revision(project):
@@ -137,21 +140,82 @@ def plant_banks(batches, meshes, lakes, rivers, height, clear, cover):
     return sizes
 
 
-def grass_type(package, make_material):
-    """Build a landscape grass type from actual grass clumps in the installed STF pack."""
-    assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
-    meshes = []
-    for asset in catalog("/Game/STF","StaticMesh"):
-        path = str(asset.package_name).lower()
-        name = str(asset.asset_name).lower()
-        if not re.search(r"grass|tuft",path) or re.search(r"ground|terrain|landscape_tile|billboard|_lod|rock|tree|flower|bush",name):
+def plant_meshes(records, folder, include, exclude, min_height, max_height, max_width, limit):
+    """Keep intact plants and inspect mesh bounds in cm. Ignore words in the pack root."""
+    candidates = []
+    for asset in records:
+        path = str(asset.package_name)[len(folder):].lower()
+        if re.search(r"birch|betula|billboard|impost[eo]r|proxy|_lod[0-9_]|mannequin|/demo/|/overview/",path):
             continue
-        mesh = asset.get_asset()
-        bounds = mesh.get_bounding_box()
-        if 5 < bounds.max.z-bounds.min.z < 160 and max(bounds.max.x-bounds.min.x,bounds.max.y-bounds.min.y)<500:
-            meshes.append(mesh)
-            if len(meshes)==2:
-                break
+        if re.search(include,path) and not re.search(exclude,path):
+            candidates.append(asset)
+    # Sampling across the sorted catalogue avoids taking only numbered copies of the first species.
+    stride = max(1,len(candidates)//limit)
+    result = []
+    for offset in range(stride):
+        for asset in candidates[offset::stride]:
+            mesh = asset.get_asset()
+            if mesh is None:
+                continue
+            box = mesh.get_bounding_box()
+            height = box.max.z-box.min.z
+            width = max(box.max.x-box.min.x,box.max.y-box.min.y)
+            if min_height <= height <= max_height and 0 < width <= max_width:
+                result.append(mesh)
+                if len(result)==limit:
+                    return result
+    return result
+
+
+def forest_meshes(meshes):
+    spruce = catalog(SPRUCE,"StaticMesh")
+    kite = catalog(KITE,"StaticMesh")
+    parts = r"stump|trunk|branch|twig|log[_/0-9]|fallen|dead|cone|rock|cliff|grass|fern|needle"
+    trees = r"spro?uce|picea|conifer|tree|/meshes/(?:small|full|big|medium|large)/"
+    canopy = plant_meshes(spruce,SPRUCE,trees,parts,600,5500,2500,4)
+    young = plant_meshes(spruce,SPRUCE,trees,parts,55,599,900,2)
+    edge = plant_meshes(kite,KITE,r"pine|tree|fir|spruce",parts,500,5500,2500,2)
+    fallback = []
+    if not canopy and not edge:
+        fallback = [mesh for mesh,height in alders() if height>=6][:2]
+    heights = {}
+    def register(prefix, variants):
+        keys = []
+        for i,mesh in enumerate(variants):
+            key = f"{prefix}{i}"
+            meshes[key] = mesh
+            box = mesh.get_bounding_box()
+            heights[key] = (box.max.z-box.min.z)/100
+            keys.append(key)
+        if keys:
+            unreal.log(f"Crossroads: {prefix} meshes: "+", ".join(meshes[k].get_path_name() for k in keys))
+        return keys
+    interior = register("Spruce",canopy)
+    margins = register("WoodlandEdge",edge)
+    reserve = register("WoodlandAlder",fallback)
+    saplings = register("YoungSpruce",young) or ["FirSapling"]
+    if not (interior or margins or reserve):
+        # Use an existing evergreen with a harvestable trunk on machines without the optional packs.
+        meshes["RegionalFirCanopy"] = meshes["FirSapling"]
+        heights["RegionalFirCanopy"] = 9.
+        reserve = ["RegionalFirCanopy"]
+    if not interior:
+        unreal.log_warning(f"Crossroads: no mature spruce found under {SPRUCE}; using available woodland trees.")
+    return interior or margins or reserve, margins or interior or reserve, saplings, heights
+
+
+def grass_types(package, make_material):
+    """Keep each habitat separately paintable through Landscape Grass Output."""
+    assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
+    records = catalog(FOLIAGE,"StaticMesh")
+    flowers = r"flower|daisy|daisies|poppy|poppies|clover|buttercup|chamomile|cornflower|lupin"
+    ground = r"ground.?foliage|ground.?plant|/plants?/|understory|nettle|fern|plantain|burdock|bracken|hosta"
+    meshes = plant_meshes(records,FOLIAGE,r"grass|tuft|fescue|sedge",flowers+"|"+ground,4,175,650,4)
+    ground_meshes = plant_meshes(records,FOLIAGE,ground,flowers,3,180,650,3)
+    flower_meshes = plant_meshes(records,FOLIAGE,flowers,r"tree|stump",4,200,650,3)
+    if not meshes:
+        meshes = plant_meshes(catalog("/Game/STF","StaticMesh"),"/Game/STF",r"grass|tuft",
+                              r"ground_tile|terrain|tree|flower|rock|bush",5,160,500,2)
     if not meshes:
         path = package+"/SM_FieldGrassTuft"
         mesh = assets.load_asset(path) if assets.does_asset_exist(path) else None
@@ -176,23 +240,32 @@ def grass_type(package, make_material):
             if not mesh or not assets.save_loaded_asset(mesh):
                 raise RuntimeError("Could not create field grass tuft")
         meshes.append(mesh)
-    path = package+"/GT_CrossroadsGrass"
-    grass = assets.load_asset(path) if assets.does_asset_exist(path) else None
-    if not grass:
-        grass = unreal.AssetToolsHelpers.get_asset_tools().create_asset("GT_CrossroadsGrass",package,unreal.LandscapeGrassType,None)
-    if not grass:
-        raise RuntimeError("Could not create regional landscape grass type")
-    varieties = []
-    for mesh in meshes:
-        variety = unreal.GrassVariety()
-        for key,value in (("grass_mesh",mesh),("grass_density",unreal.PerPlatformFloat(default=180./len(meshes))),
-                          ("start_cull_distance",unreal.PerPlatformInt(default=5500)),
-                          ("end_cull_distance",unreal.PerPlatformInt(default=8500)),
-                          ("random_rotation",True),("align_to_surface",True),("cast_dynamic_shadow",False)):
-            variety.set_editor_property(key,value)
-        varieties.append(variety)
-    grass.set_editor_property("grass_varieties",varieties)
-    if not assets.save_loaded_asset(grass):
-        raise RuntimeError("Could not save regional landscape grass type")
-    unreal.log("Crossroads: landscape grass meshes: "+", ".join(m.get_path_name() for m in meshes))
-    return grass
+    result = {}
+    for pin,name,plants,density,start,end in (
+            ("FieldGrass","GT_CrossroadsGrass",meshes,180,5500,8500),
+            ("GroundFoliage","GT_CrossroadsGroundFoliage",ground_meshes,18,4500,7200),
+            ("MeadowFlowers","GT_CrossroadsMeadowFlowers",flower_meshes,12,4200,7000)):
+        if not plants:
+            unreal.log_warning(f"Crossroads: no {pin} mesh matched in {FOLIAGE}")
+            continue
+        path = package+"/"+name
+        grass = assets.load_asset(path) if assets.does_asset_exist(path) else None
+        if not grass:
+            grass = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name,package,unreal.LandscapeGrassType,None)
+        if not grass:
+            raise RuntimeError("Could not create "+path)
+        varieties = []
+        for mesh in plants:
+            variety = unreal.GrassVariety()
+            for key,value in (("grass_mesh",mesh),("grass_density",unreal.PerPlatformFloat(default=density/len(plants))),
+                              ("start_cull_distance",unreal.PerPlatformInt(default=start)),
+                              ("end_cull_distance",unreal.PerPlatformInt(default=end)),
+                              ("random_rotation",True),("align_to_surface",True),("cast_dynamic_shadow",False)):
+                variety.set_editor_property(key,value)
+            varieties.append(variety)
+        grass.set_editor_property("grass_varieties",varieties)
+        if not assets.save_loaded_asset(grass):
+            raise RuntimeError("Could not save "+path)
+        unreal.log(f"Crossroads: {pin} meshes: "+", ".join(m.get_path_name() for m in plants))
+        result[pin]=grass
+    return result

@@ -4,13 +4,13 @@ import math
 
 import unreal
 
-from fab_biomes import FOREST, catalog, grass_type, plant_banks, surface_maps
+from fab_biomes import FOREST, catalog, forest_meshes, grass_types, plant_banks, surface_maps
 from regional_water import place_water
 from biome_layout import Clearances, Cover, Surface, forage, scatter
 
 
 PACKAGE = "/Game/Art/Crossroads/World/Biomes"
-NAMES = ("BirchA","BirchB","Fern","Shrub","Weeds","Boulder","Stones","FirSapling")
+NAMES = ("Fern","Shrub","Weeds","Boulder","Stones","FirSapling")
 COLORS = ("Meadow","Sand","DryPlain","CityLawn","Forest","Snow","Rock")
 NORMALS = ("Meadow","Sand","Snow","Rock","DryPlain","Forest")
 
@@ -160,12 +160,24 @@ def ground_material(plan, mask_path, grass_mask_path, grass, source, import_asse
         if not editing.connect_material_property(node,"",prop):
             raise RuntimeError(f"Could not connect ground material output {prop}")
     grass_output=editing.create_material_expression(mat,unreal.MaterialExpressionLandscapeGrassOutput)
-    grass_pin=unreal.GrassInput()
-    grass_pin.set_editor_property("name","FieldGrass")
-    grass_pin.set_editor_property("grass_type",grass)
-    grass_output.set_editor_property("grass_types",[grass_pin])
     density=sample(grass_mask,map_uv,sampler.SAMPLERTYPE_MASKS,3400)
+    pins=[]
+    for layer,grass_asset in grass.items():
+        pin=unreal.GrassInput()
+        pin.set_editor_property("name",layer)
+        pin.set_editor_property("grass_type",grass_asset)
+        pins.append(pin)
+    grass_output.set_editor_property("grass_types",pins)
     connect(density,"R",grass_output,"FieldGrass")
+    masks={"GroundFoliage":"Density*(.20+.80*Zones.g)*(1-Zones.r)*(1-Zones.b)",
+           "MeadowFlowers":"Density*(1-Zones.g)*(1-Zones.r)*(1-Zones.b)*smoothstep(.12,.72,sin(P.x/1470.)*cos(P.y/2160.))"}
+    for layer,expression in masks.items():
+        if layer in grass:
+            inputs={"Density":(density,"R"),"Zones":(weights,"RGB")}
+            if layer=="MeadowFlowers":
+                inputs["P"]=(basepos,"")
+            weight=custom("return "+expression+";",vec.CMOT_FLOAT1,inputs,-120,3400+len(inputs)*150)
+            connect(weight,"",grass_output,layer)
     editing.recompile_material(mat)
     if not assets.save_loaded_asset(mat):
         raise RuntimeError("Could not save the regional ground material")
@@ -216,14 +228,21 @@ def place(plan, raw, output, source, import_asset, make_material):
     w,d=plan["size_m"]
     if abs(east-west-w*100)>400 or abs(south-north-d*100)>400:
         raise RuntimeError("The landscape bounds are incomplete for the biome bake.")
-    grass=grass_type(PACKAGE,make_material)
+    grass=grass_types(PACKAGE,make_material)
     material=ground_material(plan,mask,grass_mask,grass,source,import_asset,west,north)
     turf=unreal.load_asset(PACKAGE+"/T_CityLawn")
     make_material("/Game/Art/Crossroads/World","M_Region_grass",
                   [(turf,unreal.MaterialSamplerType.SAMPLERTYPE_COLOR,"RGB",unreal.MaterialProperty.MP_BASE_COLOR)],
                   world_repeat_cm=140,scalars=[(.87,unreal.MaterialProperty.MP_ROUGHNESS)])
     prefix="CrossroadsVegetation_"
-    cells={str(tag):actor for actor in existing for tag in actor.tags if str(tag).startswith(prefix)}
+    cells={}
+    duplicates=[]
+    for actor in existing:
+        key=next((str(tag) for tag in actor.tags if str(tag).startswith(prefix)),None)
+        if key in cells:
+            duplicates.append(actor)
+        elif key:
+            cells[key]=actor
     for terrain in landscapes:
         if terrain.get_editor_property("landscape_material")!=material:
             terrain.set_editor_property("landscape_material",material)
@@ -238,19 +257,20 @@ def place(plan, raw, output, source, import_asset, make_material):
     resources=[a for a in existing if any(str(tag).startswith("CrossroadsForage_") for tag in a.tags)]
     lakes,rivers=place_water(plan,height,actors,existing,west,north,origin.z,material,meshes["Boulder"])
     place_resources(plan,height,cover,clear,meshes,resources,actors,west,north,origin.z)
-    batches=scatter(plan,height,cover,clear)
-    alder_heights=plant_banks(batches,meshes,lakes,rivers,height,clear,cover)
+    canopy,edge,saplings,tree_heights=forest_meshes(meshes)
+    fir_bounds=meshes["FirSapling"].get_bounding_box()
+    fir_canopy_scale=900/max(1,fir_bounds.max.z-fir_bounds.min.z)
+    batches=scatter(plan,height,cover,clear,canopy,edge,saplings,"GroundFoliage" in grass)
+    tree_heights.update(plant_banks(batches,meshes,lakes,rivers,height,clear,cover))
     trunks=defaultdict(list)
     for (i,j,name),points in batches.items():
-        if name.startswith("Birch"):
-            trunks[i,j,"Trunks"].extend(points)
-        elif name in alder_heights and alder_heights[name]>=3:
-            trunk_scale=min(1.8,max(.45,alder_heights[name]/13))
+        if name in tree_heights and tree_heights[name]>=3:
+            trunk_scale=min(1.8,max(.45,tree_heights[name]/13))
             trunks[i,j,"Trunks"].extend((x,y,z,yaw,scale*trunk_scale) for x,y,z,yaw,scale in points)
     batches.update(trunks)
     actor_class=unreal.load_class(None,"/Script/Survival.SurvivalFacade")
-    limits={"BirchA":1100,"BirchB":1100,"FirSapling":165,"Boulder":650,"Stones":300,"Shrub":210,"Fern":115,"Weeds":95}
-    limits.update({n:900 if h>=6 else 230 for n,h in alder_heights.items()})
+    limits={"FirSapling":165,"Boulder":650,"Stones":300,"Shrub":210,"Fern":115,"Weeds":95}
+    limits.update({n:900 if h>=6 else 230 for n,h in tree_heights.items()})
     for (i,j,name),points in sorted(batches.items()):
         key=f"{prefix}{i}_{j}_{name}"
         # World Partition assigns an actor to a cell by its bounds. Local instance positions
@@ -272,6 +292,8 @@ def place(plan, raw, output, source, import_asset, make_material):
                 scale=unreal.Vector(.36*size,.36*size,3.2*size)
                 z+=1.6*size
             else:
+                if name=="RegionalFirCanopy":
+                    size*=fir_canopy_scale
                 scale=unreal.Vector(size,size,size)
                 if name in {"Boulder","Stones"}:
                     z-=.11*size
@@ -288,7 +310,7 @@ def place(plan, raw, output, source, import_asset, make_material):
         else:
             distance=limits[name]*100
             component.set_cull_distances(int(distance*.8),distance)
-    for actor in cells.values():
+    for actor in [*cells.values(),*duplicates]:
         if not actors.destroy_actor(actor):
             raise RuntimeError("Could not remove an obsolete vegetation batch")
     unreal.log(f"Crossroads: baked {sum(len(v) for k,v in batches.items() if k[2]!='Trunks')} landscape instances.")
