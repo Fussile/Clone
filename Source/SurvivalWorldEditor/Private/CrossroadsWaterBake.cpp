@@ -1,5 +1,7 @@
 #include "CrossroadsWorldBake.h"
 
+#include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "WaterBodyActor.h"
 #include "WaterBodyComponent.h"
 #include "WaterSplineComponent.h"
@@ -22,7 +24,7 @@ bool UCrossroadsWorldBake::ConfigureWaterSpline(AActor* Body, const TArray<FVect
         Spline->AddSplinePoint(Point, ESplineCoordinateSpace::World, false);
     Spline->SetClosedLoop(bLake, false);
     for (int32 I = 0; I < WorldPoints.Num(); ++I)
-        Spline->SetSplinePointType(I, ESplinePointType::CurveClamped, false);
+        Spline->SetSplinePointType(I, bLake ? ESplinePointType::Linear : ESplinePointType::CurveClamped, false);
     Spline->UpdateSpline();
 
     UWaterSplineMetadata* Data = Cast<UWaterSplineMetadata>(Spline->GetSplinePointsMetadata());
@@ -45,6 +47,30 @@ bool UCrossroadsWorldBake::ConfigureWaterSpline(AActor* Body, const TArray<FVect
     FOnWaterBodyChangedParams Change(Edited);
     Change.bShapeOrPositionChanged = true;
     Component->OnWaterBodyChanged(Change);
+    if (bLake)
+    {
+        // Ask the Water plugin for its actual triangulation. A valid spline and a
+        // non-null material alone can still produce an empty or partial lake.
+        UE::Geometry::FDynamicMesh3 Mesh;
+        Mesh.EnableAttributes();
+        Mesh.Attributes()->EnablePrimaryColors();
+        if (!Component->GenerateWaterBodyMesh(Mesh, nullptr)) return false;
+        double SurfaceArea = 0., BasinArea = 0.;
+        for (int32 Triangle : Mesh.TriangleIndicesItr())
+            SurfaceArea += Mesh.GetTriArea(Triangle);
+        for (int32 I = 0; I < WorldPoints.Num(); ++I)
+        {
+            const FVector A = WorldPoints[I] - WorldPoints[0];
+            const FVector B = WorldPoints[(I+1) % WorldPoints.Num()] - WorldPoints[0];
+            BasinArea += .5 * (A.X*B.Y - B.X*A.Y);
+        }
+        if (BasinArea <= 0. || FMath::Abs(SurfaceArea-BasinArea) > .025*BasinArea)
+        {
+            UE_LOG(LogTemp, Error, TEXT("Lake %s covers %.1f of %.1f square metres"),
+                *Water->GetActorNameOrLabel(), SurfaceArea/10000., BasinArea/10000.);
+            return false;
+        }
+    }
     Water->MarkPackageDirty();
     return true;
 }

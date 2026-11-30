@@ -6,6 +6,7 @@
 class USkeletalMesh;
 
 class AActor;
+class ALandscape;
 class UMaterialInterface;
 class UStaticMesh;
 
@@ -15,6 +16,9 @@ class UCrossroadsWorldBake : public UBlueprintFunctionLibrary
     GENERATED_BODY()
 
 public:
+    UFUNCTION(BlueprintCallable, Category = "Crossroads World Bake")
+    static bool BakeRegionalRelief(ALandscape* Terrain, int32 Resolution, const FString& DeltaFile, const FString& MergedFile);
+
     UFUNCTION(BlueprintCallable, Category = "Crossroads World Bake")
     static bool ImportTerrain(const FString& HeightFile, int32 Resolution, FVector Scale, UMaterialInterface* GroundMaterial);
 

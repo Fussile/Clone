@@ -6,9 +6,10 @@ import struct
 import unreal
 
 from watershed import watershed
+from waterfall_art import place_falls
 
 
-def place_water(plan, height, actors, existing, west, north, base_z, ground, boulder):
+def place_water(plan, height, actors, existing, west, north, base_z, ground, boulder, scenic_rock):
     lakes, rivers = watershed(plan,height)
     w,d = plan["size_m"]
     def world(p):
@@ -118,6 +119,7 @@ def place_water(plan, height, actors, existing, west, north, base_z, ground, bou
         comp.set_material(0,ground)
         comp.set_collision_profile_name("BlockAll")
 
+    place_falls(plan,height,world,managed,assets,scenic_rock)
     reach = bodies["hydro-bend"]
     reach.set_editor_property("is_spatially_loaded",False)
     new_sim = prefix+"hydro_sim" not in previous

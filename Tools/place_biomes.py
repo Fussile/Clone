@@ -8,6 +8,8 @@ import unreal
 
 from fab_biomes import FOREST, catalog, forest_meshes, grass_types, plant_banks, surface_maps
 from regional_water import place_water
+from regional_relief import write_relief
+from waterfall_art import kite_stone
 from biome_layout import Clearances, Cover, Surface, forage, scatter
 
 
@@ -17,20 +19,16 @@ COLORS = ("Meadow","Sand","DryPlain","CityLawn","Forest","Snow","Rock")
 NORMALS = ("Meadow","Sand","Snow","Rock","DryPlain","Forest")
 
 
-def ground_material(plan, mask_path, grass_mask_path, grass, source, import_asset, west, north):
+def ground_material(plan, mask_path, source, import_asset, west, north):
     assets=unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
     editing=unreal.MaterialEditingLibrary
-    masks=[]
-    for filename in (mask_path,grass_mask_path):
-        tex=import_asset(filename,PACKAGE,unreal.Texture2D,refresh_if_source_changed=True)
-        tex.set_editor_property("srgb",False)
-        tex.set_editor_property("compression_settings",unreal.TextureCompressionSettings.TC_MASKS)
-        tex.set_editor_property("address_x",unreal.TextureAddress.TA_CLAMP)
-        tex.set_editor_property("address_y",unreal.TextureAddress.TA_CLAMP)
-        if not assets.save_loaded_asset(tex):
-            raise RuntimeError(f"Could not save {filename}")
-        masks.append(tex)
-    mask,grass_mask=masks
+    mask=import_asset(mask_path,PACKAGE,unreal.Texture2D,refresh_if_source_changed=True)
+    mask.set_editor_property("srgb",False)
+    mask.set_editor_property("compression_settings",unreal.TextureCompressionSettings.TC_MASKS)
+    mask.set_editor_property("address_x",unreal.TextureAddress.TA_CLAMP)
+    mask.set_editor_property("address_y",unreal.TextureAddress.TA_CLAMP)
+    if not assets.save_loaded_asset(mask):
+        raise RuntimeError(f"Could not save {mask_path}")
     colors={name:import_asset(source/f"T_{name}.jpg",PACKAGE,unreal.Texture2D,refresh_if_source_changed=True)
             for name in COLORS}
     normal_maps={}
@@ -53,15 +51,13 @@ def ground_material(plan, mask_path, grass_mask_path, grass, source, import_asse
     # Build a separate graph and publish it through a stable instance only when complete.
     recipe = hashlib.sha256(Path(__file__).read_bytes())
     recipe.update(repr((plan["size_m"],plan["downtown_xy_m"],round(west,3),round(north,3))).encode())
-    textures = {"zones":mask,"density":grass_mask,**colors,
+    textures = {"zones":mask,**colors,
                 **{name+"_Normal":tex for name,tex in normal_maps.items()}}
     for layer,maps in scans.items():
         textures.update({layer+"_"+role:tex for role,tex in maps.items()})
     for name,tex in sorted(textures.items()):
         properties = tuple(str(tex.get_editor_property(p)) for p in ("virtual_texture_streaming","compression_settings","srgb"))
         recipe.update(repr((name,tex.get_path_name(),properties)).encode())
-    for name,asset in sorted(grass.items()):
-        recipe.update(repr((name,asset.get_path_name())).encode())
     revision = recipe.hexdigest()
     instance_name = "MI_CrossroadsGround"
     instance_path = PACKAGE+"/"+instance_name
@@ -177,28 +173,6 @@ def ground_material(plan, mask_path, grass_mask_path, grass, source, import_asse
                       (rough,unreal.MaterialProperty.MP_ROUGHNESS)):
         if not editing.connect_material_property(node,"",prop):
             raise RuntimeError(f"Could not connect ground material output {prop}")
-    density=sample(grass_mask,map_uv,sampler.SAMPLERTYPE_MASKS,3400)
-    layer_weights={"FieldGrass":(density,"R")}
-    masks={"GroundFoliage":"Density*(.20+.80*Zones.g)*(1-Zones.r)*(1-Zones.b)",
-           "MeadowFlowers":"Density*(1-Zones.g)*(1-Zones.r)*(1-Zones.b)*smoothstep(.12,.72,sin(P.x/1470.)*cos(P.y/2160.))"}
-    for layer,expression in masks.items():
-        if layer in grass:
-            inputs={"Density":(density,"R"),"Zones":(weights,"RGB")}
-            if layer=="MeadowFlowers":
-                inputs["P"]=(basepos,"")
-            weight=custom("return "+expression+";",vec.CMOT_FLOAT1,inputs,-120,3400+len(inputs)*150)
-            layer_weights[layer]=(weight,"")
-    grass_output=editing.create_material_expression(mat,unreal.MaterialExpressionLandscapeGrassOutput)
-    pins=[]
-    for layer,grass_asset in grass.items():
-        pin=unreal.GrassInput()
-        pin.set_editor_property("name",layer)
-        pin.set_editor_property("grass_type",grass_asset)
-        pins.append(pin)
-    grass_output.set_editor_property("grass_types",pins)
-    for layer in grass:
-        node,output=layer_weights[layer]
-        connect(node,output,grass_output,layer)
     editing.recompile_material(mat)
     assets.set_metadata_tag(mat,"CrossroadsGroundRecipe",revision)
     if not assets.save_loaded_asset(mat):
@@ -241,12 +215,6 @@ def place_resources(plan,height,cover,clear,meshes,existing,actors,west,north,ba
 
 
 def place(plan, raw, output, source, import_asset, make_material):
-    height=Surface(raw,plan)
-    cover=Cover(plan)
-    mask=output/"T_CrossroadsBiomes.png"
-    clear=Clearances(plan)
-    grass_mask=output/"T_CrossroadsGrassDensity.png"
-    cover.write_mask(mask,plan,height,grass_mask,clear)
     actors=unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     assets=unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
     existing=actors.get_all_level_actors()
@@ -259,8 +227,40 @@ def place(plan, raw, output, source, import_asset, make_material):
     w,d=plan["size_m"]
     if abs(east-west-w*100)>400 or abs(south-north-d*100)>400:
         raise RuntimeError("The landscape bounds are incomplete for the biome bake.")
+    root=next(a for a in existing if isinstance(a,unreal.Landscape))
+    origin=root.get_actor_location()
+    if abs(west-origin.x)>400 or abs(north-origin.y)>400:
+        raise RuntimeError("The loaded Landscape origin does not match the regional grid")
+    west,north=origin.x,origin.y
+    clear=Clearances(plan)
+    delta=output/"regional-relief.r16"
+    merged=output/"regional-merged.r16"
+    write_relief(delta,plan,clear)
+    if not unreal.CrossroadsWorldBake.bake_regional_relief(root,plan["terrain"]["resolution"],str(delta),str(merged)):
+        raise RuntimeError("Could not update the regional Landscape edit layer and read the merged terrain")
+    height=Surface(merged,plan)
+    cover=Cover(plan)
+    mask=output/"T_CrossroadsBiomes.png"
+    mask_size=1024
+    habitat=output/"regional-habitat.rgb"
+    habitat.write_bytes(cover.write_mask(mask,plan,height,clear,size=mask_size))
     grass=grass_types(PACKAGE,make_material)
-    material=ground_material(plan,mask,grass_mask,grass,source,import_asset,west,north)
+    material=ground_material(plan,mask,source,import_asset,west,north)
+    cover_key=unreal.Name("CrossroadsGroundCover")
+    ground_cover=next((a for a in existing if a.actor_has_tag(cover_key)),None)
+    if ground_cover is None:
+        cls=unreal.load_class(None,"/Script/Survival.SurvivalGroundCover")
+        ground_cover=actors.spawn_actor_from_class(cls,origin)
+        ground_cover.set_editor_property("tags",[cover_key])
+    ground_cover.modify()
+    ground_cover.set_actor_location(origin,False,False)
+    ground_cover.set_actor_label("Crossroads ground cover")
+    ground_cover.set_editor_property("is_spatially_loaded",False)
+    ground_cover.set_editor_property("extent_cm",unreal.Vector2D(w*100,d*100))
+    if not ground_cover.load_habitat_mask(str(habitat),mask_size):
+        raise RuntimeError("Could not save the regional ground-cover density map")
+    for prop,layer in (("grass","FieldGrass"),("understory","GroundFoliage"),("flowers","MeadowFlowers")):
+        ground_cover.set_editor_property(prop,grass.get(layer))
     turf=unreal.load_asset(PACKAGE+"/T_CityLawn")
     make_material("/Game/Art/Crossroads/World","M_Region_grass",
                   [(turf,unreal.MaterialSamplerType.SAMPLERTYPE_COLOR,"RGB",unreal.MaterialProperty.MP_BASE_COLOR)],
@@ -277,8 +277,7 @@ def place(plan, raw, output, source, import_asset, make_material):
     for terrain in landscapes:
         if terrain.get_editor_property("landscape_material")!=material:
             terrain.set_editor_property("landscape_material",material)
-    root=next(a for a in existing if isinstance(a,unreal.Landscape))
-    origin=root.get_actor_location()
+    unreal.SystemLibrary.execute_console_command(root,"grass.FlushCache")
     meshes={name:import_asset(source/f"SM_{name}.glb",f"{PACKAGE}/{name}",unreal.StaticMesh,
                               refresh_if_source_changed=True) for name in (*NAMES,"Deadwood","Saguaro","Geode")}
     for name in ("Boulder","Stones","Deadwood","Saguaro","Geode"):
@@ -286,7 +285,12 @@ def place(plan, raw, output, source, import_asset, make_material):
             raise RuntimeError(f"Could not save {name} collision")
     meshes["Trunks"]=unreal.load_asset("/Engine/BasicShapes/Cylinder.Cylinder")
     resources=[a for a in existing if any(str(tag).startswith("CrossroadsForage_") for tag in a.tags)]
-    lakes,rivers=place_water(plan,height,actors,existing,west,north,origin.z,material,meshes["Boulder"])
+    hydro_boulder=meshes["Boulder"]
+    old_bounds=hydro_boulder.get_bounding_box()
+    meshes["Boulder"]=kite_stone(meshes["Boulder"])
+    rock_bounds=meshes["Boulder"].get_bounding_box()
+    rock_scale=(old_bounds.max.x-old_bounds.min.x)/max(1,rock_bounds.max.x-rock_bounds.min.x)
+    lakes,rivers=place_water(plan,height,actors,existing,west,north,origin.z,material,hydro_boulder,meshes["Boulder"])
     place_resources(plan,height,cover,clear,meshes,resources,actors,west,north,origin.z)
     canopy,edge,saplings,tree_heights=forest_meshes(meshes)
     fir_bounds=meshes["FirSapling"].get_bounding_box()
@@ -325,6 +329,9 @@ def place(plan, raw, output, source, import_asset, make_material):
             else:
                 if name=="RegionalFirCanopy":
                     size*=fir_canopy_scale
+                if name=="Boulder":
+                    size*=rock_scale
+                    z-=rock_bounds.min.z*size/100
                 scale=unreal.Vector(size,size,size)
                 if name in {"Boulder","Stones"}:
                     z-=.11*size

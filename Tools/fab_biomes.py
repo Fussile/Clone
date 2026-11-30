@@ -9,14 +9,16 @@ import unreal
 FOREST = "/Game/Fab/Megascans/Surfaces/Forest_Floor_wgyhdgy"
 SPRUCE = "/Game/PN_interactiveSpruceForest"
 FOLIAGE = "/Game/PN_FoliageCollection"
-PACK_FOLDERS = (SPRUCE[6:],FOLIAGE[6:],"BlackAlder","MSPresets","STF",FOREST.removeprefix("/Game/"))
+PACK_FOLDERS = (SPRUCE[6:],FOLIAGE[6:],"KiteDemo","BlackAlder","MSPresets","STF",FOREST.removeprefix("/Game/"))
 
 
 def biome_input_revision(project):
     digest = hashlib.sha256()
-    for name in ("fab_biomes.py", "regional_water.py", "watershed.py", "place_biomes.py"):
+    for name in ("fab_biomes.py", "regional_water.py", "regional_relief.py", "waterfall_art.py", "watershed.py", "place_biomes.py"):
         digest.update((project/"Tools"/name).read_bytes())
     digest.update((project/"Source/SurvivalWorldEditor/Private/CrossroadsWaterBake.cpp").read_bytes())
+    for name in ("Source/SurvivalWorldEditor/Private/CrossroadsReliefBake.cpp", "Tools/biome_layout.py"):
+        digest.update((project/name).read_bytes())
     for folder in PACK_FOLDERS:
         for path in sorted((project/"Content"/folder).rglob("*.uasset")):
             stat = path.stat()
@@ -215,12 +217,18 @@ def forest_meshes(meshes):
 
 
 def grass_types(package, make_material):
-    """Keep each habitat separately paintable through Landscape Grass Output."""
+    """Build separate mesh palettes for the three near-field ground-cover habitats."""
     assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
     records = catalog(FOLIAGE,"StaticMesh")
     flowers = r"flower|daisy|daisies|poppy|poppies|clover|buttercup|chamomile|cornflower|lupin"
     ground = r"ground.?foliage|ground.?plant|/plants?/|understory|nettle|fern|plantain|burdock|bracken|hosta"
-    meshes = plant_meshes(records,FOLIAGE,r"grass|tuft|fescue|sedge",flowers+"|"+ground,4,175,650,4)
+    grass_names = r"grass|tuft|fescue|turf|meadow.?patch|lawn"
+    exclude = flowers+r"|tree|reed|cattail|fern|understory|nettle|dry.?stalk"
+    # Prefer low grass clumps. A pack's /Plants folder also contains turf and must
+    # not exclude all of its grass from consideration.
+    meshes = plant_meshes(records,FOLIAGE,grass_names,exclude,4,80,900,4)
+    if not meshes:
+        meshes = plant_meshes(records,FOLIAGE,grass_names+"|sedge",exclude,4,150,900,4)
     ground_meshes = plant_meshes(records,FOLIAGE,ground,flowers,3,180,650,3)
     flower_meshes = plant_meshes(records,FOLIAGE,flowers,r"tree|stump",4,200,650,3)
     if not meshes:

@@ -15,7 +15,10 @@ def watershed(plan, height):
     for lake in plan["lakes"]:
         x,y = lake["xy_m"]
         rx,ry = lake["radii_m"]
-        level = height(x,y)+3.
+        # A narrow channel or hand-cut hole at the centre must not set a whole lake's datum.
+        floor_samples = sorted(height(x+rx*r*math.cos(a*math.tau/16), y+ry*r*math.sin(a*math.tau/16))
+                               for r in (.24,.52,.76) for a in range(16))
+        level = floor_samples[len(floor_samples)*3//4]+3.
         rim, banks = [], []
         samples = max(72, math.ceil(math.tau*max(rx,ry)/6))
         for i in range(samples):
@@ -52,7 +55,8 @@ def watershed(plan, height):
                 weight = taper if open_bank and offset not in (-8,12) else 0.
                 row.append((sx,sy,bed+weight*max(0.,level+crest-bed)))
             banks.append(row)
-        lakes.append(dict(id=lake["id"], center=(x,y), radii=(rx,ry), z=level, points=rim, banks=banks))
+        # Map north is flipped when converting to UE world Y. Native lake fill needs positive world winding.
+        lakes.append(dict(id=lake["id"], center=(x,y), radii=(rx,ry), z=level, points=rim[::-1], banks=banks))
 
     def waterline(x,y):
         bed = height(x,y)+2.4
