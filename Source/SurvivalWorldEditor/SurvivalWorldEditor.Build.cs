@@ -6,7 +6,7 @@ public class SurvivalWorldEditor : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PrivateDependencyModuleNames.AddRange(new[] { "Water", "GeometryCore" });
-        PrivateDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Landscape", "UnrealEd",
+        PrivateDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Landscape", "Foliage", "UnrealEd",
             "AssetRegistry", "MeshDescription", "StaticMeshDescription" });
     }
 }

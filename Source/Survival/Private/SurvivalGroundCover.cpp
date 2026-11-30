@@ -52,13 +52,13 @@ void ASurvivalGroundCover::Plant(FIntPoint Key, FTile& Tile, bool bDense)
     const FVector Base = Origin + FVector(Key.X * TileSize, Key.Y * TileSize, 0);
     FRandomStream Random(HashCombineFast(GetTypeHash(Key.X), GetTypeHash(Key.Y)));
     TMap<UStaticMesh*, TArray<FTransform>> Plants;
-    const ULandscapeGrassType* Layers[] = {Grass.Get(), Understory.Get(), Flowers.Get()};
+    const ULandscapeGrassType* GrassTypes[] = {Grass.Get(), Understory.Get(), Flowers.Get()};
     FCollisionQueryParams Query(SCENE_QUERY_STAT(CrossroadsGroundCover), false, this);
     bool bMissingTerrain = false;
     // Stratification keeps meadow turf continuous. Sparse accent plants use the same exact root test.
     for (int32 Layer = 0; Layer < (bDense ? 3 : 1); ++Layer)
     {
-        const ULandscapeGrassType* Type = Layers[Layer];
+        const ULandscapeGrassType* Type = GrassTypes[Layer];
         if (!Type || Type->GrassVarieties.IsEmpty()) continue;
         // Share one mesh per habitat per tile; neighbouring tiles select other variants.
         UStaticMesh* Mesh = Type->GrassVarieties[Random.RandRange(0,Type->GrassVarieties.Num()-1)].GrassMesh;
