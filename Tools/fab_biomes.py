@@ -9,8 +9,7 @@ import unreal
 FOREST = "/Game/Fab/Megascans/Surfaces/Forest_Floor_wgyhdgy"
 SPRUCE = "/Game/PN_interactiveSpruceForest"
 FOLIAGE = "/Game/PN_FoliageCollection"
-KITE = "/Game/KiteDemo"
-PACK_FOLDERS = (SPRUCE[6:],FOLIAGE[6:],KITE[6:],"BlackAlder","MSPresets","STF",FOREST.removeprefix("/Game/"))
+PACK_FOLDERS = (SPRUCE[6:],FOLIAGE[6:],"BlackAlder","MSPresets","STF",FOREST.removeprefix("/Game/"))
 
 
 def biome_input_revision(project):
@@ -147,13 +146,23 @@ def plant_meshes(records, folder, include, exclude, min_height, max_height, max_
         path = str(asset.package_name)[len(folder):].lower()
         if re.search(r"birch|betula|billboard|impost[eo]r|proxy|_lod[0-9_]|mannequin|/demo/|/overview/",path):
             continue
-        if re.search(include,path) and not re.search(exclude,path):
-            candidates.append(asset)
+        if not re.search(include,path) or re.search(exclude,path):
+            continue
+        # Reject obvious size mismatches without loading the mesh or waiting for its build.
+        size = unreal.AssetRegistryHelpers.get_tag_value(asset,"ApproxSize") or ""
+        dimensions = re.fullmatch(r"(\d+)\s*[xX]\s*(\d+)\s*[xX]\s*(\d+)",size.strip())
+        if dimensions:
+            x,y,z = map(int,dimensions.groups())
+            if min(x,y,z)>0 and (z < min_height-1 or z > max_height+1 or max(x,y) > max_width+1):
+                continue
+        candidates.append(asset)
     # Sampling across the sorted catalogue avoids taking only numbered copies of the first species.
     stride = max(1,len(candidates)//limit)
     result = []
     for offset in range(stride):
         for asset in candidates[offset::stride]:
+            if folder == SPRUCE:
+                unreal.log(f"Crossroads: loading woodland candidate {asset.package_name}.")
             mesh = asset.get_asset()
             if mesh is None:
                 continue
@@ -169,14 +178,13 @@ def plant_meshes(records, folder, include, exclude, min_height, max_height, max_
 
 def forest_meshes(meshes):
     spruce = catalog(SPRUCE,"StaticMesh")
-    kite = catalog(KITE,"StaticMesh")
     parts = r"stump|trunk|branch|twig|log[_/0-9]|fallen|dead|cone|rock|cliff|grass|fern|needle"
-    trees = r"spro?uce|picea|conifer|tree|/meshes/(?:small|full|big|medium|large)/"
+    trees = r"spruce|picea|conifer|pine|fir(?:[_/0-9]|$)|tree|/meshes/(?:small|full|big|medium|large)/"
+    unreal.log(f"Crossroads: selecting woodland trees from {SPRUCE}.")
     canopy = plant_meshes(spruce,SPRUCE,trees,parts,600,5500,2500,4)
     young = plant_meshes(spruce,SPRUCE,trees,parts,55,599,900,2)
-    edge = plant_meshes(kite,KITE,r"pine|tree|fir|spruce",parts,500,5500,2500,2)
     fallback = []
-    if not canopy and not edge:
+    if not canopy:
         fallback = [mesh for mesh,height in alders() if height>=6][:2]
     heights = {}
     def register(prefix, variants):
@@ -191,17 +199,19 @@ def forest_meshes(meshes):
             unreal.log(f"Crossroads: {prefix} meshes: "+", ".join(meshes[k].get_path_name() for k in keys))
         return keys
     interior = register("Spruce",canopy)
-    margins = register("WoodlandEdge",edge)
     reserve = register("WoodlandAlder",fallback)
     saplings = register("YoungSpruce",young) or ["FirSapling"]
-    if not (interior or margins or reserve):
+    if not (interior or reserve):
         # Use an existing evergreen with a harvestable trunk on machines without the optional packs.
         meshes["RegionalFirCanopy"] = meshes["FirSapling"]
         heights["RegionalFirCanopy"] = 9.
         reserve = ["RegionalFirCanopy"]
     if not interior:
         unreal.log_warning(f"Crossroads: no mature spruce found under {SPRUCE}; using available woodland trees.")
-    return interior or margins or reserve, margins or interior or reserve, saplings, heights
+    mature = interior or reserve
+    # Shorter mature variants form the transition into open ground.
+    margins = sorted(mature,key=heights.get)[:2]
+    return mature, margins, saplings, heights
 
 
 def grass_types(package, make_material):

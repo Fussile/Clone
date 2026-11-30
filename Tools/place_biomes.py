@@ -1,6 +1,8 @@
 """Bake Crossroads ground and vegetation into ordinary Landscape and World Partition assets."""
 from collections import defaultdict
+import hashlib
 import math
+from pathlib import Path
 
 import unreal
 
@@ -18,7 +20,6 @@ NORMALS = ("Meadow","Sand","Snow","Rock","DryPlain","Forest")
 def ground_material(plan, mask_path, grass_mask_path, grass, source, import_asset, west, north):
     assets=unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
     editing=unreal.MaterialEditingLibrary
-    # Finish imports and saves before replacing any expressions on the live material.
     masks=[]
     for filename in (mask_path,grass_mask_path):
         tex=import_asset(filename,PACKAGE,unreal.Texture2D,refresh_if_source_changed=True)
@@ -40,17 +41,41 @@ def ground_material(plan, mask_path, grass_mask_path, grass, source, import_asse
         if not assets.save_loaded_asset(tex):
             raise RuntimeError(f"Could not save {name} normal map")
         normal_maps[name]=tex
-    path=PACKAGE+"/M_CrossroadsGround"
-    mat=assets.load_asset(path) if assets.does_asset_exist(path) else None
-    if mat:
-        # Detach live outputs before deletion so previews cannot traverse half-deleted custom inputs.
-        neutral=editing.create_material_expression(mat,unreal.MaterialExpressionConstant3Vector)
-        for prop in (unreal.MaterialProperty.MP_BASE_COLOR,unreal.MaterialProperty.MP_NORMAL,unreal.MaterialProperty.MP_ROUGHNESS):
-            editing.connect_material_property(neutral,"",prop)
-        editing.delete_all_material_expressions(mat)
-    else:
-        mat=unreal.AssetToolsHelpers.get_asset_tools().create_asset(
-            "M_CrossroadsGround",PACKAGE,unreal.Material,unreal.MaterialFactoryNew())
+    scans={"Forest":surface_maps(FOREST)}
+    stf=catalog("/Game/STF","Texture2D")
+    if not stf:
+        unreal.log_warning("Crossroads: Landscape Pro textures unavailable in /Game/STF; using regional terrain.")
+    for layer,pattern in (("Rock","rock|cliff|stone|fels"),("Meadow","grass|meadow"),
+                          ("Snow","snow"),("Sand","sand|desert")):
+        scans[layer]=surface_maps("/Game/STF",pattern,stf)
+
+    # Landscape proxies can compile immediately on any edit to their assigned graph.
+    # Build a separate graph and publish it through a stable instance only when complete.
+    recipe = hashlib.sha256(Path(__file__).read_bytes())
+    recipe.update(repr((plan["size_m"],plan["downtown_xy_m"],round(west,3),round(north,3))).encode())
+    textures = {"zones":mask,"density":grass_mask,**colors,
+                **{name+"_Normal":tex for name,tex in normal_maps.items()}}
+    for layer,maps in scans.items():
+        textures.update({layer+"_"+role:tex for role,tex in maps.items()})
+    for name,tex in sorted(textures.items()):
+        properties = tuple(str(tex.get_editor_property(p)) for p in ("virtual_texture_streaming","compression_settings","srgb"))
+        recipe.update(repr((name,tex.get_path_name(),properties)).encode())
+    for name,asset in sorted(grass.items()):
+        recipe.update(repr((name,asset.get_path_name())).encode())
+    revision = recipe.hexdigest()
+    instance_name = "MI_CrossroadsGround"
+    instance_path = PACKAGE+"/"+instance_name
+    instance = assets.load_asset(instance_path) if assets.does_asset_exist(instance_path) else None
+    if instance:
+        parent = instance.get_editor_property("parent")
+        if parent and assets.get_metadata_tag(parent,"CrossroadsGroundRecipe") == revision:
+            if not assets.save_loaded_asset(instance):
+                raise RuntimeError("Could not save the regional ground material instance")
+            return instance
+
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    _,name = tools.create_unique_asset_name(PACKAGE+"/M_CrossroadsGround_"+revision[:12],"")
+    mat = tools.create_asset(name,PACKAGE,unreal.Material,unreal.MaterialFactoryNew())
     if not mat:
         raise RuntimeError("Could not create the regional ground material")
 
@@ -104,13 +129,6 @@ def ground_material(plan, mask_path, grass_mask_path, grass, source, import_asse
     repeats={"Meadow":4,"DryPlain":4,"Sand":5,"Snow":4,"Rock":5,"Forest":2.5,"CityLawn":1.4}
     broad_uv=custom("return float2(dot(P.xy,float2(.8,.6)),dot(P.xy,float2(-.6,.8)))/2250.;",
                     vec.CMOT_FLOAT2,{"P":(basepos,"")},-1100,-600)
-    scans={"Forest":surface_maps(FOREST)}
-    stf=catalog("/Game/STF","Texture2D")
-    if not stf:
-        unreal.log_warning("Crossroads: Landscape Pro textures unavailable in /Game/STF; using regional terrain.")
-    for layer,pattern in (("Rock","rock|cliff|stone|fels"),("Meadow","grass|meadow"),
-                          ("Snow","snow"),("Sand","sand|desert")):
-        scans[layer]=surface_maps("/Game/STF",pattern,stf)
     surface_rough={}
     for idx,name in enumerate(COLORS):
         uv=custom(f"return P.xy/{repeats[name]*100:.1f};",vec.CMOT_FLOAT2,{"P":(basepos,"")},-1000,idx*210)
@@ -159,16 +177,8 @@ def ground_material(plan, mask_path, grass_mask_path, grass, source, import_asse
                       (rough,unreal.MaterialProperty.MP_ROUGHNESS)):
         if not editing.connect_material_property(node,"",prop):
             raise RuntimeError(f"Could not connect ground material output {prop}")
-    grass_output=editing.create_material_expression(mat,unreal.MaterialExpressionLandscapeGrassOutput)
     density=sample(grass_mask,map_uv,sampler.SAMPLERTYPE_MASKS,3400)
-    pins=[]
-    for layer,grass_asset in grass.items():
-        pin=unreal.GrassInput()
-        pin.set_editor_property("name",layer)
-        pin.set_editor_property("grass_type",grass_asset)
-        pins.append(pin)
-    grass_output.set_editor_property("grass_types",pins)
-    connect(density,"R",grass_output,"FieldGrass")
+    layer_weights={"FieldGrass":(density,"R")}
     masks={"GroundFoliage":"Density*(.20+.80*Zones.g)*(1-Zones.r)*(1-Zones.b)",
            "MeadowFlowers":"Density*(1-Zones.g)*(1-Zones.r)*(1-Zones.b)*smoothstep(.12,.72,sin(P.x/1470.)*cos(P.y/2160.))"}
     for layer,expression in masks.items():
@@ -177,11 +187,32 @@ def ground_material(plan, mask_path, grass_mask_path, grass, source, import_asse
             if layer=="MeadowFlowers":
                 inputs["P"]=(basepos,"")
             weight=custom("return "+expression+";",vec.CMOT_FLOAT1,inputs,-120,3400+len(inputs)*150)
-            connect(weight,"",grass_output,layer)
+            layer_weights[layer]=(weight,"")
+    grass_output=editing.create_material_expression(mat,unreal.MaterialExpressionLandscapeGrassOutput)
+    pins=[]
+    for layer,grass_asset in grass.items():
+        pin=unreal.GrassInput()
+        pin.set_editor_property("name",layer)
+        pin.set_editor_property("grass_type",grass_asset)
+        pins.append(pin)
+    grass_output.set_editor_property("grass_types",pins)
+    for layer in grass:
+        node,output=layer_weights[layer]
+        connect(node,output,grass_output,layer)
     editing.recompile_material(mat)
+    assets.set_metadata_tag(mat,"CrossroadsGroundRecipe",revision)
     if not assets.save_loaded_asset(mat):
         raise RuntimeError("Could not save the regional ground material")
-    return mat
+    if not instance:
+        instance = tools.create_asset(instance_name,PACKAGE,unreal.MaterialInstanceConstant,
+                                      unreal.MaterialInstanceConstantFactoryNew())
+    if not instance:
+        raise RuntimeError("Could not create the regional ground material instance")
+    editing.set_material_instance_parent(instance,mat)
+    editing.update_material_instance(instance)
+    if not assets.save_loaded_asset(instance):
+        raise RuntimeError("Could not save the regional ground material instance")
+    return instance
 
 
 def place_resources(plan,height,cover,clear,meshes,existing,actors,west,north,base_z):
