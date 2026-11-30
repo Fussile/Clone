@@ -39,6 +39,7 @@
 #include "Sound/SoundBase.h"
 #include "SurvivalBuildChunk.h"
 #include "SurvivalGameMode.h"
+#include "SurvivalWorldState.h"
 #include "SurvivalLootBudget.h"
 #include "SurvivalHUD.h"
 #include "SurvivalRound.h"
@@ -246,7 +247,7 @@ void ASurvivalCharacter::Tick(float DeltaSeconds)
     {
         SurvivalAgeSeconds += DeltaSeconds;
         const auto* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
-        const float DayLength = Mode ? Mode->GetDayLengthSeconds() : 3600.0f;
+        const float DayLength = Mode ? Mode->GetDayLengthSeconds() : SurvivalClimate::DaySeconds;
         const int32 DaysSurvived = FMath::FloorToInt32(SurvivalAgeSeconds / DayLength);
         LootGameStage = SurvivalLootBudget::GetGameStage(Progression.CharacterLevel, DaysSurvived);
     }
@@ -437,8 +438,20 @@ void ASurvivalCharacter::UpdateWaterState(float DeltaSeconds)
     bWaterSwimming = bShouldSwim;
     if (!HasAuthority()) return;
 
-    WetnessLevel = FMath::Clamp(WetnessLevel + DeltaSeconds *
-        (bInWater ? (bShouldSwim ? 60.0f : 12.0f) : -1.0f), 0.0f, 100.0f);
+    if (const double Now = GetWorld()->GetTimeSeconds(); Now >= NextRainExposureCheck)
+    {
+        NextRainExposureCheck = Now + .5;
+        RainWetnessPerSecond = 0.f;
+        if (const auto* State = GetWorld()->GetGameState<ASurvivalWorldState>())
+        {
+            const double Rain = State->WeatherAt(Center).Rain;
+            if (Rain > .03 && !GetWorld()->LineTraceTestByChannel(Center, Center + FVector(0, 0, 3000.),
+                ECC_Visibility, FCollisionQueryParams(SCENE_QUERY_STAT(RainCover), false, this)))
+                RainWetnessPerSecond = static_cast<float>(5. * Rain);
+        }
+    }
+    const float WetnessRate = bInWater ? (bShouldSwim ? 60.f : 12.f) : RainWetnessPerSecond - 1.f;
+    WetnessLevel = FMath::Clamp(WetnessLevel + DeltaSeconds * WetnessRate, 0.f, 100.f);
     const float AirSecondsLeft = OxygenReserve / 2.5f;
     OxygenReserve = FMath::Clamp(OxygenReserve +
         DeltaSeconds * (bHeadUnderwater ? -2.5f : 12.5f), 0.0f, 100.0f);
@@ -2266,8 +2279,8 @@ void ASurvivalCharacter::UpdateVitals(float DeltaSeconds)
     const bool bSprintAllowed = !bWaterSwimming && bSprintHeld && Stance == EStance::Standing && Vitals.CanSprint()
         && !IsAimingSidearm() && !IsAimingRifle() && !bInventoryOpen;
     const bool bSprinting = bSprintAllowed && GetVelocity().SizeSquared2D() > FMath::Square(20.0);
-    const ASurvivalGameMode* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
-    const float Ambient = Mode ? static_cast<float>(Mode->GetAmbientTemperature(GetActorLocation())) : 14.0f;
+    const auto* State = GetWorld()->GetGameState<ASurvivalWorldState>();
+    const float Ambient = State ? static_cast<float>(State->GetAmbientTemperature(GetActorLocation())) : 14.f;
     const float Effort = static_cast<float>(FMath::Clamp(GetVelocity().Size2D() / WalkSpeed, 0.0, 1.5));
     const float EffectiveTemperature = Ambient - 6.0f * WetnessPercent / 100.0f;
     const int32 Damage = Vitals.Advance(DeltaSeconds, bSprinting, Effort, EffectiveTemperature,
