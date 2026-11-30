@@ -14,7 +14,7 @@ PACK_FOLDERS = (SPRUCE[6:],FOLIAGE[6:],"KiteDemo","BlackAlder","MSPresets","STF"
 
 def biome_input_revision(project):
     digest = hashlib.sha256()
-    for name in ("fab_biomes.py", "regional_water.py", "regional_relief.py", "meadow_turf.py", "waterfall_art.py", "watershed.py", "place_biomes.py"):
+    for name in ("fab_biomes.py", "regional_water.py", "river_surface.py", "regional_relief.py", "meadow_turf.py", "waterfall_art.py", "watershed.py", "place_biomes.py"):
         digest.update((project/"Tools"/name).read_bytes())
     digest.update((project/"Source/SurvivalWorldEditor/Private/CrossroadsWaterBake.cpp").read_bytes())
     for name in ("Source/SurvivalWorldEditor/Private/CrossroadsReliefBake.cpp", "Tools/biome_layout.py"):
@@ -116,8 +116,8 @@ def plant_banks(batches, meshes, lakes, rivers, height, clear, cover, variants):
         if cell in occupied or not clear.allows(x,y):
             return
         z = height(x,y)
-        dry,_,snow,urban=cover.weights(x,y,z)
-        if not water_z-.1 <= z <= water_z+9 or dry>.75 or snow>.8 or urban>.65:
+        _,urban=cover.weights(x,y,z)
+        if not water_z-.1 <= z <= water_z+9 or urban>.65:
             return
         occupied.add(cell)
         name = rng.choice(names)

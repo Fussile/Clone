@@ -8,7 +8,7 @@ Download `Survival-Windows-x64.zip` from [Releases](https://github.com/Fussile/C
 
 Crossroads starts outside the Southern Crossroads gas station. Follow the [region map](Docs/CrossroadsRegion.svg) to the warehouse, the city loop, and General Hospital. Use **WASD** and the mouse to move and look, **Space** to jump, **Left Shift** to sprint, **C** to toggle crouch, **Z** to toggle prone, **V** to switch to third person, and **E** to search the building materials crate in the shop.
 
-In deep water, look and move to swim, hold **Space** to rise, or hold **C** to dive. Watch the **O2** meter when your head goes under. Surfacing restores oxygen. Wet clothing dries gradually on land and increases the calorie cost of cold weather. Search fallen logs and desert cacti for timber, or exposed geodes for stone.
+In deep water, look and move to swim, hold **Space** to rise, or hold **C** to dive. Watch the **O2** meter when your head goes under. Surfacing restores oxygen. Wet clothing dries gradually on land and increases the calorie cost of cold weather. Search fallen logs for timber, or exposed geodes for stone.
 
 **Water and fieldcraft.** Press **E** while wading to drink, or use an empty bottle to collect untreated water. Raw water has an 80% illness chance. Straining it with cloth or a reusable filter pump reduces that to 65%. Illness drains food and water for one minute. Boil raw or strained water at a campfire or electric stove with a pot installed. At a chemistry set, carry the pot. Drinking clean water restores 42 thirst and returns a bottle when space permits.
 

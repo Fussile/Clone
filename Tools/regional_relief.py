@@ -52,6 +52,10 @@ def write_relief(path, plan, clear):
                         if 0 <= i+offset < cols:
                             dist[k] = min(dist[k],dist[other+offset]+diag)
     cx,cy = plan["downtown_xy_m"]
+    farms=[(s["plot_xy_m"],s["footprint_m"]) for s in plan["sites"] if s["kind"]=="ranch" and "footprint_m" in s]
+    from airfield_layout import RUNWAY_HALF, RUNWAY_Y
+    airfield=plan["facilities"]["airport"]
+    runway_y=airfield["y"]+RUNWAY_Y
     for j in range(rows):
         y = depth-j*sy
         for i in range(cols):
@@ -60,7 +64,18 @@ def write_relief(path, plan, clear):
             fade = smooth(14,108,dist[k])*smooth(.84,1.45,math.hypot((x-cx)/790,(y-cy)/610))
             folds = math.cos(x/145+y/220+1.35*math.sin(y/360))
             ridge = (.5+.5*folds)**2
-            dist[k] = fade*(32*ridge+8*math.sin(y/103-x/179)+4*math.cos(x/76+y/68)-5)
+            upland=32*ridge+8*math.sin(y/103-x/179)+4*math.cos(x/76+y/68)-5
+            # Long, lower southern ridges frame flat fields and the existing runway datum.
+            lowland=13*(.5+.5*math.cos(x/235-y/256+math.sin(x/410)))**2+4*math.sin(y/168+x/340)-3
+            for (fx,fy),(fw,fd) in farms:
+                field_edge=max(abs(x-fx)-fw/2,abs(y-fy)-fd/2)
+                lowland *= smooth(15,150,field_edge)
+            across=abs(y-runway_y)
+            shoulder=smooth(110,255,across)*(1-smooth(260,485,across))
+            along=1-smooth(.73*RUNWAY_HALF,RUNWAY_HALF,abs(x-airfield["x"]))
+            lowland += 12*shoulder*along
+            north=smooth(cy-480,cy+90,y)
+            dist[k] = fade*(lowland+(upland-lowland)*north)
     # Upsample the regional form. Evaluate the much narrower waterfall faces at vertex resolution.
     xs = [(min(int(i*(cols-1)/(n-1)),cols-2),i*(cols-1)/(n-1)) for i in range(n)]
     falls = list(cascades(plan))

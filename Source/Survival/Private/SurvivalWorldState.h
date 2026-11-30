@@ -34,7 +34,6 @@ public:
     ASurvivalWorldState();
     double GetCalendarMinute() const;
     double GetAmbientTemperature(const FVector& Position) const;
-    SurvivalClimate::FRegion RegionAt(const FVector& Position) const;
     SurvivalClimate::FWeather WeatherAt(const FVector& Position) const;
     double SolarExposure(const FVector& Position) const;
     void SetClock(double Minute, float DaySeconds);
@@ -62,9 +61,6 @@ private:
     UPROPERTY(Replicated)
     bool bHordeEclipse = false;
 
-    bool bHasRegionalClimate = false;
-    double NorthY = 0.;
-    double SouthY = 0.;
     double TerrainBaseZ = 0.;
     TWeakObjectPtr<ADirectionalLight> Sun;
     TWeakObjectPtr<ADirectionalLight> Moon;

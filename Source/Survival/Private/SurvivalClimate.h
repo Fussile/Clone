@@ -15,12 +15,6 @@ constexpr double Pi = 3.141592653589793;
 enum class ESeason { Fall, Winter, Spring, Summer };
 enum class EWeather { Clear, Rain, Snow, Dust, Fog };
 
-struct FRegion
-{
-    double Desert = 0.;
-    double Arctic = 0.;
-};
-
 inline double Smooth(double Low, double High, double Value)
 {
     const double Alpha = std::clamp((Value - Low) / (High - Low), 0., 1.);
@@ -37,15 +31,15 @@ inline ESeason Season(double Minute)
     return static_cast<ESeason>(static_cast<int>(std::max(0., Minute - StartMinute) / (MinutesPerDay * DaysPerSeason)) % 4);
 }
 
-inline double DaylightHours(ESeason Season, FRegion Region)
+inline double DaylightHours(ESeason Season)
 {
     constexpr double Hours[] = {12., 6., 12., 18.};
-    return Hours[static_cast<int>(Season)] + Region.Desert - Region.Arctic;
+    return Hours[static_cast<int>(Season)];
 }
 
-inline double SolarAngle(double Minute, FRegion Region)
+inline double SolarAngle(double Minute)
 {
-    const double Length = DaylightHours(Season(Minute), Region);
+    const double Length = DaylightHours(Season(Minute));
     const double Hour = std::fmod(Minute / 60., 24.);
     const double SinceDawn = std::fmod(Hour + Length * .5 + 12., 24.);
     return SinceDawn < Length ? SinceDawn * 180. / Length
@@ -87,21 +81,20 @@ inline double EventStrength(double Minute, int Seed, std::uint32_t Stream, doubl
         (.55 + .45 * (Roll >> 16) / 65535.);
 }
 
-inline FWeather Weather(double Minute, FRegion Region, int Seed, double MistSuitability)
+inline FWeather Weather(double Minute, int Seed, double MistSuitability)
 {
     const auto Current = Season(Minute);
-    const double Temperate = 1. - std::max(Region.Desert, Region.Arctic);
-    const double RainChance = Current == ESeason::Fall || Current == ESeason::Spring ? .55 : .30;
-    const double SnowChance = Current == ESeason::Winter ? .65 : .43;
-    const double DustChance = Current == ESeason::Summer ? .44 : .28;
+    const bool Winter = Current == ESeason::Winter;
+    const double RainChance = Winter ? .15 : Current == ESeason::Summer ? .28 : .55;
+    const double Snow = Winter ? EventStrength(Minute, Seed, 1, .65) : 0.;
     const double Hour = std::fmod(Minute / 60., 24.);
-    const double Dawn = 12. - DaylightHours(Current, Region) * .5;
+    const double Dawn = 12. - DaylightHours(Current) * .5;
     const double Morning = 1. - Smooth(1., 4., std::abs(Hour - Dawn));
     return {
-        Temperate * EventStrength(Minute, Seed, 0, RainChance),
-        Region.Arctic * EventStrength(Minute, Seed, 1, SnowChance),
-        Region.Desert * EventStrength(Minute, Seed, 2, DustChance),
-        (1. - Region.Desert) * MistSuitability * std::max(.35 * Morning,
+        Snow > 0. ? 0. : EventStrength(Minute, Seed, 0, RainChance),
+        Snow,
+        0.,
+        MistSuitability * std::max(.35 * Morning,
             EventStrength(Minute, Seed, 3, .25))
     };
 }

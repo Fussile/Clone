@@ -6,10 +6,11 @@ import struct
 import unreal
 
 from watershed import watershed
+from river_surface import river_material
 from waterfall_art import place_falls
 
 
-def place_water(plan, height, actors, existing, west, north, base_z, ground, boulder, scenic_rock):
+def place_water(plan, height, actors, existing, west, north, base_z, shore_material, boulder, scenic_rock):
     lakes, rivers = watershed(plan,height)
     w,d = plan["size_m"]
     def world(p):
@@ -50,6 +51,8 @@ def place_water(plan, height, actors, existing, west, north, base_z, ground, bou
                     patch.modify()
                     patch.set_lod_bias(-1)
     # Create the zone before the bodies so their editor factory can find it.
+    assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
+    channel_material = river_material(assets)
     bodies = {}
     for spec in lakes+rivers:
         lake = "center" in spec
@@ -74,15 +77,31 @@ def place_water(plan, height, actors, existing, west, north, base_z, ground, bou
                 transition = unreal.load_asset("/Water/Materials/WaterSurface/Transitions/Water_Material_River_To_Lake_Transition")
                 if transition:
                     component.set_lake_transition_material(transition)
+        channel = not lake and spec["id"]!="hydro-bend"
+        # The river spline mesh expects full width. Keep the authored simulation at its baked scale.
+        width_cm = spec.get("half_width",0)*(200 if channel else 100)
         depths = [300.]*len(points) if lake else [v*100 for v in spec["depths"]]
         if not unreal.CrossroadsWorldBake.configure_water_spline(actor,[world(p) for p in points],depths,
-                                                                 spec.get("half_width",0)*100):
+                                                                 width_cm):
             raise RuntimeError("Could not configure Water spline "+spec["id"])
+        if channel:
+            # Giving the body its stock spline mesh explicitly switches off the coarse
+            # zone quadtree for this river. Its collision, flow and underwater PP stay native.
+            segments=actor.get_components_by_class(unreal.SplineMeshComponent)
+            stock=next((seg.static_mesh for seg in segments if seg.static_mesh),None)
+            if not stock:
+                raise RuntimeError("Water plugin river spline mesh unavailable for "+spec["id"])
+            if component.get_water_material()!=channel_material:
+                component.set_water_material(channel_material)
+            if component.get_editor_property("water_mesh_override")!=stock:
+                component.set_editor_property("water_mesh_override",stock)
+            segments=actor.get_components_by_class(unreal.SplineMeshComponent)
+            if len(segments)!=len(points)-1 or not all(seg.static_mesh for seg in segments):
+                raise RuntimeError("Incomplete rendered river reaches on "+spec["id"])
         if not component.get_water_material():
             raise RuntimeError("Water plugin material missing for "+spec["id"])
         bodies[spec["id"]] = actor
 
-    assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
     for spec in lakes:
         rows = spec["banks"]
         x,y = spec["center"]
@@ -100,7 +119,7 @@ def place_water(plan, height, actors, existing, west, north, base_z, ground, bou
             continue
         verts = [world(p)-origin for row in rows for p in row]
         # Keep this asset stable on reruns and never replace an in-use mesh in place.
-        fingerprint = hashlib.sha256(b"bank2")
+        fingerprint = hashlib.sha256(("bank3:"+shore_material.get_path_name()).encode())
         for v in verts:
             fingerprint.update(struct.pack("<fff",v.x,v.y,v.z))
         fingerprint.update(struct.pack(f"<{len(indices)}I",*indices))
@@ -108,7 +127,7 @@ def place_water(plan, height, actors, existing, west, north, base_z, ground, bou
         mesh = assets.load_asset(path) if assets.does_asset_exist(path) else None
         if not mesh:
             mesh = unreal.CrossroadsWorldBake.create_road_mesh(path,verts,
-                [unreal.Vector2D(v.x/200,v.y/200) for v in verts],indices,ground)
+                [unreal.Vector2D(v.x/200,v.y/200) for v in verts],indices,shore_material)
             if mesh and not assets.save_loaded_asset(mesh):
                 raise RuntimeError("Could not save shoreline for "+spec["id"])
         if not mesh:
@@ -116,7 +135,7 @@ def place_water(plan, height, actors, existing, west, north, base_z, ground, bou
         bank = managed("bank_"+spec["id"],unreal.StaticMeshActor,origin,"Shoreline - "+spec["id"])
         comp = bank.static_mesh_component
         comp.set_static_mesh(mesh)
-        comp.set_material(0,ground)
+        comp.set_material(0,shore_material)
         comp.set_collision_profile_name("BlockAll")
 
     place_falls(plan,height,world,managed,assets,scenic_rock)

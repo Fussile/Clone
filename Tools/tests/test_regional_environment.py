@@ -13,7 +13,8 @@ import struct
 import zlib
 from generate_world import generate
 from regional_relief import cascades, write_relief
-from watershed import watershed
+from watershed import bank_distance, watershed
+from airfield_layout import RUNWAY_HALF, RUNWAY_Y
 
 
 class RegionalEnvironment(unittest.TestCase):
@@ -32,7 +33,7 @@ class RegionalEnvironment(unittest.TestCase):
         diameters = {"Spruce":6., "Alder":10.}
         names = list(diameters)
         spacing,scales = stand_spacing(diameters,{"Spruce":17., "Alder":18.})
-        cover = SimpleNamespace(weights=lambda x,y,z:(0.,1.,0.,0.))
+        cover = SimpleNamespace(weights=lambda x,y,z:(1.,0.))
         clear = SimpleNamespace(allows=lambda x,y:True)
         batches = scatter({"seed":1729,"size_m":[220,220]},lambda x,y:0.,cover,clear,
                           names,names,["Sapling"],spacing,scales,["Fern"])
@@ -81,6 +82,68 @@ class RegionalEnvironment(unittest.TestCase):
         for route in self.plan["m4_route"]:
             for segment in route["segments"]:
                 self.assertAlmostEqual(self.relief(*segment["start"][:2]),0,delta=.1)
+
+    def test_verges_and_unbuilt_land_have_separate_planting_clearance(self):
+        road = {"width_m":10, "segments":[{"start":(100,100),"end":(300,100)}]}
+        parcel = {"id":"example", "plot_xy_m":(500,500), "footprint_m":(100,100)}
+        plan = dict(self.plan, sites=[parcel], substations=[], communications=[],
+                    city_lots=[], m4_route=[road], rail={"tracks":[],"stops":[]},
+                    rivers=[], lakes=[], fissure_m=[], depot_fissure_m=[],
+                    grid={"spans":[]}, quarantine={"sections":[],"hazards":[]})
+        plants = Clearances(plan, foundations=[(500,500,40,6,45)])
+        grading = Clearances(plan)
+        self.assertFalse(plants.allows(200,104.9))
+        self.assertTrue(plants.allows(200,106))
+        self.assertFalse(grading.allows(200,106))
+        self.assertFalse(plants.allows(508,492))
+        self.assertTrue(plants.allows(508,508))
+        self.assertFalse(grading.allows(508,508))
+
+    def test_southern_relief_keeps_the_runway_and_fields_graded(self):
+        air = self.plan["facilities"]["airport"]
+        for dx in range(-RUNWAY_HALF,RUNWAY_HALF+1,50):
+            for dy in (-20,0,20):
+                self.assertAlmostEqual(self.relief(air["x"]+dx,air["y"]+RUNWAY_Y+dy),0,delta=.05)
+        for site in self.plan["sites"]:
+            if site["kind"]=="ranch" and "footprint_m" in site:
+                x,y = site["plot_xy_m"]
+                w,d = site["footprint_m"]
+                for u,v in ((0,0),(.49,.49),(-.49,-.49)):
+                    self.assertAlmostEqual(self.relief(x+u*w,y+v*d),0,delta=.05)
+        w,d = self.plan["size_m"]
+        south = [self.relief(x,y) for x in range(60,w,70) for y in range(60,d//4,70)]
+        north = [self.relief(x,y) for x in range(60,w,70) for y in range(3*d//4,d-60,70)]
+        self.assertGreater(max(south),8)
+        self.assertLess(max(south),max(north))
+
+    def test_meadow_and_closed_woods_exist_in_both_former_climate_bands(self):
+        w,d = self.plan["size_m"]
+        cover = Cover(self.plan)
+        for y in (d*.07,d*.94):
+            woodland = [cover.weights(x,y,40.)[0] for x in range(50,w,30)]
+            self.assertGreater(sum(v<.12 for v in woodland),len(woodland)*.12)
+            self.assertGreater(sum(v>.8 for v in woodland),len(woodland)*.12)
+
+    def test_lake_mouths_match_the_native_polygon_and_submerged_reaches(self):
+        lakes,rivers = watershed(self.plan,lambda x,y:0.)
+        inside = outside = 0
+        for lake in lakes:
+            for a,b in zip(lake["points"],lake["points"][1:]+lake["points"][:1]):
+                x,y = ((u+v)*.5 for u,v in zip(a[:2],b[:2]))
+                self.assertAlmostEqual(bank_distance(lake,x,y),0.,places=6)
+        for river in rivers:
+            if river["id"]=="hydro-bend":
+                self.assertEqual(len(river["points"]),8)
+            for x,y,z in river["points"]:
+                distance,lake_z = min((bank_distance(l,x,y),l["z"]) for l in lakes)
+                if distance<0:
+                    inside += 1
+                    self.assertAlmostEqual(z,lake_z-.12)
+                elif distance>24:
+                    outside += 1
+                    self.assertAlmostEqual(z,2.4)
+        self.assertGreater(inside,0)
+        self.assertGreater(outside,0)
 
     def test_habitat_mask_uses_world_y_and_excludes_reserved_land(self):
         size = 128

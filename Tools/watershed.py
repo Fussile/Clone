@@ -8,6 +8,25 @@ def segment_distance(x, y, a, b):
     return math.hypot(x-a[0]-t*dx, y-a[1]-t*dy)
 
 
+def bank_distance(lake,x,y):
+    cx,cy=lake["center"]
+    dx,dy=x-cx,y-cy
+    # The native lake boundary is a star polygon sampled at equal angles in ellipse coordinates.
+    # Intersect this ray with its actual edge, including indented bays.
+    rim=lake["points"]
+    rx,ry=lake["radii"]
+    index=(math.atan2(dy/ry,dx/rx)%math.tau)*len(rim)/math.tau
+    i=math.floor(index)%len(rim)
+    a,b=rim[-1-i],rim[-1-((i+1)%len(rim))]
+    ax,ay=a[0]-cx,a[1]-cy
+    ex,ey=b[0]-a[0],b[1]-a[1]
+    radius=math.hypot(dx,dy)
+    if radius<.001:
+        return -min(lake["radii"])
+    cross=(dx*ey-dy*ex)/radius
+    return radius-(ax*ey-ay*ex)/max(.000001,cross)
+
+
 def watershed(plan, height):
     channels = [(a,b,r["width_m"]/2) for r in plan["rivers"]
                 for a,b in zip(r["points_m"],r["points_m"][1:])]
@@ -59,13 +78,14 @@ def watershed(plan, height):
         lakes.append(dict(id=lake["id"], center=(x,y), radii=(rx,ry), z=level, points=rim[::-1], banks=banks))
 
     def waterline(x,y):
-        bed = height(x,y)+2.4
-        distance,level = min(((math.hypot((x-l["center"][0])/l["radii"][0],
-                                           (y-l["center"][1])/l["radii"][1])-1)*min(l["radii"]), l["z"]) for l in lakes)
-        t = max(0., min(1., distance/32))
-        # A lake level extended through a high bank can bury the adjoining river.
-        # Only blend as far as the channel floor permits.
-        return max(bed-1.25,level+(bed-level)*t*t*(3-2*t))
+        bed = height(x,y)
+        distance,level = min((bank_distance(l,x,y),l["z"]) for l in lakes)
+        # Keep the river just below its receiving lake while it is inside the rim.
+        if distance<=0:
+            return level-.12
+        t = min(1., distance/24)
+        blended=level-.12+(bed+2.4-level+.12)*t*t*(3-2*t)
+        return max(bed+min(1.15,distance*.22),blended)
 
     rivers = []
     for river in plan["rivers"]:

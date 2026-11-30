@@ -16,8 +16,8 @@ from biome_layout import Clearances, Cover, Surface, forage, scatter, stand_spac
 
 PACKAGE = "/Game/Art/Crossroads/World/Biomes"
 NAMES = ("Fern","Shrub","Weeds","Boulder","Stones","FirSapling")
-COLORS = ("Meadow","Sand","DryPlain","CityLawn","Forest","Snow","Rock")
-NORMALS = ("Meadow","Sand","Snow","Rock","DryPlain","Forest")
+COLORS = ("Meadow","DryPlain","CityLawn","Forest","Rock")
+NORMALS = ("Meadow","Rock","DryPlain","Forest")
 
 
 def ground_material(plan, mask_path, habitat_path, source, import_asset, west, north):
@@ -48,8 +48,7 @@ def ground_material(plan, mask_path, habitat_path, source, import_asset, west, n
     stf=catalog("/Game/STF","Texture2D")
     if not stf:
         unreal.log_warning("Crossroads: Landscape Pro textures unavailable in /Game/STF; using regional terrain.")
-    for layer,pattern in (("Rock","rock|cliff|stone|fels"),("Meadow","grass|meadow"),
-                          ("Snow","snow"),("Sand","sand|desert")):
+    for layer,pattern in (("Rock","rock|cliff|stone|fels"),("Meadow","grass|meadow")):
         scans[layer]=surface_maps("/Game/STF",pattern,stf)
 
     # Landscape proxies can compile immediately on any edit to their assigned graph.
@@ -128,7 +127,7 @@ def ground_material(plan, mask_path, habitat_path, source, import_asset, west, n
     normals=dict(bindings)
     bindings["Turf"]=(sample(habitat,map_uv,sampler.SAMPLERTYPE_MASKS,-620),"R")
     # UVs are in metres. World projection keeps the texture scale independent of the 5 km Landscape.
-    repeats={"Meadow":4,"DryPlain":4,"Sand":5,"Snow":4,"Rock":5,"Forest":2.5,"CityLawn":1.4}
+    repeats={"Meadow":4,"DryPlain":4,"Rock":5,"Forest":2.5,"CityLawn":1.4}
     broad_uv=custom("return float2(dot(P.xy,float2(.8,.6)),dot(P.xy,float2(-.6,.8)))/2250.;",
                     vec.CMOT_FLOAT2,{"P":(basepos,"")},-1100,-600)
     surface_rough={}
@@ -153,29 +152,27 @@ def ground_material(plan, mask_path, habitat_path, source, import_asset, west, n
             surface_rough[name]=(sample(tex,uv,kind,2900+idx*120),"G" if packed else "R")
     color_code="""
         float steep = saturate((Exposure*255-32)/223);
-        float3 soil = lerp(Meadow, DryPlain, smoothstep(0,.65,Zones.r));
-        soil = lerp(soil,Sand,smoothstep(.59,.98,Zones.r));
+        float3 soil = lerp(Meadow, DryPlain, smoothstep(.045,.55,steep));
         soil = lerp(soil,Forest,Zones.g);
         soil = lerp(soil,CityLawn,City);
         float grain=saturate(dot(Meadow,float3(.21,.72,.07))*2.);
         soil = lerp(soil,float3(.081,.126,.035)*(.64+.74*grain),.72*Turf);
         soil = lerp(soil,Rock,steep);
-        return lerp(soil,Snow,Zones.b*(1-.82*steep));
+        return soil;
     """
     normal_code="""
         float steep = saturate((Exposure*255-32)/223);
-        float3 n = lerp(Meadow,DryPlain,smoothstep(0,.65,Zones.r));
-        n = lerp(n,Sand,smoothstep(.59,.98,Zones.r));
+        float3 n = lerp(Meadow,DryPlain,smoothstep(.045,.55,steep));
         n = lerp(n,Forest,Zones.g);
         n = lerp(n,Meadow,City);
         n = lerp(n,Rock,steep);
-        return normalize(lerp(n,Snow,Zones.b*(1-.82*steep)));
+        return normalize(n);
     """
     color=custom(color_code,vec.CMOT_FLOAT3,bindings,-80,0)
     normal=custom(normal_code,vec.CMOT_FLOAT3,normals,-80,800)
     rough=custom("float slope=saturate((Exposure*255-32)/223); "
                  "float r=lerp(.87,"+("Forest" if "Forest" in surface_rough else ".81")+",Zones.g*(1-City)); "
-                 "return lerp(lerp(r,"+("Rock" if "Rock" in surface_rough else ".74")+",slope),.92,Zones.b*(1-.82*slope));",
+                 "return lerp(r,"+("Rock" if "Rock" in surface_rough else ".74")+",slope);",
                  vec.CMOT_FLOAT1,{"Zones":(weights,"RGB"),"Exposure":(weights,"A"),"City":(urban,""),**surface_rough},-80,1450)
     for node,prop in ((color,unreal.MaterialProperty.MP_BASE_COLOR),(normal,unreal.MaterialProperty.MP_NORMAL),
                       (rough,unreal.MaterialProperty.MP_ROUGHNESS)):
@@ -197,11 +194,11 @@ def ground_material(plan, mask_path, habitat_path, source, import_asset, west, n
     return instance
 
 
-def place_resources(plan,height,cover,clear,meshes,existing,actors,west,north,base_z):
+def place_resources(plan,height,clear,meshes,existing,actors,west,north,base_z):
     cls=unreal.load_class(None,"/Script/Survival.SurvivalSupplyCrate")
     old={str(tag):actor for actor in existing for tag in actor.tags if str(tag).startswith("CrossroadsForage_")}
-    labels={"Deadwood":"Fallen timber","Saguaro":"Dry cactus ribs","Geode":"Exposed quartz geode"}
-    for i,j,name,x,y,z,yaw,scale in forage(plan,height,cover,clear):
+    labels={"Deadwood":"Fallen timber","Geode":"Exposed quartz geode"}
+    for i,j,name,x,y,z,yaw,scale in forage(plan,height,clear):
         key=f"CrossroadsForage_{i}_{j}_{'stone' if name=='Geode' else 'wood'}"
         at=unreal.Vector(west+x*100,north+(plan["size_m"][1]-y)*100,base_z+100*z)
         actor=old.pop(key,None)
@@ -213,7 +210,7 @@ def place_resources(plan,height,cover,clear,meshes,existing,actors,west,north,ba
         actor.set_actor_location_and_rotation(at,unreal.Rotator(yaw=yaw),False,False)
         actor.set_actor_scale3d(unreal.Vector(scale,scale,scale))
         actor.set_editor_property("loot_name",labels[name])
-        actor.set_editor_property("timber_amount",{"Saguaro":4,"Deadwood":8,"Geode":0}[name])
+        actor.set_editor_property("timber_amount",{"Deadwood":8,"Geode":0}[name])
         actor.set_editor_property("stone_amount",6 if name=="Geode" else 0)
         comp=actor.get_component_by_class(unreal.StaticMeshComponent)
         comp.set_static_mesh(meshes[name])
@@ -264,14 +261,37 @@ def place(plan, raw, output, source, import_asset, make_material):
     if abs(west-origin.x)>400 or abs(north-origin.y)>400:
         raise RuntimeError("The loaded Landscape origin does not match the regional grid")
     west,north=origin.x,origin.y
-    clear=Clearances(plan)
+    grading=Clearances(plan)
     delta=output/"regional-relief.r16"
     merged=output/"regional-merged.r16"
-    write_relief(delta,plan,clear)
+    write_relief(delta,plan,grading)
     if not unreal.CrossroadsWorldBake.bake_regional_relief(root,plan["terrain"]["resolution"],str(delta),str(merged)):
         raise RuntimeError("Could not update the regional Landscape edit layer and read the merged terrain")
     height=Surface(merged,plan)
     woodland_lighting(actors,existing,unreal.Vector(0.,0.,origin.z+height(w/2,d/2)*100))
+    # Use placed structure bounds so undeveloped portions of a parcel can grow vegetation.
+    foundations=[]
+    for actor in existing:
+        tags=[str(t) for t in actor.tags]
+        if not any(t.startswith(("CrossroadsRegion_","CrossroadsInfill_","CrossroadsComms_","CrossroadsUtility_")) for t in tags):
+            continue
+        center,extent=actor.get_actor_bounds(False)
+        x,y=(center.x-west)/100,d-(center.y-north)/100
+        if min(extent.x,extent.y)<30 or center.z-extent.z>origin.z+100*(height(x,y)+4):
+            continue
+        yaw=0.
+        width,depth=extent.x*.02,extent.y*.02
+        if isinstance(actor,unreal.StaticMeshActor):
+            mesh=actor.static_mesh_component.static_mesh
+            rot=actor.get_actor_rotation()
+            if mesh and abs(rot.pitch)<.1 and abs(rot.roll)<.1:
+                box=mesh.get_bounding_box()
+                scale=actor.get_actor_scale3d()
+                width=(box.max.x-box.min.x)*abs(scale.x)*.01
+                depth=(box.max.y-box.min.y)*abs(scale.y)*.01
+                yaw=rot.yaw
+        foundations.append((x,y,width,depth,yaw))
+    clear=Clearances(plan,foundations=foundations)
     cover=Cover(plan)
     mask=output/"T_CrossroadsBiomes.png"
     mask_size=1024
@@ -316,8 +336,8 @@ def place(plan, raw, output, source, import_asset, make_material):
             terrain.set_editor_property("landscape_material",material)
     unreal.SystemLibrary.execute_console_command(root,"grass.FlushCache")
     meshes={name:import_asset(source/f"SM_{name}.glb",f"{PACKAGE}/{name}",unreal.StaticMesh,
-                              refresh_if_source_changed=True) for name in (*NAMES,"Deadwood","Saguaro","Geode")}
-    for name in ("Boulder","Stones","Deadwood","Saguaro","Geode"):
+                              refresh_if_source_changed=True) for name in (*NAMES,"Deadwood","Geode")}
+    for name in ("Boulder","Stones","Deadwood","Geode"):
         if not unreal.CrossroadsWorldBake.set_static_mesh_collision(meshes[name]) or not assets.save_loaded_asset(meshes[name]):
             raise RuntimeError(f"Could not save {name} collision")
     meshes["Trunks"]=unreal.load_asset("/Engine/BasicShapes/Cylinder.Cylinder")
@@ -327,8 +347,11 @@ def place(plan, raw, output, source, import_asset, make_material):
     meshes["Boulder"]=kite_stone(meshes["Boulder"])
     rock_bounds=meshes["Boulder"].get_bounding_box()
     rock_scale=(old_bounds.max.x-old_bounds.min.x)/max(1,rock_bounds.max.x-rock_bounds.min.x)
-    lakes,rivers=place_water(plan,height,actors,existing,west,north,origin.z,material,hydro_boulder,meshes["Boulder"])
-    place_resources(plan,height,cover,clear,meshes,resources,actors,west,north,origin.z)
+    shore_material=assets.load_asset("/Game/Art/Crossroads/Surfaces/M_Ground036")
+    if not shore_material:
+        raise RuntimeError("Missing prepared gravel bank material")
+    lakes,rivers=place_water(plan,height,actors,existing,west,north,origin.z,shore_material,hydro_boulder,meshes["Boulder"])
+    place_resources(plan,height,clear,meshes,resources,actors,west,north,origin.z)
     alder_variants=alders()
     canopy,edge,saplings,tree_heights,diameters=forest_meshes(meshes,alder_variants)
     spacing,tree_scales=stand_spacing(diameters,tree_heights)

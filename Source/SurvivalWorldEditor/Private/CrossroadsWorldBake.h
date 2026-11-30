@@ -27,7 +27,7 @@ public:
     static bool ImportTerrain(const FString& HeightFile, int32 Resolution, FVector Scale, UMaterialInterface* GroundMaterial);
 
     UFUNCTION(BlueprintCallable, Category = "Crossroads World Bake")
-    static bool ConfigureWaterSpline(AActor* Body, const TArray<FVector>& WorldPoints, const TArray<float>& DepthsCm, float HalfWidthCm);
+    static bool ConfigureWaterSpline(AActor* Body, const TArray<FVector>& WorldPoints, const TArray<float>& DepthsCm, float WidthCm);
 
     UFUNCTION(BlueprintCallable, Category = "Crossroads World Bake")
     static bool SetStaticMeshCollision(UStaticMesh* Mesh);

@@ -8,10 +8,10 @@
 #include "WaterSplineMetadata.h"
 
 bool UCrossroadsWorldBake::ConfigureWaterSpline(AActor* Body, const TArray<FVector>& WorldPoints,
-    const TArray<float>& DepthsCm, float HalfWidthCm)
+    const TArray<float>& DepthsCm, float WidthCm)
 {
     AWaterBody* Water = Cast<AWaterBody>(Body);
-    const bool bLake = HalfWidthCm == 0.f;
+    const bool bLake = WidthCm == 0.f;
     if (!Water || WorldPoints.Num() < (bLake ? 3 : 2) || DepthsCm.Num() != WorldPoints.Num()) return false;
     USplineComponent* Spline = Water->GetWaterSpline();
     UWaterBodyComponent* Component = Water->GetWaterBodyComponent();
@@ -36,7 +36,7 @@ bool UCrossroadsWorldBake::ConfigureWaterSpline(AActor* Body, const TArray<FVect
     for (int32 I = 0; I < WorldPoints.Num(); ++I)
     {
         Data->Depth.Points[I].OutVal = DepthsCm[I];
-        if (!bLake) Data->RiverWidth.Points[I].OutVal = HalfWidthCm;
+        if (!bLake) Data->RiverWidth.Points[I].OutVal = WidthCm;
         Spline->SetScaleAtSplinePoint(I, FVector(Data->RiverWidth.Points[I].OutVal, DepthsCm[I], 1.), false);
         const FVector Delta = WorldPoints[FMath::Min(I+1, WorldPoints.Num()-1)] - WorldPoints[FMath::Max(0,I-1)];
         const double Grade = -Delta.Z / FMath::Max(1.,Delta.Size2D());

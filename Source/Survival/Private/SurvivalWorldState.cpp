@@ -28,9 +28,9 @@ constexpr int32 ParticleCount = 680;
 constexpr double ParticleRadius = 800.;
 constexpr double ParticleHeight = 720.;
 
-double SunElevation(double Minute, SurvivalClimate::FRegion Region)
+double SunElevation(double Minute)
 {
-    return FMath::Sin(FMath::DegreesToRadians(SurvivalClimate::SolarAngle(Minute, Region)));
+    return FMath::Sin(FMath::DegreesToRadians(SurvivalClimate::SolarAngle(Minute)));
 }
 }
 
@@ -52,19 +52,13 @@ void ASurvivalWorldState::BeginPlay()
     Super::BeginPlay();
     if (HasAuthority()) WeatherSeed = FMath::Rand();
 
-    const ATargetPoint* North = nullptr;
-    const ATargetPoint* South = nullptr;
     for (TActorIterator<ATargetPoint> It(GetWorld()); It; ++It)
     {
-        if (It->ActorHasTag(TEXT("CrossroadsClimateNorth"))) North = *It;
-        if (It->ActorHasTag(TEXT("CrossroadsClimateSouth"))) South = *It;
-    }
-    if (North && South && North->GetActorLocation().Y < South->GetActorLocation().Y)
-    {
-        NorthY = North->GetActorLocation().Y;
-        SouthY = South->GetActorLocation().Y;
-        TerrainBaseZ = North->GetActorLocation().Z;
-        bHasRegionalClimate = true;
+        if (It->ActorHasTag(TEXT("CrossroadsClimateCity")))
+        {
+            TerrainBaseZ = It->GetActorLocation().Z;
+            break;
+        }
     }
 
     if (GetNetMode() == NM_DedicatedServer) return;
@@ -176,19 +170,6 @@ void ASurvivalWorldState::PreviewWeather(int32 Kind)
     ForceNetUpdate();
 }
 
-SurvivalClimate::FRegion ASurvivalWorldState::RegionAt(const FVector& Position) const
-{
-    if (!bHasRegionalClimate) return {};
-    // The terrain bake maps map north to decreasing Unreal Y. Align the climate bands with the terrain cover.
-    const double Latitude = (SouthY - Position.Y) / (SouthY - NorthY);
-    const double Altitude = (Position.Z - TerrainBaseZ) * .01;
-    return {
-        1. - SurvivalClimate::Smooth(.114, .316, Latitude),
-        FMath::Max(SurvivalClimate::Smooth(.82, .95, Latitude),
-            SurvivalClimate::Smooth(155., 222., Altitude) * SurvivalClimate::Smooth(.68, .88, Latitude))
-    };
-}
-
 SurvivalClimate::FWeather ASurvivalWorldState::WeatherAt(const FVector& Position) const
 {
     using namespace SurvivalClimate;
@@ -200,12 +181,12 @@ SurvivalClimate::FWeather ASurvivalWorldState::WeatherAt(const FVector& Position
     }
     const double Altitude = (Position.Z - TerrainBaseZ) * .01;
     const double MistSuitability = 1. - .8 * Smooth(55., 155., Altitude);
-    return Weather(GetCalendarMinute(), RegionAt(Position), WeatherSeed, MistSuitability);
+    return Weather(GetCalendarMinute(), WeatherSeed, MistSuitability);
 }
 
 double ASurvivalWorldState::SolarExposure(const FVector& Position) const
 {
-    const double Elevation = SunElevation(GetCalendarMinute(), RegionAt(Position));
+    const double Elevation = SunElevation(GetCalendarMinute());
     return FMath::Max(0., Elevation) * (1. - .78 * WeatherAt(Position).CloudCover()) *
         (bHordeEclipse ? .05 : 1.);
 }
@@ -214,11 +195,11 @@ double ASurvivalWorldState::GetAmbientTemperature(const FVector& Position) const
 {
     using namespace SurvivalClimate;
     const double Minute = GetCalendarMinute();
-    const auto Region = RegionAt(Position);
-    constexpr double SeasonalOffset[] = {0., -8., 2., 9.};
-    return 13. + 15. * Region.Desert - 17. * Region.Arctic + SeasonalOffset[static_cast<int>(Season(Minute))]
+    const auto Weather = WeatherAt(Position);
+    constexpr double SeasonalOffset[] = {0., -15., 2., 9.};
+    return 13. + SeasonalOffset[static_cast<int>(Season(Minute))]
         + 8. * FMath::Cos(FMath::DegreesToRadians((Minute / 60. - 14.) * 15.))
-        - 4. * WeatherAt(Position).CloudCover();
+        - 4. * Weather.CloudCover() - 4. * Weather.Snow;
 }
 
 // Texture the visible hemisphere with a directional light. Only rebuild at a phase
@@ -272,7 +253,7 @@ void ASurvivalWorldState::UpdateSky(const FVector& Focus)
     using namespace SurvivalClimate;
     if (!Sun.IsValid() || !Moon.IsValid()) FindSkyLights();
     const double Minute = GetCalendarMinute();
-    const double SunAngle = SolarAngle(Minute, RegionAt(Focus));
+    const double SunAngle = SolarAngle(Minute);
     const double Elevation = FMath::Sin(FMath::DegreesToRadians(SunAngle));
     const auto Weather = WeatherAt(Focus);
     CloudCover = FMath::FInterpTo(CloudCover, static_cast<float>(Weather.CloudCover()), SkyUpdateInterval, .5f);

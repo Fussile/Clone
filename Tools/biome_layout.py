@@ -39,23 +39,21 @@ class Surface:
 class Cover:
     def __init__(self, plan):
         self.cx,self.cy = plan["downtown_xy_m"]
-        winter = next(s for s in plan["sites"] if s["id"]=="winter-village")
-        self.wx,self.wy = winter["plot_xy_m"]
+        self.fields = [(s["plot_xy_m"],s["footprint_m"]) for s in plan["sites"]
+                       if s["kind"]=="ranch" and "footprint_m" in s]
 
     def weights(self, x, y, z):
-        # Each channel is a continuous weight. The material and plants read the same transitions.
-        ripple = 85*math.sin(x/274+y/610)+44*math.cos(y/193-x/420)
         urban = 1-smooth(.68,1.25,math.hypot((x-self.cx)/790,(y-self.cy)/610))
-        dry = 1-smooth(570,1580,y+ripple)
-        winter = 1-smooth(130,570,math.hypot(x-self.wx,y-self.wy))
-        snow = max(winter*.90, smooth(4220,4830,y+ripple)*(0.58+.42*smooth(110,158,z)),
-                   smooth(155,222,z)*smooth(3400,4450,y))
         grove = math.sin(x/163+1.2*math.sin(y/290)) + .76*math.cos(y/227-x/310)+.32*math.sin(y/61+x/92)
-        forest = smooth(-.12,.99,grove)*smooth(960,2110,y+ripple)*(1-urban)*(1-.70*snow)
+        forest = smooth(-.12,.99,grove)*(1-urban)
         # The same opening in the crowns admits meadow grass and changes the soil blend.
         opening = math.sin(x/46+math.sin(y/78))+.8*math.cos(y/55-x/69)
         forest *= 1-smooth(1.27,1.63,opening)
-        return dry,forest,snow,urban
+        for (fx,fy),(w,d) in self.fields:
+            edge=max(abs(x-fx)-w*.5,abs(y-fy)-d*.5)
+            if edge<85:
+                forest *= smooth(8,85,edge)
+        return forest,urban
 
     def write_mask(self, path, plan, height, clear, size=1024, habitat_path=None):
         rows=bytearray()
@@ -66,17 +64,21 @@ class Cover:
             rows.append(0)
             for i in range(size):
                 x=w*(i+.5)/size
-                dry,forest,snow,urban = self.weights(x,y,height(x,y))
+                forest,urban = self.weights(x,y,height(x,y))
                 grade=math.hypot(height(x+5,y)-height(x-5,y),height(x,y+5)-height(x,y-5))/10
-                temperate = (1-smooth(.42,.94,dry))*(1-smooth(.25,.84,snow))
-                density = temperate*(1-.75*urban)*(1-.80*forest)*(1-smooth(.32,.75,grade))
+                density = (1-.75*urban)*(1-.80*forest)*(1-smooth(.32,.75,grade))
                 open_ground = clear.allows(x,y)
+                # This texture is sampled in ~5 m cells. A cell straddling pavement
+                # still needs grass on its landscape side; each actual root is traced.
+                if not open_ground and clear.planting:
+                    open_ground = any(clear.allows(x+dx*w/size,y+dy*d/size)
+                                      for dx,dy in ((-.49,-.49),(.49,-.49),(-.49,.49),(.49,.49)))
                 field = density if open_ground else 0.
-                understory = temperate*(.12+.85*forest)*(1-smooth(.32,.75,grade)) if open_ground else 0.
-                flowers = field*(1-forest)*(1-dry)*(1-snow)*smooth(.12,.72,math.sin(x/14.7)*math.cos(y/21.6))
+                understory = (.12+.85*forest)*(1-smooth(.32,.75,grade)) if open_ground else 0.
+                flowers = field*(1-forest)*smooth(.12,.72,math.sin(x/14.7)*math.cos(y/21.6))
                 grasses.extend(round(255*v) for v in (field,understory,flowers))
                 # Keep PNG alpha nonzero. Importers may rewrite RGB in fully transparent texels.
-                rows.extend(round(v*255) for v in (dry,forest,snow))
+                rows.extend((0,round(forest*255),0))
                 rows.append(32+round(223*smooth(.28,.82,grade)))
         def chunk(kind,data):
             return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data))
@@ -93,7 +95,9 @@ class Cover:
 
 class Clearances:
     """Index reserved land in 64 m cells, including routes that extend beyond their host parcel."""
-    def __init__(self, plan):
+    def __init__(self, plan, *, foundations=None):
+        planting = foundations is not None
+        self.planting=planting
         self.cells=defaultdict(list)
         def reserve(x0,y0,x1,y1,test):
             for i in range(math.floor(x0/64),math.floor(x1/64)+1):
@@ -116,36 +120,42 @@ class Clearances:
                 return (px-x-t*dx)**2+(py-y-t*dy)**2<=r*r
             reserve(min(x,xx)-r,min(y,yy)-r,max(x,xx)+r,max(y,yy)+r,inside)
 
+        for x,y,w,d,yaw in (foundations or ()):
+            pad(x,y,w,d,margin=.35,yaw=yaw)
         for site in [*plan["sites"],*plan["communications"],*plan["substations"]]:
-            if "footprint_m" in site:
-                pad(*site["plot_xy_m"],*site["footprint_m"],margin=12)
+            if "footprint_m" in site and (not planting or site["id"]=="stadium"):
+                pad(*site["plot_xy_m"],*site["footprint_m"],margin=.5 if planting else 12)
             approach=site.get("approach")
             if isinstance(approach,dict):
                 for seg in approach.get("segments",[]):
-                    corridor(seg["start"],seg["end"],approach["width_m"]/2+8)
+                    corridor(seg["start"],seg["end"],approach["width_m"]/2+(.4 if planting else 8))
         for lot in plan["city_lots"]:
-            pad(lot["x"],lot["y"],lot["w"],lot["d"],yaw=lot["yaw"])
+            pad(lot["x"],lot["y"],lot["w"],lot["d"],yaw=lot["yaw"],margin=.35 if planting else 8)
         for route in [*plan["m4_route"],*plan["rail"]["tracks"]]:
             for seg in route["segments"]:
-                corridor(seg["start"],seg["end"],route["width_m"]/2+10)
+                corridor(seg["start"],seg["end"],route["width_m"]/2+(.6 if planting else 10))
         for river in plan["rivers"]:
             for a,b in zip(river["points_m"],river["points_m"][1:]):
-                corridor(a,b,river["width_m"]/2+9)
+                corridor(a,b,river["width_m"]/2+(2 if planting else 9))
         for lake in plan["lakes"]:
-            x,y=lake["xy_m"];rx,ry=(r+10 for r in lake["radii_m"])
+            x,y=lake["xy_m"];rx,ry=(r+(2 if planting else 10) for r in lake["radii_m"])
             reserve(x-rx,y-ry,x+rx,y+ry,lambda px,py,x=x,y=y,rx=rx,ry=ry:
                     ((px-x)/rx)**2+((py-y)/ry)**2<=1)
         for key,radius in (("fissure_m",50),("depot_fissure_m",39)):
             for a,b in zip(plan[key],plan[key][1:]):
                 corridor(a,b,radius)
         for x,y,_,_,length,dx,_,_,_ in plan["quarantine"]["sections"]:
-            pad(x,y,length if dx else 2,2 if dx else length,margin=15)
+            pad(x,y,length if dx else 2,2 if dx else length,margin=1 if planting else 15)
         for hazard in plan["quarantine"]["hazards"]:
             pad(*hazard[:2],2,2,margin=6)
         grid=plan["grid"]
         for a,b in grid["spans"]:
             ends=[(grid["poles"][k]["x"],grid["poles"][k]["y"]) for k in (a,b)]
-            corridor(*ends,10)
+            if not planting:
+                corridor(*ends,10)
+            else:
+                for x,y in ends:
+                    pad(x,y,2,2,margin=1)
         airport=plan["facilities"]["airport"]
         from airfield_layout import RUNWAY_HALF, RUNWAY_Y
         pad(airport["x"],airport["y"]+RUNWAY_Y/2-14,2*RUNWAY_HALF+60,abs(RUNWAY_Y)+100)
@@ -176,27 +186,27 @@ def scatter(plan,height,cover,clear,canopy,edge,saplings,spacing,tree_scales,und
                 if not (4<x<w-4 and 4<y<d-4) or not clear.allows(x,y):
                     continue
                 z=height(x,y)
-                dry,forest,snow,urban=cover.weights(x,y,z)
+                forest,urban=cover.weights(x,y,z)
                 grade=math.hypot(height(x+3,y)-height(x-3,y),height(x,y+3)-height(x,y-3))/6
                 draw=rng.random()
                 if band==0:
-                    if grade>=.65 or draw>=.95*forest+.004*(1-urban)*(1-dry):
+                    if grade>=.65 or draw>=.95*forest+.004*(1-urban):
                         continue
                     name=rng.choice(canopy if forest>.52 else edge)
                     size=tree_scales[name]*rng.uniform(.92,1.16)
                 elif band==2:
-                    if draw >= (.025+.22*smooth(.2,.9,grade)+.016*dry)*(1-urban):
+                    if draw >= (.025+.22*smooth(.2,.9,grade))*(1-urban):
                         continue
                     name="Boulder" if rng.random()<.37 else "Stones"
                     size=rng.uniform(.52,1.44)
                 else:
-                    if grade>.75 or snow>.85 or draw>(.20+.56*forest+.10*dry)*(1-.9*urban):
+                    if grade>.75 or draw>(.20+.56*forest)*(1-.9*urban):
                         continue
-                    name="Shrub" if dry>.42 or rng.random()<.18 else "Fern" if forest>.45 else "Weeds"
+                    name="Shrub" if rng.random()<.18 else "Fern" if forest>.45 else "Weeds"
                     if forest>.38 and name in ("Fern","Shrub") and rng.random()<.18:
                         name=rng.choice(saplings)
                         size=rng.uniform(.82,1.20) if name!="FirSapling" else rng.uniform(1.0,2.1)
-                    elif understory and dry<.42 and forest>.45:
+                    elif understory and forest>.45:
                         name=rng.choice(understory)
                         size=rng.uniform(.85,1.3)
                         # Keep fern colonies visible beyond the near-field grass ring.
@@ -211,7 +221,7 @@ def scatter(plan,height,cover,clear,canopy,edge,saplings,spacing,tree_scales,und
     return batches
 
 
-def forage(plan, height, cover, clear):
+def forage(plan, height, clear):
     """Keep one wood source and one mineral source per suitable patch of terrain."""
     w, d = plan["size_m"]
     spacing = 150
@@ -229,7 +239,6 @@ def forage(plan, height, cover, clear):
                     if dz > 1.15:
                         continue
                     z = height(x,y)
-                    dry = cover.weights(x,y,z)[0]
-                    name = "Geode" if mineral else ("Saguaro" if dry>.65 and rng.random()<.78 else "Deadwood")
+                    name = "Geode" if mineral else "Deadwood"
                     yield i, j, name, x, y, z, rng.uniform(-180,180), rng.uniform(.83,1.2)
                     break
