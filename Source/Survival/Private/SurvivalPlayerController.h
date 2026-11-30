@@ -11,4 +11,8 @@ class ASurvivalPlayerController : public APlayerController
 public:
     UFUNCTION(Exec)
     void SetTimeOfDay(float Hour);
+    UFUNCTION(Exec)
+    void SetSurvivalDay(int32 Day);
+    UFUNCTION(Exec)
+    void SetWeather(const FString& Weather);
 };

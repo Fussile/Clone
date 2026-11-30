@@ -5,8 +5,6 @@
 #include "GameFramework/PlayerStart.h"
 
 #include "CollisionQueryParams.h"
-#include "Components/DirectionalLightComponent.h"
-#include "Engine/DirectionalLight.h"
 #include "Engine/HitResult.h"
 #include "Engine/TargetPoint.h"
 #include "Engine/World.h"
@@ -17,13 +15,11 @@
 #include "SurvivalHUD.h"
 #include "SurvivalZombie.h"
 #include "SurvivalPlayerController.h"
+#include "SurvivalWorldState.h"
 
 namespace
 {
 const FName GroundTag(TEXT("StructuralGround"));
-const FName SunTag(TEXT("CrossroadsSun"));
-const FName MoonTag(TEXT("CrossroadsMoon"));
-constexpr double StartHour = 8.0;
 constexpr double BuildChunkSize = 1600.0;
 
 FIntVector StructureCell(const FVector& Base)
@@ -40,6 +36,7 @@ ASurvivalGameMode::ASurvivalGameMode()
     PrimaryActorTick.TickInterval = 0.25f;
     DefaultPawnClass = ASurvivalCharacter::StaticClass();
     HUDClass = ASurvivalHUD::StaticClass();
+    GameStateClass = ASurvivalWorldState::StaticClass();
     PlayerControllerClass = ASurvivalPlayerController::StaticClass();
 }
 
@@ -80,56 +77,13 @@ void ASurvivalGameMode::BeginPlay()
             }
         }
     }
-    for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
-    {
-        if (It->ActorHasTag(SunTag))
-        {
-            Sun = *It;
-            if (const UDirectionalLightComponent* Light = It->FindComponentByClass<UDirectionalLightComponent>())
-            {
-                DaylightIntensity = Light->Intensity;
-            }
-        }
-        else if (It->ActorHasTag(MoonTag))
-        {
-            Moon = *It;
-            if (const UDirectionalLightComponent* Light = It->FindComponentByClass<UDirectionalLightComponent>())
-            {
-                MoonlightIntensity = Light->Intensity;
-            }
-        }
-    }
-    TOptional<double> North;
-    TOptional<double> City;
-    TOptional<double> South;
-    for (TActorIterator<ATargetPoint> It(GetWorld()); It; ++It)
-    {
-        const double Y = It->GetActorLocation().Y;
-        if (It->ActorHasTag(FName(TEXT("CrossroadsClimateNorth"))))
-        {
-            North = Y;
-        }
-        else if (It->ActorHasTag(FName(TEXT("CrossroadsClimateCity"))))
-        {
-            City = Y;
-        }
-        else if (It->ActorHasTag(FName(TEXT("CrossroadsClimateSouth"))))
-        {
-            South = Y;
-        }
-    }
-    if (North.IsSet() && City.IsSet() && South.IsSet() && North.GetValue() < City.GetValue() && City.GetValue() < South.GetValue())
-    {
-        ClimateBoundaries.Emplace(North.GetValue(), City.GetValue(), South.GetValue());
-    }
-    UpdateDaylight();
+    if (auto* State = GetGameState<ASurvivalWorldState>())
+        State->SetClock(SurvivalClimate::StartMinute, GetDayLengthSeconds());
 }
 
 void ASurvivalGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    ElapsedSurvivalSeconds += DeltaSeconds;
-    UpdateDaylight();
     UpdateScavengeCycle();
 
     const double Now = GetWorld()->GetTimeSeconds();
@@ -139,12 +93,11 @@ void ASurvivalGameMode::Tick(float DeltaSeconds)
     }
     NextEncounterCheck = Now + 2.0;
     auto* Player = Cast<ASurvivalCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
-    if (!Player || Player->GetHealthPoints() <= 0)
-    {
-        return;
-    }
+    if (Player && Player->GetHealthPoints() > 0) Player->CullDistantHorde();
+    if (auto* State = GetGameState<ASurvivalWorldState>())
+        State->SetHordeEclipse(Player && Player->GetLivingNightHorde() > 0);
+    if (!Player || Player->GetHealthPoints() <= 0) return;
 
-    Player->CullDistantHorde();
     UpdateEncounters(*Player);
     const FString MapName = GetWorld()->GetMapName();
     if (!MapName.EndsWith(TEXT("L_SouthernCrossroads")) && !MapName.EndsWith(TEXT("L_Crossroads"))
@@ -161,6 +114,7 @@ void ASurvivalGameMode::Tick(float DeltaSeconds)
         && (HourMinute >= 1320 || HourMinute < 240) && Player->StartNightHorde())
     {
         LastHordeNight = Night;
+        if (auto* State = GetGameState<ASurvivalWorldState>()) State->SetHordeEclipse(true);
     }
 }
 
@@ -169,6 +123,7 @@ void ASurvivalGameMode::TriggerHordeTest(ASurvivalCharacter& Player)
     if (Player.StartNightHorde())
     {
         SetTimeOfDay(22.0);
+        if (auto* State = GetGameState<ASurvivalWorldState>()) State->SetHordeEclipse(true);
         LastHordeNight = GetWorldMinutes() / 1440;
     }
 }
@@ -270,7 +225,7 @@ void ASurvivalGameMode::UpdateScavengeCycle()
 {
     // This clock advances with world play time and is independent of developer time-of-day changes.
     const double Period = static_cast<double>(FMath::Max(1, LootRefreshDays))
-        * FMath::Max(60.0f, DayLengthSeconds);
+        * GetDayLengthSeconds();
     const int32 CurrentCycle = FMath::FloorToInt32(GetWorld()->GetTimeSeconds() / Period);
     if (CurrentCycle == LootCycle)
     {
@@ -294,64 +249,28 @@ void ASurvivalGameMode::UpdateScavengeCycle()
 
 int32 ASurvivalGameMode::GetWorldMinutes() const
 {
-    return FMath::FloorToInt32(StartHour * 60.0 + ElapsedSurvivalSeconds
-        * 1440.0 / FMath::Max(60.0f, DayLengthSeconds) + 1e-6);
-}
-
-double ASurvivalGameMode::GetAmbientTemperature(const FVector& Position) const
-{
-    const double Hours = StartHour + ElapsedSurvivalSeconds * 24.0 / FMath::Max(60.0f, DayLengthSeconds);
-    double RegionalOffset = 0.0;
-    if (ClimateBoundaries.IsSet())
-    {
-        const FVector& Bounds = ClimateBoundaries.GetValue();
-        RegionalOffset = Position.Y < Bounds.Y
-            ? FMath::GetMappedRangeValueClamped(FVector2D(Bounds.X, Bounds.Y), FVector2D(-15, 0), Position.Y)
-            : FMath::GetMappedRangeValueClamped(FVector2D(Bounds.Y, Bounds.Z), FVector2D(0, 14), Position.Y);
-    }
-    return 13.0 + RegionalOffset + 8.0 * FMath::Cos(FMath::DegreesToRadians((Hours - 14.0) * 15.0));
+    const auto* State = GetGameState<ASurvivalWorldState>();
+    return FMath::FloorToInt32(State ? State->GetCalendarMinute() : SurvivalClimate::StartMinute);
 }
 
 bool ASurvivalGameMode::SetTimeOfDay(double Hour)
 {
-    if (!FMath::IsFinite(Hour) || Hour < 0.0 || Hour >= 24.0)
-    {
-        return false;
-    }
-    const int32 Day = GetWorldMinutes() / 1440;
-    const int32 Minute = FMath::Min(1439, FMath::RoundToInt32(Hour * 60.0));
-    ElapsedSurvivalSeconds = (Day * 1440.0 + Minute - StartHour * 60.0) * FMath::Max(60.0f, DayLengthSeconds) / 1440.0;
-    UpdateDaylight();
+    auto* State = GetGameState<ASurvivalWorldState>();
+    if (!State || !FMath::IsFinite(Hour) || Hour < 0. || Hour >= 24.) return false;
+    constexpr int32 MinutesPerDay = SurvivalClimate::MinutesPerDay;
+    const int32 Day = GetWorldMinutes() / MinutesPerDay;
+    const int32 Minute = FMath::Min(MinutesPerDay - 1, FMath::RoundToInt32(Hour * 60.));
+    State->SetClock(Day * MinutesPerDay + Minute, GetDayLengthSeconds());
     return true;
 }
 
-void ASurvivalGameMode::UpdateDaylight()
+bool ASurvivalGameMode::SetSurvivalDay(int32 Day)
 {
-    const double Hours = StartHour + ElapsedSurvivalSeconds * 24.0 / FMath::Max(60.0f, DayLengthSeconds);
-    constexpr double Dawn = 4.0;
-    constexpr double Dusk = 22.0;
-    const double Hour = FMath::Fmod(Hours, 24.0);
-    const double SinceDawn = FMath::Fmod(Hour - Dawn + 24.0, 24.0);
-    constexpr double DaylightHours = Dusk - Dawn;
-    const double SolarAngle = SinceDawn < DaylightHours
-        ? SinceDawn * 180.0 / DaylightHours
-        : 180.0 + (SinceDawn - DaylightHours) * 180.0 / (24.0 - DaylightHours);
-    const double Elevation = FMath::Sin(FMath::DegreesToRadians(SolarAngle));
-    const auto UpdateLight = [](ADirectionalLight* Actor, double Pitch, double Intensity)
-    {
-        if (Actor)
-        {
-            Actor->SetActorRotation(FRotator(Pitch, -35.0, 0.0));
-            if (UDirectionalLightComponent* Light = Actor->FindComponentByClass<UDirectionalLightComponent>())
-            {
-                Light->SetIntensity(static_cast<float>(Intensity));
-            }
-        }
-    };
-    const double Daylight = FMath::Clamp(Elevation * 2.0, 0.0, 1.0);
-    const double Moonlight = FMath::Clamp(-Elevation * 4.0, 0.0, 1.0);
-    UpdateLight(Sun.Get(), -SolarAngle, Daylight * DaylightIntensity);
-    UpdateLight(Moon.Get(), -SolarAngle + 180.0, Moonlight * MoonlightIntensity);
+    auto* State = GetGameState<ASurvivalWorldState>();
+    if (!State || Day < 1 || Day > 100000) return false;
+    constexpr int32 MinutesPerDay = SurvivalClimate::MinutesPerDay;
+    State->SetClock((Day - 1) * MinutesPerDay + GetWorldMinutes() % MinutesPerDay, GetDayLengthSeconds());
+    return true;
 }
 
 ASurvivalBuildChunk* ASurvivalGameMode::FindOrCreateChunk(const FVector& Base)

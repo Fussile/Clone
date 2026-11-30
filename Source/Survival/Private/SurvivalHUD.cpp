@@ -11,7 +11,7 @@
 #include "SurvivalBuildChunk.h"
 #include "SurvivalArsenal.h"
 #include "SurvivalCharacter.h"
-#include "SurvivalGameMode.h"
+#include "SurvivalWorldState.h"
 #include "SurvivalInventoryMenu.h"
 #include "SurvivalSupplyCrate.h"
 #include "SurvivalWorldDoor.h"
@@ -365,13 +365,26 @@ void ASurvivalHUD::DrawHUD()
     }
 
     const float Right = Canvas->SizeX - 20.0f;
-    if (const ASurvivalGameMode* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>())
+    if (const auto* State = GetWorld()->GetGameState<ASurvivalWorldState>())
     {
-        const int32 Minutes = Mode->GetWorldMinutes();
-        const int32 Temperature = FMath::RoundToInt32(Mode->GetAmbientTemperature(Character->GetActorLocation()));
-        DrawRect(Panel, Right - 145.0f, 20.0f, 145.0f, 40.0f);
-        DrawText(FString::Printf(TEXT("Day %d    %02d:%02d    %d C"), Minutes / 1440 + 1,
-            (Minutes / 60) % 24, Minutes % 60, Temperature), FLinearColor::White, Right - 134.0f, 31.0f);
+        using namespace SurvivalClimate;
+        const double CalendarMinute = State->GetCalendarMinute();
+        const int32 Minutes = FMath::FloorToInt32(CalendarMinute);
+        const FVector Position = Character->GetActorLocation();
+        const int32 Temperature = FMath::RoundToInt32(State->GetAmbientTemperature(Position));
+        const TCHAR* SeasonNames[] = {TEXT("Fall"), TEXT("Winter"), TEXT("Spring"), TEXT("Summer")};
+        const auto Weather = State->WeatherAt(Position);
+        const double Strengths[] = {.12, Weather.Rain, Weather.Snow, Weather.Dust, Weather.Fog};
+        const TCHAR* WeatherNames[] = {TEXT("Clear"), TEXT("Rain"), TEXT("Snow"), TEXT("Dust storm"), TEXT("Fog")};
+        int32 Strongest = 0;
+        for (int32 Index = 1; Index < UE_ARRAY_COUNT(Strengths); ++Index)
+            if (Strengths[Index] > Strengths[Strongest]) Strongest = Index;
+
+        DrawRect(Panel, Right - 195.f, 20.f, 195.f, 57.f);
+        DrawText(FString::Printf(TEXT("Day %d    %02d:%02d    %d C"), Minutes / MinutesPerDay + 1,
+            (Minutes / 60) % 24, Minutes % 60, Temperature), FLinearColor::White, Right - 184.f, 29.f);
+        DrawText(FString::Printf(TEXT("%s  /  %s"), SeasonNames[static_cast<int>(Season(CalendarMinute))],
+            State->IsHordeEclipse() ? TEXT("Eclipse") : WeatherNames[Strongest]), Muted, Right - 184.f, 51.f);
     }
 
     if (!Character->IsInventoryOpen())

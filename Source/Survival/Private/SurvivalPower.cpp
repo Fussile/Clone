@@ -1,5 +1,5 @@
 #include "SurvivalPower.h"
-#include "SurvivalGameMode.h"
+#include "SurvivalWorldState.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -74,9 +74,9 @@ void ASurvivalPower::Tick(float Seconds)
     float Added=0;
     if (Type()==EPowerUnit::Solar)
     {
-        const auto* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
-        const int32 Time=Mode ? Mode->GetWorldMinutes()%1440 : 0;
-        Added=ScooterPower::SolarGain(Time,Seconds,Room);
+        const auto* State = GetWorld()->GetGameState<ASurvivalWorldState>();
+        const float Sun = State ? static_cast<float>(State->SolarExposure(GetActorLocation())) : 0.f;
+        Added = ScooterPower::SolarGain(Sun, Seconds, Room);
     }
     else if (Type()==EPowerUnit::Generator)
     {

@@ -334,6 +334,8 @@ private:
     bool bHeadUnderwater = false;
     float OxygenReserve = 100.0f;
     float WetnessLevel = 0.0f;
+    double NextRainExposureCheck = 0.;
+    float RainWetnessPerSecond = 0.f;
     float DrowningTime = 0.0f;
 
     UPROPERTY(Replicated)

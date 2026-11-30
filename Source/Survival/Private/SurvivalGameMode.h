@@ -2,11 +2,11 @@
 
 #include "GameFramework/GameModeBase.h"
 #include "SurvivalBuilding.h"
+#include "SurvivalClimate.h"
 #include "SurvivalStructure.h"
 #include "SurvivalSupplyCrate.h"
 #include "SurvivalGameMode.generated.h"
 
-class ADirectionalLight;
 class ASurvivalBuildChunk;
 class ASurvivalCharacter;
 class ASurvivalZombie;
@@ -30,8 +30,8 @@ public:
     const FSurvivalMaterials& GetPlannedCost() const { return PlannedCost; }
     int32 GetWorldMinutes() const;
     float GetDayLengthSeconds() const { return FMath::Max(60.0f, DayLengthSeconds); }
-    double GetAmbientTemperature(const FVector& Position) const;
     bool SetTimeOfDay(double Hour);
+    bool SetSurvivalDay(int32 Day);
     void TriggerHordeTest(ASurvivalCharacter& Player);
     void RegisterScavengeObject(ASurvivalSupplyCrate& Object);
     void UnregisterScavengeObject(ASurvivalSupplyCrate& Object);
@@ -59,7 +59,6 @@ private:
     UPROPERTY(Transient)
     TMap<FIntPoint, TObjectPtr<ASurvivalBuildChunk>> BuildChunks;
 
-    void UpdateDaylight();
     void UpdateScavengeCycle();
     void RefreshScavengeObject(ASurvivalSupplyCrate& Object) const;
 
@@ -71,21 +70,14 @@ private:
     int32 LootCycle = 0;
     int32 LootSeed = 0;
 
-    TOptional<FVector> ClimateBoundaries;
-
     UPROPERTY(EditDefaultsOnly, Category = "Survival", meta = (ClampMin = "60"))
-    float DayLengthSeconds = 3600.0f;
+    float DayLengthSeconds = SurvivalClimate::DaySeconds;
 
-    TWeakObjectPtr<ADirectionalLight> Sun;
-    TWeakObjectPtr<ADirectionalLight> Moon;
-    float DaylightIntensity = 0.0f;
-    float MoonlightIntensity = 0.0f;
     void UpdateEncounters(ASurvivalCharacter& Player);
     TMap<FName, TWeakObjectPtr<ASurvivalZombie>> AmbientEnemies;
     TSet<FName> ClearedEncounters;
     double NextEncounterCheck = 0.0;
     int32 LastHordeNight = INDEX_NONE;
-    double ElapsedSurvivalSeconds = 0.0;
     FSurvivalMaterials PlannedCost;
     FSurvivalStructure Structure;
     TMap<int32, FRegisteredPiece> RegisteredPieces;

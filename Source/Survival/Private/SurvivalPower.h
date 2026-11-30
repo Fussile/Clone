@@ -9,10 +9,9 @@ enum class EPowerUnit : uint8 { Battery, Solar, Generator };
 namespace ScooterPower
 {
     inline float Capacity(int32 Quality) { return Quality>0 ? 50.f + .15f * FMath::Clamp(Quality,1,999) : 0.f; }
-    inline float SolarGain(int32 Minutes, float Seconds, float Room)
+    inline float SolarGain(float Sun, float Seconds, float Room)
     {
-        const float Sun=FMath::Max(0.f,FMath::Sin((Minutes%1440-360)*float(PI)/720.f));
-        return FMath::Min(Room,Seconds*.55f*Sun);
+        return FMath::Min(Room, Seconds * .55f * Sun);
     }
     inline float GeneratorGain(float& Fuel, float Seconds, float Room)
     {
