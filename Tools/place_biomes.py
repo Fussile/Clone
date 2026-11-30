@@ -6,11 +6,12 @@ from pathlib import Path
 
 import unreal
 
-from fab_biomes import FOREST, catalog, forest_meshes, grass_types, plant_banks, surface_maps
+from fab_biomes import FOREST, alders, catalog, forest_meshes, grass_types, plant_banks, surface_maps
 from regional_water import place_water
+from meadow_turf import build_turf
 from regional_relief import write_relief
 from waterfall_art import kite_stone
-from biome_layout import Clearances, Cover, Surface, forage, scatter
+from biome_layout import Clearances, Cover, Surface, forage, scatter, stand_spacing
 
 
 PACKAGE = "/Game/Art/Crossroads/World/Biomes"
@@ -19,16 +20,20 @@ COLORS = ("Meadow","Sand","DryPlain","CityLawn","Forest","Snow","Rock")
 NORMALS = ("Meadow","Sand","Snow","Rock","DryPlain","Forest")
 
 
-def ground_material(plan, mask_path, source, import_asset, west, north):
+def ground_material(plan, mask_path, habitat_path, source, import_asset, west, north):
     assets=unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
     editing=unreal.MaterialEditingLibrary
-    mask=import_asset(mask_path,PACKAGE,unreal.Texture2D,refresh_if_source_changed=True)
-    mask.set_editor_property("srgb",False)
-    mask.set_editor_property("compression_settings",unreal.TextureCompressionSettings.TC_MASKS)
-    mask.set_editor_property("address_x",unreal.TextureAddress.TA_CLAMP)
-    mask.set_editor_property("address_y",unreal.TextureAddress.TA_CLAMP)
-    if not assets.save_loaded_asset(mask):
-        raise RuntimeError(f"Could not save {mask_path}")
+    def load_mask(path):
+        mask=import_asset(path,PACKAGE,unreal.Texture2D,refresh_if_source_changed=True)
+        mask.set_editor_property("srgb",False)
+        mask.set_editor_property("compression_settings",unreal.TextureCompressionSettings.TC_MASKS)
+        mask.set_editor_property("address_x",unreal.TextureAddress.TA_CLAMP)
+        mask.set_editor_property("address_y",unreal.TextureAddress.TA_CLAMP)
+        if not assets.save_loaded_asset(mask):
+            raise RuntimeError(f"Could not save {path}")
+        return mask
+    mask=load_mask(mask_path)
+    habitat=load_mask(habitat_path)
     colors={name:import_asset(source/f"T_{name}.jpg",PACKAGE,unreal.Texture2D,refresh_if_source_changed=True)
             for name in COLORS}
     normal_maps={}
@@ -51,7 +56,7 @@ def ground_material(plan, mask_path, source, import_asset, west, north):
     # Build a separate graph and publish it through a stable instance only when complete.
     recipe = hashlib.sha256(Path(__file__).read_bytes())
     recipe.update(repr((plan["size_m"],plan["downtown_xy_m"],round(west,3),round(north,3))).encode())
-    textures = {"zones":mask,**colors,
+    textures = {"zones":mask,"habitat":habitat,**colors,
                 **{name+"_Normal":tex for name,tex in normal_maps.items()}}
     for layer,maps in scans.items():
         textures.update({layer+"_"+role:tex for role,tex in maps.items()})
@@ -121,6 +126,7 @@ def ground_material(plan, mask_path, source, import_asset, west, north):
                  vec.CMOT_FLOAT1,{"UV":(map_uv,"")},-850,-400)
     bindings={"Zones":(weights,"RGB"),"Exposure":(weights,"A"),"City":(urban,"")}
     normals=dict(bindings)
+    bindings["Turf"]=(sample(habitat,map_uv,sampler.SAMPLERTYPE_MASKS,-620),"R")
     # UVs are in metres. World projection keeps the texture scale independent of the 5 km Landscape.
     repeats={"Meadow":4,"DryPlain":4,"Sand":5,"Snow":4,"Rock":5,"Forest":2.5,"CityLawn":1.4}
     broad_uv=custom("return float2(dot(P.xy,float2(.8,.6)),dot(P.xy,float2(-.6,.8)))/2250.;",
@@ -151,6 +157,8 @@ def ground_material(plan, mask_path, source, import_asset, west, north):
         soil = lerp(soil,Sand,smoothstep(.59,.98,Zones.r));
         soil = lerp(soil,Forest,Zones.g);
         soil = lerp(soil,CityLawn,City);
+        float grain=saturate(dot(Meadow,float3(.21,.72,.07))*2.);
+        soil = lerp(soil,float3(.081,.126,.035)*(.64+.74*grain),.72*Turf);
         soil = lerp(soil,Rock,steep);
         return lerp(soil,Snow,Zones.b*(1-.82*steep));
     """
@@ -214,6 +222,30 @@ def place_resources(plan,height,cover,clear,meshes,existing,actors,west,north,ba
         actors.destroy_actor(actor)
 
 
+def woodland_lighting(actors, existing, position):
+    # A saved preview fog lets artists judge the canopy in a lit editor viewport.
+    tag=unreal.Name("CrossroadsWeatherFog")
+    fog=next((a for a in existing if a.actor_has_tag(tag)),None)
+    if fog is None:
+        fog=actors.spawn_actor_from_class(unreal.ExponentialHeightFog,position)
+        fog.set_editor_property("tags",[tag])
+        fog.set_editor_property("is_spatially_loaded",False)
+        fog.set_actor_label("Crossroads atmospheric haze")
+    comp=fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
+    comp.set_mobility(unreal.ComponentMobility.MOVABLE)
+    comp.set_fog_density(.011)
+    comp.set_fog_height_falloff(.16)
+    comp.set_volumetric_fog(True)
+    comp.set_volumetric_fog_distance(12000.)
+    comp.set_volumetric_fog_scattering_distribution(.52)
+    for actor in existing:
+        if actor.actor_has_tag(unreal.Name("CrossroadsSun")):
+            sun=actor.get_component_by_class(unreal.DirectionalLightComponent)
+            sun.set_cast_shadows(True)
+            sun.set_cast_volumetric_shadow(True)
+            sun.set_volumetric_scattering_intensity(1.65)
+
+
 def place(plan, raw, output, source, import_asset, make_material):
     actors=unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     assets=unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
@@ -239,13 +271,15 @@ def place(plan, raw, output, source, import_asset, make_material):
     if not unreal.CrossroadsWorldBake.bake_regional_relief(root,plan["terrain"]["resolution"],str(delta),str(merged)):
         raise RuntimeError("Could not update the regional Landscape edit layer and read the merged terrain")
     height=Surface(merged,plan)
+    woodland_lighting(actors,existing,unreal.Vector(0.,0.,origin.z+height(w/2,d/2)*100))
     cover=Cover(plan)
     mask=output/"T_CrossroadsBiomes.png"
     mask_size=1024
     habitat=output/"regional-habitat.rgb"
-    habitat.write_bytes(cover.write_mask(mask,plan,height,clear,size=mask_size))
+    habitat_path=output/"T_CrossroadsHabitat.png"
+    habitat.write_bytes(cover.write_mask(mask,plan,height,clear,size=mask_size,habitat_path=habitat_path))
     grass=grass_types(PACKAGE,make_material)
-    material=ground_material(plan,mask,source,import_asset,west,north)
+    material=ground_material(plan,mask,habitat_path,source,import_asset,west,north)
     cover_key=unreal.Name("CrossroadsGroundCover")
     ground_cover=next((a for a in existing if a.actor_has_tag(cover_key)),None)
     if ground_cover is None:
@@ -256,6 +290,9 @@ def place(plan, raw, output, source, import_asset, make_material):
     ground_cover.set_actor_location(origin,False,False)
     ground_cover.set_actor_label("Crossroads ground cover")
     ground_cover.set_editor_property("is_spatially_loaded",False)
+    near_turf,far_turf=build_turf(PACKAGE)
+    ground_cover.set_editor_property("near_turf",near_turf)
+    ground_cover.set_editor_property("far_turf",far_turf)
     ground_cover.set_editor_property("extent_cm",unreal.Vector2D(w*100,d*100))
     if not ground_cover.load_habitat_mask(str(habitat),mask_size):
         raise RuntimeError("Could not save the regional ground-cover density map")
@@ -292,11 +329,21 @@ def place(plan, raw, output, source, import_asset, make_material):
     rock_scale=(old_bounds.max.x-old_bounds.min.x)/max(1,rock_bounds.max.x-rock_bounds.min.x)
     lakes,rivers=place_water(plan,height,actors,existing,west,north,origin.z,material,hydro_boulder,meshes["Boulder"])
     place_resources(plan,height,cover,clear,meshes,resources,actors,west,north,origin.z)
-    canopy,edge,saplings,tree_heights=forest_meshes(meshes)
+    alder_variants=alders()
+    canopy,edge,saplings,tree_heights,diameters=forest_meshes(meshes,alder_variants)
+    spacing,tree_scales=stand_spacing(diameters,tree_heights)
+    unreal.log(f"Crossroads forest overstory: {spacing:.1f} m spacing; "+
+               ", ".join(f"{n} crown {diameters[n]*tree_scales[n]:.1f} m" for n in canopy))
     fir_bounds=meshes["FirSapling"].get_bounding_box()
-    fir_canopy_scale=900/max(1,fir_bounds.max.z-fir_bounds.min.z)
-    batches=scatter(plan,height,cover,clear,canopy,edge,saplings,"GroundFoliage" in grass)
-    tree_heights.update(plant_banks(batches,meshes,lakes,rivers,height,clear,cover))
+    fir_canopy_scale=1500/max(1,fir_bounds.max.z-fir_bounds.min.z)
+    understory={}
+    if "GroundFoliage" in grass:
+        for i,variety in enumerate(grass["GroundFoliage"].get_editor_property("grass_varieties")):
+            name=f"ForestFloorPlant{i}"
+            meshes[name]=variety.get_editor_property("grass_mesh")
+            understory[name]=meshes[name].get_bounding_box().min.z/100
+    batches=scatter(plan,height,cover,clear,canopy,edge,saplings,spacing,tree_scales,list(understory))
+    tree_heights.update(plant_banks(batches,meshes,lakes,rivers,height,clear,cover,alder_variants))
     trunks=defaultdict(list)
     for (i,j,name),points in batches.items():
         if name in tree_heights and tree_heights[name]>=3:
@@ -305,6 +352,7 @@ def place(plan, raw, output, source, import_asset, make_material):
     batches.update(trunks)
     actor_class=unreal.load_class(None,"/Script/Survival.SurvivalFacade")
     limits={"FirSapling":165,"Boulder":650,"Stones":300,"Shrub":210,"Fern":115,"Weeds":95}
+    limits.update({n:145 for n in understory})
     limits.update({n:900 if h>=6 else 230 for n,h in tree_heights.items()})
     for (i,j,name),points in sorted(batches.items()):
         key=f"{prefix}{i}_{j}_{name}"
@@ -327,6 +375,8 @@ def place(plan, raw, output, source, import_asset, make_material):
                 scale=unreal.Vector(.36*size,.36*size,3.2*size)
                 z+=1.6*size
             else:
+                if name in understory:
+                    z-=understory[name]*size+.015
                 if name=="RegionalFirCanopy":
                     size*=fir_canopy_scale
                 if name=="Boulder":
@@ -346,6 +396,10 @@ def place(plan, raw, output, source, import_asset, make_material):
             component.set_visibility(False)
             component.set_editor_property("cast_shadow",False)
         else:
+            if name in understory:
+                component.set_evaluate_world_position_offset(False)
+            if name in tree_heights:
+                component.set_cast_shadow(True)
             distance=limits[name]*100
             component.set_cull_distances(int(distance*.8),distance)
     for actor in [*cells.values(),*duplicates]:

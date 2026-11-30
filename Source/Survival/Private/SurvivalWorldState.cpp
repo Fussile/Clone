@@ -78,10 +78,18 @@ void ASurvivalWorldState::BeginPlay()
     MoonDisc->RegisterComponent();
     FindSkyLights();
     BuildCloudLayer();
-    WeatherFog = GetWorld()->SpawnActor<AExponentialHeightFog>();
+    for (TActorIterator<AExponentialHeightFog> It(GetWorld()); It; ++It)
+    {
+        if (It->ActorHasTag(TEXT("CrossroadsWeatherFog")))
+        {
+            WeatherFog = *It;
+            break;
+        }
+    }
+    if (!WeatherFog) WeatherFog = GetWorld()->SpawnActor<AExponentialHeightFog>();
     if (WeatherFog)
     {
-        WeatherFog->SetReplicates(false);
+        if (WeatherFog->HasAuthority() && WeatherFog->GetIsReplicated()) WeatherFog->SetReplicates(false);
         auto* Component = WeatherFog->FindComponentByClass<UExponentialHeightFogComponent>();
         if (!Component) return;
         Component->SetMobility(EComponentMobility::Movable);
@@ -89,7 +97,9 @@ void ASurvivalWorldState::BeginPlay()
         Component->SetFogHeightFalloff(.16f);
         Component->SetStartDistance(200.f);
         Component->SetFogMaxOpacity(.96f);
-        Component->SetVolumetricFog(false);
+        Component->SetVolumetricFog(true);
+        Component->SetVolumetricFogDistance(12000.f);
+        Component->SetVolumetricFogScatteringDistribution(.52f);
     }
 }
 
@@ -100,7 +110,13 @@ void ASurvivalWorldState::FindSkyLights()
         if (!Sun.IsValid() && It->ActorHasTag(TEXT("CrossroadsSun")))
         {
             Sun = *It;
-            if (const auto* Light = It->FindComponentByClass<UDirectionalLightComponent>()) SunIntensity = Light->Intensity;
+            if (auto* Light = It->FindComponentByClass<UDirectionalLightComponent>())
+            {
+                SunIntensity = Light->Intensity;
+                Light->SetCastShadows(true);
+                Light->SetCastVolumetricShadow(true);
+                Light->SetVolumetricScatteringIntensity(1.65f);
+            }
         }
         if (!Moon.IsValid() && It->ActorHasTag(TEXT("CrossroadsMoon")))
         {
@@ -109,6 +125,7 @@ void ASurvivalWorldState::FindSkyLights()
             {
                 MoonIntensity = FMath::Max(.75f, Light->Intensity);
                 Light->SetLightSourceAngle(.8f);
+                Light->SetVolumetricScatteringIntensity(.12f);
             }
         }
     }
@@ -300,7 +317,10 @@ void ASurvivalWorldState::UpdateSky(const FVector& Focus)
     UpdateMoonDisc(Focus, bHordeEclipse ? EclipseAngle : MoonAngle, Phase, CloudCover);
 
     if (!WeatherFog) return;
-    const float TargetDensity = static_cast<float>(.002 + .045 * Weather.Rain + .12 * Weather.Snow
+    // Give low sun enough clear-air scattering for crown shadows to break up the light.
+    const double Daylight = Smooth(.015,.20,Elevation) * (bHordeEclipse ? .05 : 1.);
+    const double Haze = Daylight*(.006+.011*(1.-Smooth(.25,.78,Elevation)))*(1.-CloudCover);
+    const float TargetDensity = static_cast<float>(.002 + Haze + .045 * Weather.Rain + .12 * Weather.Snow
         + .31 * Weather.Dust + .21 * Weather.Fog);
     const FLinearColor Neutral(.43f, .49f, .55f);
     const FLinearColor Dust(.52f, .32f, .18f);

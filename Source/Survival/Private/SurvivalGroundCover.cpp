@@ -55,18 +55,65 @@ void ASurvivalGroundCover::Plant(FIntPoint Key, FTile& Tile, bool bDense)
     const ULandscapeGrassType* GrassTypes[] = {Grass.Get(), Understory.Get(), Flowers.Get()};
     FCollisionQueryParams Query(SCENE_QUERY_STAT(CrossroadsGroundCover), false, this);
     bool bMissingTerrain = false;
-    // Stratification keeps meadow turf continuous. Sparse accent plants use the same exact root test.
+    auto Habitat = [&](double X, double Y, int32 Channel) -> float
+    {
+        const int32 U = FMath::FloorToInt((X-Origin.X)*MaskSize/ExtentCm.X);
+        const int32 V = FMath::FloorToInt((Y-Origin.Y)*MaskSize/ExtentCm.Y);
+        if (U < 0 || V < 0 || U >= MaskSize || V >= MaskSize) return 0.f;
+        return HabitatMap[(V*MaskSize+U)*3+Channel]/255.f;
+    };
+    const FCollisionObjectQueryParams StaticObjects(ECC_WorldStatic);
+    auto PlaceRoot = [&](UStaticMesh* Mesh, double X, double Y, float Yaw, FVector Scale, double Burial)
+    {
+        FHitResult Hit;
+        if (!GetWorld()->LineTraceSingleByObjectType(Hit, FVector(X,Y,Origin.Z+50000.),
+                FVector(X,Y,Origin.Z-50000.), StaticObjects, Query))
+        {
+            bMissingTerrain = true;
+            return;
+        }
+        if (!Cast<ALandscapeProxy>(Hit.GetActor()) || Hit.ImpactNormal.Z < .78) return;
+        const FQuat Rotation = FQuat(Hit.ImpactNormal, FMath::DegreesToRadians(Yaw)) *
+            FQuat::FindBetweenNormals(FVector::UpVector, Hit.ImpactNormal);
+        const FVector Root = Hit.ImpactPoint - Base - Hit.ImpactNormal * Burial;
+        Plants.FindOrAdd(Mesh).Emplace(Rotation, Root, Scale);
+    };
+
+    UStaticMesh* Turf = bDense ? NearTurf.Get() : FarTurf.Get();
+    if (Turf)
+    {
+        // Both meshes fill exactly one cell at their own LOD. Small root jitter and
+        // quarter turns keep neighbouring patches interlocked across tile boundaries.
+        const int32 Across = bDense ? 16 : 8;
+        const double Pitch = TileSize/Across;
+        FRandomStream Sward(Random.GetCurrentSeed());
+        for (int32 J = 0; J < Across; ++J)
+        for (int32 I = 0; I < Across; ++I)
+        {
+            const double X = Base.X + Pitch*(I + Sward.FRandRange(.46f,.54f));
+            const double Y = Base.Y + Pitch*(J + Sward.FRandRange(.46f,.54f));
+            const float Growth = Habitat(X,Y,0);
+            const float Establishment = Sward.FRand();
+            const float Yaw = 90.f*Sward.RandRange(0,3) + Sward.FRandRange(-4.f,4.f);
+            const float Height = Sward.FRandRange(.84f,1.18f);
+            if (Growth <= .05f || Establishment > FMath::Min(1.f, Growth*1.7f)) continue;
+            const double Spread = .56+.52*Growth;
+            PlaceRoot(Turf,X,Y,Yaw,FVector(Spread,Spread,(.38+.62*Growth)*Height),2.);
+        }
+    }
+
     for (int32 Layer = 0; Layer < (bDense ? 3 : 1); ++Layer)
     {
         const ULandscapeGrassType* Type = GrassTypes[Layer];
         if (!Type || Type->GrassVarieties.IsEmpty()) continue;
-        // Share one mesh per habitat per tile; neighbouring tiles select other variants.
         UStaticMesh* Mesh = Type->GrassVarieties[Random.RandRange(0,Type->GrassVarieties.Num()-1)].GrassMesh;
         if (!Mesh) continue;
         const FBox Bounds = Mesh->GetBoundingBox();
         const FVector Size = Bounds.GetSize();
         const float Coverage = FMath::Clamp(6400. / FMath::Max(1., Size.X*Size.Y), .12, 1.);
-        const int32 Across = Layer == 0 ? 30 : Layer == 1 ? 8 : 6;
+        // Pack grasses are taller accents above the blade layer. Existing maps still
+        // use the original full grass palette until their next vegetation bake.
+        const int32 Across = Layer == 0 ? (Turf ? 6 : 30) : Layer == 1 ? 8 : 6;
         const int32 Spacing = bDense ? 1 : 3;
         const int32 LayerSeed = Random.GetUnsignedInt();
         for (int32 J = 0; J < Across; J += Spacing)
@@ -75,25 +122,9 @@ void ASurvivalGroundCover::Plant(FIntPoint Key, FTile& Tile, bool bDense)
             FRandomStream PointRandom(HashCombineFast(LayerSeed, J*Across+I));
             const double X = Base.X + TileSize * (I + PointRandom.FRand()) / Across;
             const double Y = Base.Y + TileSize * (J + PointRandom.FRand()) / Across;
-            const int32 U = FMath::FloorToInt((X-Origin.X)*MaskSize/ExtentCm.X);
-            const int32 V = FMath::FloorToInt((Y-Origin.Y)*MaskSize/ExtentCm.Y);
-            if (U < 0 || V < 0 || U >= MaskSize || V >= MaskSize) continue;
-            const int32 Weight = HabitatMap[(V*MaskSize+U)*3+Layer];
-            if (PointRandom.FRand() * 255.f >= Weight * (Layer == 0 ? Coverage : 1.f)) continue;
+            if (PointRandom.FRand() >= Habitat(X,Y,Layer) * (Layer == 0 ? Coverage : 1.f)) continue;
             const float Scale = PointRandom.FRandRange(.90f, 1.22f);
-            const float Yaw = PointRandom.FRandRange(0.f, 360.f);
-            FHitResult Hit;
-            if (!GetWorld()->LineTraceSingleByObjectType(Hit, FVector(X,Y,Origin.Z+50000.),
-                    FVector(X,Y,Origin.Z-50000.), FCollisionObjectQueryParams(ECC_WorldStatic), Query))
-            {
-                bMissingTerrain = true;
-                continue;
-            }
-            if (!Cast<ALandscapeProxy>(Hit.GetActor()) || Hit.ImpactNormal.Z < .78) continue;
-            const FQuat Rotation = FQuat(Hit.ImpactNormal, FMath::DegreesToRadians(Yaw)) *
-                FQuat::FindBetweenNormals(FVector::UpVector, Hit.ImpactNormal);
-            const FVector Root = Hit.ImpactPoint - Base - Hit.ImpactNormal * (Bounds.Min.Z*Scale+1.5);
-            Plants.FindOrAdd(Mesh).Emplace(Rotation, Root, FVector(Scale));
+            PlaceRoot(Mesh,X,Y,PointRandom.FRandRange(0.f,360.f),FVector(Scale),Bounds.Min.Z*Scale+1.5);
         }
     }
     // Keep partial tiles while waiting for adjacent partition cells, then replace them deterministically.
@@ -107,8 +138,8 @@ void ASurvivalGroundCover::Plant(FIntPoint Key, FTile& Tile, bool bDense)
         Comp->SetStaticMesh(Pair.Key);
         Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Comp->SetCanEverAffectNavigation(false);
-        Comp->SetCastShadow(false);
-        Comp->SetEvaluateWorldPositionOffset(false);
+        Comp->SetCastShadow(Pair.Key == NearTurf.Get());
+        Comp->SetEvaluateWorldPositionOffset(Pair.Key == Turf);
         Comp->SetCullDistances(7800, 9400);
         Comp->RegisterComponent();
         Comp->AddInstances(Pair.Value, false, false, false);
@@ -164,7 +195,7 @@ void ASurvivalGroundCover::Tick(float Seconds)
         const FIntPoint Key = Center+FIntPoint(X,Y);
         const FTile* Existing = Tiles.Find(Key);
         const int32 Distance = X*X+Y*Y;
-        if (!Existing || (!Existing->bDense && Distance <= 16) || (Existing->bDense && Distance > 25) ||
+        if (!Existing || (!Existing->bDense && Distance <= 4) || (Existing->bDense && Distance > 9) ||
             (Existing->RetryAt > 0. && Existing->RetryAt <= Now)) Pending.Add(Key);
     }
     Pending.Sort([Center](FIntPoint A,FIntPoint B){ return (A-Center).SizeSquared() < (B-Center).SizeSquared(); });
@@ -172,7 +203,7 @@ void ASurvivalGroundCover::Tick(float Seconds)
     for (int32 I = 0; I < FMath::Min(2,Pending.Num()); ++I)
     {
         FTile& Tile = Tiles.FindOrAdd(Pending[I]);
-        Plant(Pending[I], Tile, (Pending[I]-Center).SizeSquared() <= (Tile.bDense ? 25 : 16));
+        Plant(Pending[I], Tile, (Pending[I]-Center).SizeSquared() <= (Tile.bDense ? 9 : 4));
         if (FPlatformTime::Seconds() >= Deadline) break;
     }
 }

@@ -7,6 +7,7 @@ class USkeletalMesh;
 
 class AActor;
 class ALandscape;
+class UMaterialExpression;
 class UMaterialInterface;
 class UStaticMesh;
 
@@ -16,6 +17,9 @@ class UCrossroadsWorldBake : public UBlueprintFunctionLibrary
     GENERATED_BODY()
 
 public:
+    UFUNCTION(BlueprintCallable, Category = "Crossroads World Bake")
+    static bool ConnectBladeLighting(UMaterialExpression* Transmission, UMaterialExpression* Wind);
+
     UFUNCTION(BlueprintCallable, Category = "Crossroads World Bake")
     static bool BakeRegionalRelief(ALandscape* Terrain, int32 Resolution, const FString& DeltaFile, const FString& MergedFile);
 

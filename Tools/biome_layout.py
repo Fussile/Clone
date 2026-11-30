@@ -52,9 +52,12 @@ class Cover:
                    smooth(155,222,z)*smooth(3400,4450,y))
         grove = math.sin(x/163+1.2*math.sin(y/290)) + .76*math.cos(y/227-x/310)+.32*math.sin(y/61+x/92)
         forest = smooth(-.12,.99,grove)*smooth(960,2110,y+ripple)*(1-urban)*(1-.70*snow)
+        # The same opening in the crowns admits meadow grass and changes the soil blend.
+        opening = math.sin(x/46+math.sin(y/78))+.8*math.cos(y/55-x/69)
+        forest *= 1-smooth(1.27,1.63,opening)
         return dry,forest,snow,urban
 
-    def write_mask(self, path, plan, height, clear, size=1024):
+    def write_mask(self, path, plan, height, clear, size=1024, habitat_path=None):
         rows=bytearray()
         grasses=bytearray()
         w,d=plan["size_m"]
@@ -65,9 +68,11 @@ class Cover:
                 x=w*(i+.5)/size
                 dry,forest,snow,urban = self.weights(x,y,height(x,y))
                 grade=math.hypot(height(x+5,y)-height(x-5,y),height(x,y+5)-height(x,y-5))/10
-                density = (1-.92*dry)*(1-.78*snow)*(1-.83*urban)*(1-.46*forest)*(1-smooth(.35,.79,grade))
-                field = density if clear.allows(x,y) else 0.
-                understory = field*(.2+.8*forest)*(1-dry)*(1-snow)
+                temperate = (1-smooth(.42,.94,dry))*(1-smooth(.25,.84,snow))
+                density = temperate*(1-.75*urban)*(1-.80*forest)*(1-smooth(.32,.75,grade))
+                open_ground = clear.allows(x,y)
+                field = density if open_ground else 0.
+                understory = temperate*(.12+.85*forest)*(1-smooth(.32,.75,grade)) if open_ground else 0.
                 flowers = field*(1-forest)*(1-dry)*(1-snow)*smooth(.12,.72,math.sin(x/14.7)*math.cos(y/21.6))
                 grasses.extend(round(255*v) for v in (field,understory,flowers))
                 # Keep PNG alpha nonzero. Importers may rewrite RGB in fully transparent texels.
@@ -75,8 +80,14 @@ class Cover:
                 rows.append(32+round(223*smooth(.28,.82,grade)))
         def chunk(kind,data):
             return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data))
-        path.write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",size,size,8,6,0,0,0))
-                         +chunk(b"IDAT",zlib.compress(rows))+chunk(b"IEND",b""))
+        def png(target, data, kind):
+            header = struct.pack(">IIBBBBB",size,size,8,kind,0,0,0)
+            target.write_bytes(bytes.fromhex("89504e470d0a1a0a")+chunk(b"IHDR",header)
+                               +chunk(b"IDAT",zlib.compress(data))+chunk(b"IEND",b""))
+        png(path,rows,6)
+        if habitat_path:
+            stride = 3*size
+            png(habitat_path,b"".join(bytes(1)+grasses[i:i+stride] for i in range(0,len(grasses),stride)),2)
         return bytes(grasses)
 
 
@@ -145,11 +156,19 @@ class Clearances:
         return not any(test(x,y) for test in self.cells.get((int(x//64),int(y//64)),()))
 
 
-def scatter(plan,height,cover,clear,canopy,edge,saplings,ground_foliage=False):
+def stand_spacing(diameters, heights):
+    # Target some crown overlap at full stocking. Use projected area so a mix of
+    # broad alders and narrower conifers doesn't get the spacing of its smallest tree.
+    scales = {n:max(.92,min(1.45,max(8.8/max(.1,d),15/max(.1,heights[n])))) for n,d in diameters.items()}
+    rms = math.sqrt(sum((d*scales[n])**2 for n,d in diameters.items())/len(scales))
+    return max(4.,min(9.,.82*rms)),scales
+
+
+def scatter(plan,height,cover,clear,canopy,edge,saplings,spacing,tree_scales,understory=()):
     w,d=plan["size_m"]
     # Each candidate has a private seed so a blocked plot never shifts another district's planting.
     batches=defaultdict(list)
-    for band,step in enumerate((10,11)):
+    for band,step in enumerate((spacing,11,10)):
         for i in range(math.ceil(w/step)):
             for j in range(math.ceil(d/step)):
                 rng=random.Random((plan["seed"]<<32)+(band<<28)+(i<<14)+j)
@@ -161,14 +180,15 @@ def scatter(plan,height,cover,clear,canopy,edge,saplings,ground_foliage=False):
                 grade=math.hypot(height(x+3,y)-height(x-3,y),height(x,y+3)-height(x,y-3))/6
                 draw=rng.random()
                 if band==0:
-                    if grade<.55 and draw<.82*forest+.01*(1-urban)*(1-dry):
-                        name=rng.choice(canopy if forest>.48 else edge)
-                        size=rng.uniform(.62,1.26)
-                    elif draw>1-(.025+.22*smooth(.2,.9,grade)+.016*dry)*(1-urban):
-                        name="Boulder" if rng.random()<.37 else "Stones"
-                        size=rng.uniform(.52,1.44)
-                    else:
+                    if grade>=.65 or draw>=.95*forest+.004*(1-urban)*(1-dry):
                         continue
+                    name=rng.choice(canopy if forest>.52 else edge)
+                    size=tree_scales[name]*rng.uniform(.92,1.16)
+                elif band==2:
+                    if draw >= (.025+.22*smooth(.2,.9,grade)+.016*dry)*(1-urban):
+                        continue
+                    name="Boulder" if rng.random()<.37 else "Stones"
+                    size=rng.uniform(.52,1.44)
                 else:
                     if grade>.75 or snow>.85 or draw>(.20+.56*forest+.10*dry)*(1-.9*urban):
                         continue
@@ -176,8 +196,15 @@ def scatter(plan,height,cover,clear,canopy,edge,saplings,ground_foliage=False):
                     if forest>.38 and name in ("Fern","Shrub") and rng.random()<.18:
                         name=rng.choice(saplings)
                         size=rng.uniform(.82,1.20) if name!="FirSapling" else rng.uniform(1.0,2.1)
-                    elif ground_foliage and dry<.42 and forest>.45:
-                        continue
+                    elif understory and dry<.42 and forest>.45:
+                        name=rng.choice(understory)
+                        size=rng.uniform(.85,1.3)
+                        # Keep fern colonies visible beyond the near-field grass ring.
+                        for _ in range(rng.randint(1,3)):
+                            xx,yy=x+rng.uniform(-2.4,2.4),y+rng.uniform(-2.4,2.4)
+                            if 0<xx<w and 0<yy<d and clear.allows(xx,yy):
+                                batches[int(xx//256),int(yy//256),name].append(
+                                    (xx,yy,height(xx,yy),rng.uniform(-180,180),rng.uniform(.76,1.18)))
                     else:
                         size=rng.uniform(.7,1.5)
                 batches[int(x//256),int(y//256),name].append((x,y,z,rng.uniform(-180,180),size))

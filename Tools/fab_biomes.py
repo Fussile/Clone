@@ -14,7 +14,7 @@ PACK_FOLDERS = (SPRUCE[6:],FOLIAGE[6:],"KiteDemo","BlackAlder","MSPresets","STF"
 
 def biome_input_revision(project):
     digest = hashlib.sha256()
-    for name in ("fab_biomes.py", "regional_water.py", "regional_relief.py", "waterfall_art.py", "watershed.py", "place_biomes.py"):
+    for name in ("fab_biomes.py", "regional_water.py", "regional_relief.py", "meadow_turf.py", "waterfall_art.py", "watershed.py", "place_biomes.py"):
         digest.update((project/"Tools"/name).read_bytes())
     digest.update((project/"Source/SurvivalWorldEditor/Private/CrossroadsWaterBake.cpp").read_bytes())
     for name in ("Source/SurvivalWorldEditor/Private/CrossroadsReliefBake.cpp", "Tools/biome_layout.py"):
@@ -101,8 +101,7 @@ def alders():
     return [entry for values in grouped.values() for entry in values]
 
 
-def plant_banks(batches, meshes, lakes, rivers, height, clear, cover):
-    variants = alders()
+def plant_banks(batches, meshes, lakes, rivers, height, clear, cover, variants):
     if not variants:
         unreal.log_warning("Crossroads: BlackAlder static meshes unavailable; keeping regional vegetation.")
         return {}
@@ -178,16 +177,21 @@ def plant_meshes(records, folder, include, exclude, min_height, max_height, max_
     return result
 
 
-def forest_meshes(meshes):
+def forest_meshes(meshes, alder_variants):
     spruce = catalog(SPRUCE,"StaticMesh")
     parts = r"stump|trunk|branch|twig|log[_/0-9]|fallen|dead|cone|rock|cliff|grass|fern|needle"
     trees = r"spruce|picea|conifer|pine|fir(?:[_/0-9]|$)|tree|/meshes/(?:small|full|big|medium|large)/"
     unreal.log(f"Crossroads: selecting woodland trees from {SPRUCE}.")
-    canopy = plant_meshes(spruce,SPRUCE,trees,parts,600,5500,2500,4)
+    parts += r"|snow|frost|winter"
+    canopy = plant_meshes(spruce,SPRUCE,trees,parts,1150,4800,2800,4)
     young = plant_meshes(spruce,SPRUCE,trees,parts,55,599,900,2)
-    fallback = []
-    if not canopy:
-        fallback = [mesh for mesh,height in alders() if height>=6][:2]
+    # Use the mature, broadest alders in the overstory as well as along the rivers.
+    def spread(mesh):
+        box=mesh.get_bounding_box()
+        return math.sqrt((box.max.x-box.min.x)*(box.max.y-box.min.y))/100
+    broadleaf = sorted((mesh for mesh,h in alder_variants if h>=10),key=spread,reverse=True)[:2]
+    if not (canopy or broadleaf):
+        canopy = plant_meshes(spruce,SPRUCE,trees,parts,650,1150,1800,2)
     heights = {}
     def register(prefix, variants):
         keys = []
@@ -201,19 +205,23 @@ def forest_meshes(meshes):
             unreal.log(f"Crossroads: {prefix} meshes: "+", ".join(meshes[k].get_path_name() for k in keys))
         return keys
     interior = register("Spruce",canopy)
-    reserve = register("WoodlandAlder",fallback)
+    reserve = register("WoodlandAlder",broadleaf)
     saplings = register("YoungSpruce",young) or ["FirSapling"]
     if not (interior or reserve):
         # Use an existing evergreen with a harvestable trunk on machines without the optional packs.
         meshes["RegionalFirCanopy"] = meshes["FirSapling"]
-        heights["RegionalFirCanopy"] = 9.
+        heights["RegionalFirCanopy"] = 15.
         reserve = ["RegionalFirCanopy"]
     if not interior:
         unreal.log_warning(f"Crossroads: no mature spruce found under {SPRUCE}; using available woodland trees.")
-    mature = interior or reserve
+    mature = interior + reserve
     # Shorter mature variants form the transition into open ground.
     margins = sorted(mature,key=heights.get)[:2]
-    return mature, margins, saplings, heights
+    diameters = {n:spread(meshes[n]) for n in mature}
+    if "RegionalFirCanopy" in diameters:
+        box = meshes["RegionalFirCanopy"].get_bounding_box()
+        diameters["RegionalFirCanopy"] *= 1500/max(1,box.max.z-box.min.z)
+    return mature, margins, saplings, heights, diameters
 
 
 def grass_types(package, make_material):
@@ -229,7 +237,7 @@ def grass_types(package, make_material):
     meshes = plant_meshes(records,FOLIAGE,grass_names,exclude,4,80,900,4)
     if not meshes:
         meshes = plant_meshes(records,FOLIAGE,grass_names+"|sedge",exclude,4,150,900,4)
-    ground_meshes = plant_meshes(records,FOLIAGE,ground,flowers,3,180,650,3)
+    ground_meshes = plant_meshes(records,FOLIAGE,ground,flowers+"|grass|sedge|tuft",8,180,450,3)
     flower_meshes = plant_meshes(records,FOLIAGE,flowers,r"tree|stump",4,200,650,3)
     if not meshes:
         meshes = plant_meshes(catalog("/Game/STF","StaticMesh"),"/Game/STF",r"grass|tuft",

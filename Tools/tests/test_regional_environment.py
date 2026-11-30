@@ -6,7 +6,11 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from biome_layout import Clearances, Cover, Surface
+from biome_layout import Clearances, Cover, Surface, scatter, stand_spacing
+from meadow_turf import blades
+from types import SimpleNamespace
+import struct
+import zlib
 from generate_world import generate
 from regional_relief import cascades, write_relief
 from watershed import watershed
@@ -23,6 +27,37 @@ class RegionalEnvironment(unittest.TestCase):
         delta = Path(cls.work.name)/"relief.r16"
         write_relief(delta, cls.plan, cls.clear)
         cls.relief = Surface(delta, cls.plan)
+
+    def test_crowns_form_cover_and_leave_gaps_in_a_stocked_stand(self):
+        diameters = {"Spruce":6., "Alder":10.}
+        names = list(diameters)
+        spacing,scales = stand_spacing(diameters,{"Spruce":17., "Alder":18.})
+        cover = SimpleNamespace(weights=lambda x,y,z:(0.,1.,0.,0.))
+        clear = SimpleNamespace(allows=lambda x,y:True)
+        batches = scatter({"seed":1729,"size_m":[220,220]},lambda x,y:0.,cover,clear,
+                          names,names,["Sapling"],spacing,scales,["Fern"])
+        crowns = [(x,y,(diameters[n]*scale/2)**2) for (_,_,n),batch in batches.items()
+                  if n in diameters for x,y,_,_,scale in batch]
+        covered = [any((x-cx)**2+(y-cy)**2 < radius2 for cx,cy,radius2 in crowns)
+                   for x in range(10,210,2) for y in range(10,210,2)]
+        self.assertGreater(sum(covered)/len(covered),.74)
+        self.assertLess(sum(covered)/len(covered),.94)
+
+    def test_sward_roots_fill_each_cell_at_both_detail_levels(self):
+        for detailed,extent,bins in ((True,75,8),(False,150,9)):
+            vertices,uvs,indices = blades(detailed)
+            self.assertEqual(len(vertices),len(uvs))
+            self.assertEqual(len(indices)%3,0)
+            self.assertTrue(all(0<=i<len(vertices) for i in indices))
+            root_bins=set()
+            stride = 6 if detailed else 3
+            for i in range(0,len(vertices),stride):
+                left,right=vertices[i:i+2]
+                self.assertEqual(uvs[i][1],0)
+                self.assertEqual(uvs[i+stride-1][1],1)
+                x,y=((left[k]+right[k])/2 for k in (0,1))
+                root_bins.add((int((.5+x/extent)*bins),int((.5+y/extent)*bins)))
+            self.assertEqual(root_bins,{(x,y) for x in range(bins) for y in range(bins)})
 
     def test_water_covers_basins_even_with_a_deep_hole_at_the_centre(self):
         centres = {tuple(lake["xy_m"]) for lake in self.plan["lakes"]}
@@ -50,7 +85,13 @@ class RegionalEnvironment(unittest.TestCase):
     def test_habitat_mask_uses_world_y_and_excludes_reserved_land(self):
         size = 128
         out = Path(self.work.name)/"biomes.png"
-        data = Cover(self.plan).write_mask(out,self.plan,self.relief,self.clear,size=size)
+        habitat = Path(self.work.name)/"habitat.png"
+        data = Cover(self.plan).write_mask(out,self.plan,self.relief,self.clear,size=size,habitat_path=habitat)
+        png = habitat.read_bytes()
+        start = png.index(b"IDAT")
+        n = struct.unpack(">I",png[start-4:start])[0]
+        scanlines = zlib.decompress(png[start+4:start+4+n])
+        self.assertEqual(scanlines,b"".join(bytes(1)+data[i:i+3*size] for i in range(0,len(data),3*size)))
         self.assertEqual(len(data), size*size*3)
         self.assertGreater(max(data[::3]), 240)
         width,depth = self.plan["size_m"]
