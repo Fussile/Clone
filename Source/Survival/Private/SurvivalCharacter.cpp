@@ -243,6 +243,12 @@ void ASurvivalCharacter::Tick(float DeltaSeconds)
     UpdateAttachmentFitting();
 #endif
     BikeTick();
+    if (!HasAuthority() && IsLocallyControlled() && GetWorld()->GetTimeSeconds() >= NextHordeReport)
+    {
+        NextHordeReport = GetWorld()->GetTimeSeconds() + 5.;
+        ServerReportHordeActivity(Progression.CharacterLevel, Progression.EarnedExperience,
+            static_cast<int32>(FMath::Min(10000000., CarriedLootValue())));
+    }
     if (HasAuthority() && HealthPoints > 0)
     {
         SurvivalAgeSeconds += DeltaSeconds;
@@ -2212,7 +2218,7 @@ int32 CountLivingZombies(const TArray<TWeakObjectPtr<ASurvivalZombie>>& Group)
 
 int32 ASurvivalCharacter::GetLivingNightHorde() const
 {
-    return CountLivingZombies(NightHorde);
+    return HasAuthority() ? CountLivingZombies(NightHorde) : NightHordeCount;
 }
 
 int32 ASurvivalCharacter::GetEncounterStage() const
@@ -2222,22 +2228,78 @@ int32 ASurvivalCharacter::GetEncounterStage() const
     return FMath::Clamp(1 + (Progression.CharacterLevel - 1) / 3 + Days / 3, 1, 8);
 }
 
-bool ASurvivalCharacter::StartNightHorde()
+void ASurvivalCharacter::ServerReportHordeActivity_Implementation(int32 Level, int64 Experience, int32 CarriedValue)
 {
-    if (!HasAuthority() || HealthPoints <= 0 || GetLivingNightHorde() > 0)
+    if (GetWorld()->GetTimeSeconds() < NextHordeReport) return;
+    NextHordeReport = GetWorld()->GetTimeSeconds() + 2.;
+    ReportedHordeLevel = FMath::Clamp(Level, ReportedHordeLevel, FSurvivalProgression::LevelCap);
+    ReportedExperience = FMath::Clamp<int64>(Experience, ReportedExperience, MAX_int32);
+    ReportedCarriedValue = FMath::Clamp(CarriedValue, 0, 10000000);
+}
+
+double ASurvivalCharacter::CarriedLootValue() const
+{
+    double Total = 0.;
+    const auto CountValue = [this, &Total](const FSurvivalPackCell& Cell)
+    {
+        if (Cell.Count <= 0) return;
+        FSurvivalLootSlot Slot;
+        Slot.ItemId = static_cast<uint8>(Cell.Item);
+        Slot.GearIndex = Cell.GearIndex;
+        Slot.Quality = Cell.Quality;
+        if (WeaponItems.IsValidIndex(Cell.WeaponId))
+        {
+            Slot.Quality = GetWeaponQuality(Cell.WeaponId);
+            Slot.InstalledMods = WeaponItems[Cell.WeaponId].Mods;
+        }
+        Total += static_cast<double>(SurvivalLootBudget::GetUnitValue(Slot)) * Cell.Count;
+    };
+    for (const auto& Cell : Pack) CountValue(Cell);
+    for (const auto& Cell : Toolbelt) CountValue(Cell);
+    return Total;
+}
+
+void ASurvivalCharacter::UpdateHordePressure(double Now, bool bNight)
+{
+    const double Wealth = HordeWealth();
+    const bool bActive = GetLivingNightHorde() > 0;
+    HordePressure.Observe(Now, FSurvivalProgression::XPRequiredAt(HordeLevel()),
+        FMath::Max(Progression.EarnedExperience, ReportedExperience), Wealth, bActive);
+    if (bActive || Now < NextHordeSpawnAttempt) return;
+    if (HordePressure.NeedsScouts())
+    {
+        NextHordeSpawnAttempt = Now + 15.;
+        if (CountLivingZombies(HordeScouts) > 0 || StartNightHorde(true))
+        {
+            HordePressure.Warn(Now, HordePressure.Stage(HordeLevel(), Wealth));
+            bHordeWarning = true;
+            ForceNetUpdate();
+        }
+    }
+    else if (HordePressure.Ready(Now, bNight))
+    {
+        NextHordeSpawnAttempt = Now + 15.;
+        StartNightHorde();
+    }
+}
+
+bool ASurvivalCharacter::StartNightHorde(bool bScouts)
+{
+    auto& Group = bScouts ? HordeScouts : NightHorde;
+    if (!HasAuthority() || HealthPoints <= 0 || CountLivingZombies(Group) > 0)
     {
         return false;
     }
 
-    NightHorde.Reset();
-    const int32 Stage = GetEncounterStage();
-    const int32 TargetCount = 2 + Stage * 2;
+    Group.Reset();
+    const int32 Stage = HordePressure.Stage(HordeLevel(), HordeWealth());
+    const int32 TargetCount = bScouts ? FMath::Clamp(1 + Stage / 3, 2, 4) : FMath::Min(32, 3 + Stage * 2);
     const float Phase = FMath::FRandRange(0.f, 360.f);
-    for (int32 Attempt = 0; Attempt < TargetCount * 3 && NightHorde.Num() < TargetCount; ++Attempt)
+    for (int32 Attempt = 0; Attempt < TargetCount * 3 && Group.Num() < TargetCount; ++Attempt)
     {
         const FVector Direction = FVector::ForwardVector.RotateAngleAxis(Phase + Attempt * 137.5, FVector::UpVector);
         const FVector Position = GetActorLocation() + Direction * FMath::FRandRange(2400.f, 3800.f);
-        const int32 Index = NightHorde.Num();
+        const int32 Index = Group.Num();
         EEncounterEnemy Kind = EEncounterEnemy::Walker;
         if (Stage >= 4 && Index % 5 == 4)
         {
@@ -2254,15 +2316,22 @@ bool ASurvivalCharacter::StartNightHorde()
 
         if (auto* Enemy = ASurvivalZombie::SpawnOnGround(*GetWorld(), Position, Kind, Stage, true))
         {
-            NightHorde.Add(Enemy);
+            Group.Add(Enemy);
         }
     }
-    return !NightHorde.IsEmpty();
+    if (!bScouts && !Group.IsEmpty())
+    {
+        NightHordeCount = Group.Num();
+        bHordeWarning = false;
+        HordePressure.StartRecovery(GetWorld()->GetTimeSeconds());
+        ForceNetUpdate();
+    }
+    return !Group.IsEmpty();
 }
 
 void ASurvivalCharacter::CullDistantHorde()
 {
-    NightHorde.RemoveAll([this](const auto& Member)
+    const auto Cull = [this](const auto& Member)
     {
         ASurvivalZombie* Enemy = Member.Get();
         if (Enemy && FVector::DistSquared(GetActorLocation(), Enemy->GetActorLocation()) > FMath::Square(16000.0))
@@ -2271,7 +2340,10 @@ void ASurvivalCharacter::CullDistantHorde()
             return true;
         }
         return Enemy == nullptr;
-    });
+    };
+    NightHorde.RemoveAll(Cull);
+    HordeScouts.RemoveAll(Cull);
+    NightHordeCount = CountLivingZombies(NightHorde);
 }
 
 void ASurvivalCharacter::TestHordeNight()
@@ -3251,6 +3323,8 @@ void ASurvivalCharacter::Dismantle()
 void ASurvivalCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME_CONDITION(ASurvivalCharacter, bHordeWarning, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ASurvivalCharacter, NightHordeCount, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, ScooterPouch, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, PouchCharge, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, PowerKit, COND_OwnerOnly);

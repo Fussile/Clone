@@ -93,39 +93,32 @@ void ASurvivalGameMode::Tick(float DeltaSeconds)
     }
     NextEncounterCheck = Now + 2.0;
     auto* Player = Cast<ASurvivalCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
-    if (Player && Player->GetHealthPoints() > 0) Player->CullDistantHorde();
-    if (auto* State = GetGameState<ASurvivalWorldState>())
-        State->SetHordeEclipse(Player && Player->GetLivingNightHorde() > 0);
-    if (!Player || Player->GetHealthPoints() <= 0) return;
-
-    UpdateEncounters(*Player);
+    if (Player && Player->GetHealthPoints() > 0) UpdateEncounters(*Player);
     const FString MapName = GetWorld()->GetMapName();
-    if (!MapName.EndsWith(TEXT("L_SouthernCrossroads")) && !MapName.EndsWith(TEXT("L_Crossroads"))
-        && !MapName.EndsWith(TEXT("L_CrossroadsRelief")))
+    const bool bCrossroads = MapName.EndsWith(TEXT("L_SouthernCrossroads")) || MapName.EndsWith(TEXT("L_Crossroads"))
+        || MapName.EndsWith(TEXT("L_CrossroadsRelief"));
+    const bool bNight = SurvivalClimate::SolarAngle(GetWorldMinutes()) > 180.;
+    bool bActive = false;
+    for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
     {
-        return;
+        auto* Controller = It->Get();
+        auto* Survivor = Controller ? Cast<ASurvivalCharacter>(Controller->GetPawn()) : nullptr;
+        if (!Survivor) continue;
+        Survivor->CullDistantHorde();
+        if (bCrossroads && Survivor->GetHealthPoints() > 0) Survivor->UpdateHordePressure(Now, bNight);
+        bActive |= Survivor->GetLivingNightHorde() > 0;
     }
-
-    const int32 Minutes = GetWorldMinutes();
-    const int32 HourMinute = Minutes % 1440;
-    // Apply the same night index before and after midnight.
-    const int32 Night = (Minutes + 120) / 1440 - 1;
-    if (Night >= 0 && Night % 7 == 0 && Night != LastHordeNight
-        && (HourMinute >= 1320 || HourMinute < 240) && Player->StartNightHorde())
-    {
-        LastHordeNight = Night;
-        if (auto* State = GetGameState<ASurvivalWorldState>()) State->SetHordeEclipse(true);
-    }
+    if (auto* State = GetGameState<ASurvivalWorldState>()) State->SetHordeEclipse(bActive);
 }
 
 void ASurvivalGameMode::TriggerHordeTest(ASurvivalCharacter& Player)
 {
-    if (Player.StartNightHorde())
-    {
-        SetTimeOfDay(22.0);
+#if !UE_BUILD_SHIPPING
+    SetTimeOfDay(0.);
+    Player.StartNightHorde();
+    if (Player.GetLivingNightHorde() > 0)
         if (auto* State = GetGameState<ASurvivalWorldState>()) State->SetHordeEclipse(true);
-        LastHordeNight = GetWorldMinutes() / 1440;
-    }
+#endif
 }
 
 void ASurvivalGameMode::UpdateEncounters(ASurvivalCharacter& Player)

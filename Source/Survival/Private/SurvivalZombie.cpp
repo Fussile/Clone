@@ -40,7 +40,7 @@ ASurvivalZombie* ASurvivalZombie::SpawnOnGround(UWorld& World, const FVector& Ar
 {
     FHitResult Floor;
     const double Rise = bHorde ? 550.0 : 35.0;
-    const double Drop = bHorde ? 1800.0 : 170.0;
+    const double Drop = bHorde ? 40000.0 : 170.0;
     if (!World.LineTraceSingleByChannel(Floor, Around + FVector(0, 0, Rise),
             Around - FVector(0, 0, Drop), ECC_WorldStatic,
             FCollisionQueryParams(SCENE_QUERY_STAT(EncounterFloor), true))
@@ -58,7 +58,7 @@ ASurvivalZombie* ASurvivalZombie::SpawnOnGround(UWorld& World, const FVector& Ar
     {
         Enemy->EnemyKind = Kind;
         Enemy->bIsRunner = Kind == EEncounterEnemy::Runner || Kind == EEncounterEnemy::Hound;
-        Enemy->StageBonus = FMath::Clamp(Stage - 1, 0, 7);
+        Enemy->StageBonus = FMath::Clamp(Stage - 1, 0, bHorde ? 23 : 7);
         Enemy->AggroRange = bHorde ? 0.f : Kind == EEncounterEnemy::Hound ? 3000.f :
             Kind == EEncounterEnemy::Toxic ? 1400.f : 2100.f;
         Enemy->FinishSpawning(Transform);

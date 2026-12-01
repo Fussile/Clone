@@ -1,4 +1,5 @@
 #include "SurvivalClimate.h"
+#include "SurvivalHordePressure.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -51,6 +52,63 @@ bool FSurvivalClimateRegions::RunTest(const FString& Parameters)
     TestTrue(TEXT("Winter snow and temperate storms"), bSeasonal);
     TestTrue(TEXT("All elevations share precipitation"), bRepeatable);
     TestTrue(TEXT("Low ground is more suitable for fog"), bAltitudeReducesFog);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurvivalWeatherPreview, "Survival.World.SeasonPreviewAndMist",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSurvivalWeatherPreview::RunTest(const FString& Parameters)
+{
+    using namespace SurvivalClimate;
+    bool bPreservesSeason = true;
+    for (int Minute = 0; Minute < 112 * MinutesPerDay; Minute += 31)
+        for (int Index = 0; Index < 4; ++Index)
+        {
+            const auto Target = static_cast<ESeason>(Index);
+            const int Day = DayInSeason(Minute, Target);
+            bPreservesSeason &= Season((Day - 1) * MinutesPerDay + Minute % MinutesPerDay) == Target;
+        }
+    TestTrue(TEXT("Preview reaches the requested season at the original wall-clock time"), bPreservesSeason);
+    // Compare seasonal sunrise and sunset across weather seeds so a single front cannot dominate.
+    const auto Mist = [](int Day, int Hour)
+    {
+        double Sum = 0.;
+        for (int Seed = 0; Seed < 128; ++Seed) Sum += Weather(Day * MinutesPerDay + Hour * 60, Seed, 1.).Fog;
+        return Sum;
+    };
+    TestTrue(TEXT("Valley mist peaks near sunrise and sunset"), Mist(2, 6) > Mist(2, 12) && Mist(2, 18) > Mist(2, 12));
+    TestTrue(TEXT("Winter dawn has more mist than summer dawn"), Mist(16, 9) > Mist(44, 3));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurvivalHordeEscalation, "Survival.Encounters.ProgressionAndWarnings",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSurvivalHordeEscalation::RunTest(const FString& Parameters)
+{
+    FSurvivalHordePressure Director;
+    Director.Observe(0., 100, 0, 0., false);
+    Director.Observe(4500., 100, 0, 0., false);
+    TestEqual(TEXT("An idle day adds no pressure"), Director.Pressure, 0.);
+    Director.Observe(4502., 100, 100, 8000., false);
+    const double PeakPressure = Director.Pressure;
+    Director.Observe(4504., 100, 100, 0., false);
+    Director.Observe(4506., 100, 100, 8000., false);
+    TestEqual(TEXT("Stashing and retrieving the same haul earns no pressure"), Director.Pressure, PeakPressure);
+    TestTrue(TEXT("Progress attracts scouts"), Director.NeedsScouts());
+    TestTrue(TEXT("A rich beginner gets at most one bonus tier"), Director.Stage(1, 1000000.) <= 2);
+    const int Tier = Director.Stage(41, 8000.);
+    Director.Warn(4506., Tier);
+    Director.Observe(4508., 100, 500, 0., false);
+    TestTrue(TEXT("Dropping a loadout preserves the announced tier"), Director.Stage(41, 0.) == Tier);
+    TestTrue(TEXT("Warnings allow preparation and daylight delays the attack"),
+        !Director.Ready(4508., true) && !Director.Ready(4700., false) && Director.Ready(4700., true));
+    Director.StartRecovery(4700.);
+    Director.Observe(4800., 100, 600, 8000., true);
+    Director.Observe(4900., 100, 700, 8000., false);
+    TestEqual(TEXT("A finished wave grants recovery time"), Director.Pressure, 0.);
+    TestTrue(TEXT("High level creates a floor with an empty pack"), Director.Stage(41, 0.) > Director.Stage(1, 100000.));
     return true;
 }
 #endif

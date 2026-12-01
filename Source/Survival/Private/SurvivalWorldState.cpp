@@ -1,6 +1,8 @@
 #include "SurvivalWorldState.h"
 
 #include "CollisionQueryParams.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 #include "Components/BillboardComponent.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/Pawn.h"
@@ -38,7 +40,7 @@ ASurvivalWorldState::ASurvivalWorldState()
 {
     PrimaryActorTick.bCanEverTick = true;
     // The stock meshes are hard references so they are available in a cooked build.
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> Streak(TEXT("/Engine/BasicShapes/Cube.Cube"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Streak(TEXT("/Engine/BasicShapes/Plane.Plane"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Flake(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> CloudAsset(
         TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"));
@@ -62,6 +64,7 @@ void ASurvivalWorldState::BeginPlay()
     }
 
     if (GetNetMode() == NM_DedicatedServer) return;
+    ClimateMaterial = LoadObject<UMaterialParameterCollection>(nullptr,TEXT("/Game/Art/Crossroads/Weather/Climate.Climate"));
     SetActorHiddenInGame(false);
     MoonDisc = NewObject<UBillboardComponent>(this);
     AddInstanceComponent(MoonDisc);
@@ -181,7 +184,12 @@ SurvivalClimate::FWeather ASurvivalWorldState::WeatherAt(const FVector& Position
     }
     const double Altitude = (Position.Z - TerrainBaseZ) * .01;
     const double MistSuitability = 1. - .8 * Smooth(55., 155., Altitude);
-    return Weather(GetCalendarMinute(), WeatherSeed, MistSuitability);
+    const double Minute = GetCalendarMinute();
+    auto Result = Weather(Minute, WeatherSeed, MistSuitability);
+    const double Freeze = Smooth(65.,165.,Altitude) * (Season(Minute)==ESeason::Summer ? .2 : 1.);
+    Result.Snow = FMath::Max(Result.Snow,Result.Rain*Freeze);
+    Result.Rain *= 1.-Freeze;
+    return Result;
 }
 
 double ASurvivalWorldState::SolarExposure(const FVector& Position) const
@@ -302,7 +310,7 @@ void ASurvivalWorldState::UpdateSky(const FVector& Focus)
     const double Daylight = Smooth(.015,.20,Elevation) * (bHordeEclipse ? .05 : 1.);
     const double Haze = Daylight*(.006+.011*(1.-Smooth(.25,.78,Elevation)))*(1.-CloudCover);
     const float TargetDensity = static_cast<float>(.002 + Haze + .045 * Weather.Rain + .12 * Weather.Snow
-        + .31 * Weather.Dust + .21 * Weather.Fog);
+        + .31 * Weather.Dust + .21 * WeatherAt(FVector(Focus.X, Focus.Y, TerrainBaseZ)).Fog);
     const FLinearColor Neutral(.43f, .49f, .55f);
     const FLinearColor Dust(.52f, .32f, .18f);
     const FLinearColor Snow(.57f, .65f, .72f);
@@ -313,7 +321,7 @@ void ASurvivalWorldState::UpdateSky(const FVector& Focus)
         (bHordeEclipse ? .12 : 1.) + .20 * MoonBrightness);
     FogDensity = FMath::FInterpTo(FogDensity, TargetDensity, SkyUpdateInterval, 1.5f);
     FogColor = FMath::Lerp(FogColor, Tint * Brightness, .30f);
-    WeatherFog->SetActorLocation(FVector(0., 0., Focus.Z - 180.));
+    WeatherFog->SetActorLocation(FVector(0., 0., TerrainBaseZ + 350.));
     auto* Component = WeatherFog->FindComponentByClass<UExponentialHeightFogComponent>();
     if (Component)
     {
@@ -338,13 +346,18 @@ void ASurvivalWorldState::BuildPrecipitation()
     {
         auto* Instances = NewObject<UInstancedStaticMeshComponent>(this);
         AddInstanceComponent(Instances);
-        Instances->SetStaticMesh(Kind == 0 ? RainMesh.Get() : MoteMesh.Get());
+        Instances->SetStaticMesh(Kind < 2 ? RainMesh.Get() : MoteMesh.Get());
         Instances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Instances->SetCanEverAffectNavigation(false);
         Instances->SetCastShadow(false);
         Instances->bAffectDistanceFieldLighting = false;
         Instances->SetVisibility(false);
-        if (auto* Material = Instances->CreateDynamicMaterialInstance(0))
+        if (Kind < 2)
+        {
+            const TCHAR* Path = Kind==0 ? TEXT("/Game/Art/Crossroads/Weather/Rain.Rain") : TEXT("/Game/Art/Crossroads/Weather/Snow.Snow");
+            if (auto* Card = LoadObject<UMaterialInterface>(nullptr,Path)) Instances->SetMaterial(0,Card);
+        }
+        else if (auto* Material = Instances->CreateDynamicMaterialInstance(0))
             Material->SetVectorParameterValue(TEXT("Color"), Colors[Kind]);
         Instances->RegisterComponent();
         Instances->AddInstances(ParticleTransforms, false, true, false);
@@ -360,13 +373,36 @@ void ASurvivalWorldState::UpdatePrecipitation(float DeltaSeconds, const FVector&
     for (int32 Index = 1; Index < UE_ARRAY_COUNT(Strengths); ++Index)
         if (Strengths[Index] > Strengths[Kind]) Kind = Index;
     SkyCheckTimer -= DeltaSeconds;
-    if (Strengths[Kind] > .015 && SkyCheckTimer <= 0.f)
+    if (SkyCheckTimer <= 0.f)
     {
-        SkyCheckTimer = .20f;
+        SkyCheckTimer = .65f;
         FCollisionQueryParams Query(SCENE_QUERY_STAT(WeatherShelter));
         if (const auto* Controller = GetWorld()->GetFirstPlayerController())
             Query.AddIgnoredActor(Controller->GetPawn());
         bSheltered = GetWorld()->LineTraceTestByChannel(Eye, Eye + FVector(0, 0, 3000.), ECC_Visibility, Query);
+        int32 OpenSides = 0;
+        for (int32 Side = 0; Side < 4; ++Side)
+        {
+            const FVector Offset = FVector(1600, 0, 0).RotateAngleAxis(90. * Side, FVector::UpVector);
+            if (!GetWorld()->LineTraceTestByChannel(Eye, Eye + Offset, ECC_Visibility, Query)) ++OpenSides;
+        }
+        const float HeightExposure = static_cast<float>(SurvivalClimate::Smooth(1800., 9500., Eye.Z - TerrainBaseZ));
+        WindExposure = bSheltered ? 0.f : FMath::Clamp(.2f * OpenSides + .5f * HeightExposure, 0.f, 1.f);
+    }
+    const double Minute = GetCalendarMinute();
+    const double Time = GetServerWorldTimeSeconds();
+    const double Storm = FMath::Max3(Weather.Rain, Weather.Snow, Weather.Dust);
+    const double Gust = .75 + .19 * FMath::Sin(Time * .87) + .06 * FMath::Sin(Time * 2.7);
+    const double Heading = 30. * FMath::Sin(Minute * .001 + WeatherSeed % 360);
+    const FVector OpenWind = FVector::ForwardVector.RotateAngleAxis(Heading, FVector::UpVector) * ((75. + 520. * Storm) * Gust);
+    WindVelocity = FMath::VInterpTo(WindVelocity, OpenWind * WindExposure, DeltaSeconds, 2.);
+    const bool bWinter = SurvivalClimate::Season(Minute) == SurvivalClimate::ESeason::Winter;
+    const float TargetSnow = FMath::Max(static_cast<float>(Weather.Snow), bWinter ? .58f : 0.f);
+    SnowCover = FMath::FInterpTo(SnowCover, TargetSnow, DeltaSeconds, .12f);
+    if (ClimateMaterial)
+    {
+        if (auto* Params = GetWorld()->GetParameterCollectionInstance(ClimateMaterial))
+            Params->SetVectorParameterValue(TEXT("WindSnow"), FLinearColor(OpenWind.X / 450., OpenWind.Y / 450., SnowCover, 0.f));
     }
     const float Strength = bSheltered ? 0.f : static_cast<float>(Strengths[Kind]);
     PrecipitationAlpha = FMath::FInterpTo(PrecipitationAlpha, Strength, DeltaSeconds, 5.f);
@@ -385,11 +421,10 @@ void ASurvivalWorldState::UpdatePrecipitation(float DeltaSeconds, const FVector&
     }
     if (LastParticleKind == INDEX_NONE) return;
 
-    const FVector Drift[] = {{125., 65., -1250.}, {75., 32., -220.}, {1200., 240., -40.}};
-    const FVector Dimensions[] = {{.0035, .0035, .24}, {.015, .015, .012}, {.018, .009, .009}};
-    const FVector Flow = Drift[LastParticleKind];
-    const double Gust = .8 + .2 * FMath::Sin(GetWorld()->GetTimeSeconds() * 1.2);
-    const FQuat Rotation = FRotationMatrix::MakeFromZ(Flow).ToQuat();
+    const FVector Drift[] = {{0.,0.,-1350.}, {0.,0.,-115.}, {250.,0.,-40.}};
+    const FVector Dimensions[] = {{.021, .24, 1.}, {.044, .044, 1.}, {.018, .009, .009}};
+    const FVector Flow = Drift[LastParticleKind] + WindVelocity;
+
     const FVector Extent(ParticleRadius, ParticleRadius, ParticleHeight * .5);
     const FVector Origin = Eye + FVector(0, 0, ParticleHeight * .5 - 180.);
     const auto Wrap = [](double Value, double HalfWidth)
@@ -403,11 +438,21 @@ void ASurvivalWorldState::UpdatePrecipitation(float DeltaSeconds, const FVector&
     for (int32 Index = 0; Index < ParticleCount; ++Index)
     {
         FParticle& Particle = Particles[Index];
-        const FVector Next = Particle.Offset + (bParticlesInitialized ? Flow * (DeltaSeconds * Particle.Scale * Gust) - Origin
+        const bool Snow = LastParticleKind == 1;
+        const FVector Flutter = Snow ? FVector(37.*FMath::Sin(Time*1.6+Index),29.*FMath::Cos(Time+Index),0) : FVector::ZeroVector;
+        const FVector Next = Particle.Offset + (bParticlesInitialized ? (Flow+Flutter) * (DeltaSeconds * Particle.Scale) - Origin
             : FVector(0, 0, -(ParticleHeight * .5 - 180.)));
         Particle.Offset = Origin + FVector(Wrap(Next.X, Extent.X), Wrap(Next.Y, Extent.Y), Wrap(Next.Z, Extent.Z));
-        const float Scale = Index < Active && FVector::DistSquared(Particle.Offset, Eye) > FMath::Square(55.) ? Particle.Scale : 0.f;
-        ParticleTransforms[Index] = FTransform(Rotation, Particle.Offset, Dimensions[LastParticleKind] * Scale);
+        if (Index >= Active || FVector::DistSquared(Particle.Offset, Eye) <= FMath::Square(55.))
+        {
+            ParticleTransforms[Index].SetScale3D(FVector::ZeroVector);
+            continue;
+        }
+        const FVector TowardEye = (Eye - Particle.Offset).GetSafeNormal();
+        const FQuat Rotation = Snow
+            ? FRotationMatrix::MakeFromZ(TowardEye).ToQuat() * FQuat(FVector::UpVector, Time * .65 + Index)
+            : FRotationMatrix::MakeFromYZ(Flow, TowardEye).ToQuat();
+        ParticleTransforms[Index] = FTransform(Rotation, Particle.Offset, Dimensions[LastParticleKind] * Particle.Scale);
     }
     bParticlesInitialized = true;
     auto* Instances = WeatherMeshes[LastParticleKind].Get();

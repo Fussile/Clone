@@ -425,9 +425,10 @@ void ASurvivalHUD::DrawHUD()
     }
 
     const int32 NightAlive = Character->GetLivingNightHorde();
-    if (NightAlive > 0)
+    if (NightAlive > 0 || Character->HasHordeWarning())
     {
-        const FString DefenseStatus = FString::Printf(TEXT("Horde night   %d remaining"), NightAlive);
+        const FString DefenseStatus = NightAlive > 0 ? FString::Printf(TEXT("Horde night   %d remaining"), NightAlive)
+            : TEXT("Scouts spotted. Prepare for a horde after dark.");
         float Width = 0.0f;
         float Height = 0.0f;
         GetTextSize(DefenseStatus, Width, Height);

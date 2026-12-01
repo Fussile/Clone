@@ -77,7 +77,6 @@ private:
     TMap<FName, TWeakObjectPtr<ASurvivalZombie>> AmbientEnemies;
     TSet<FName> ClearedEncounters;
     double NextEncounterCheck = 0.0;
-    int32 LastHordeNight = INDEX_NONE;
     FSurvivalMaterials PlannedCost;
     FSurvivalStructure Structure;
     TMap<int32, FRegisteredPiece> RegisteredPieces;

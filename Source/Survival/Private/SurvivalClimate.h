@@ -31,6 +31,16 @@ inline ESeason Season(double Minute)
     return static_cast<ESeason>(static_cast<int>(std::max(0., Minute - StartMinute) / (MinutesPerDay * DaysPerSeason)) % 4);
 }
 
+// Keep the clock and the offset within the season when previewing another season.
+inline int DayInSeason(int Minute, ESeason Target)
+{
+    constexpr int Span = MinutesPerDay * DaysPerSeason;
+    const int Offset = std::max(0, Minute - static_cast<int>(StartMinute));
+    const int TargetMinute = (Offset / (4 * Span)) * (4 * Span) + static_cast<int>(Target) * Span
+        + Offset % Span + static_cast<int>(StartMinute);
+    return 1 + TargetMinute / MinutesPerDay + (Minute < StartMinute ? 1 : 0);
+}
+
 inline double DaylightHours(ESeason Season)
 {
     constexpr double Hours[] = {12., 6., 12., 18.};
@@ -89,12 +99,18 @@ inline FWeather Weather(double Minute, int Seed, double MistSuitability)
     const double Snow = Winter ? EventStrength(Minute, Seed, 1, .65) : 0.;
     const double Hour = std::fmod(Minute / 60., 24.);
     const double Dawn = 12. - DaylightHours(Current) * .5;
+    const double Dusk = 24. - Dawn;
+    const double Evening = 1. - Smooth(.5, 3., std::abs(Hour - Dusk));
     const double Morning = 1. - Smooth(1., 4., std::abs(Hour - Dawn));
+    const double Rain = Snow > 0. ? 0. : EventStrength(Minute, Seed, 0, RainChance);
+    const double Moisture = .40 + .35 * EventStrength(std::max(0.,Minute-120.),Seed,0,.8) + .25 * std::max(Rain,Snow);
+    const double Condensation = Moisture*(Winter ? 1.45 : Current==ESeason::Fall ? 1.2 : .82)
+        * std::max(Morning, .90*Evening);
     return {
-        Snow > 0. ? 0. : EventStrength(Minute, Seed, 0, RainChance),
+        Rain,
         Snow,
         0.,
-        MistSuitability * std::max(.35 * Morning,
+        MistSuitability * std::max(Condensation,
             EventStrength(Minute, Seed, 3, .25))
     };
 }

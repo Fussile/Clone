@@ -10,6 +10,7 @@ class AExponentialHeightFog;
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 class UMaterialInterface;
+class UMaterialParameterCollection;
 class UMaterialInstanceDynamic;
 
 USTRUCT()
@@ -61,6 +62,10 @@ private:
     UPROPERTY(Replicated)
     bool bHordeEclipse = false;
 
+    UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> ClimateMaterial;
+    FVector WindVelocity = FVector::ZeroVector;
+    float WindExposure = 0.f;
+    float SnowCover = 0.f;
     double TerrainBaseZ = 0.;
     TWeakObjectPtr<ADirectionalLight> Sun;
     TWeakObjectPtr<ADirectionalLight> Moon;

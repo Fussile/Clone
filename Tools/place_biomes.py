@@ -9,6 +9,7 @@ import unreal
 from fab_biomes import FOREST, alders, catalog, forest_meshes, grass_types, plant_banks, surface_maps
 from regional_water import place_water
 from meadow_turf import build_turf
+from weather_art import climate_node
 from regional_relief import write_relief
 from waterfall_art import kite_stone
 from biome_layout import Clearances, Cover, Surface, forage, scatter, stand_spacing
@@ -158,7 +159,8 @@ def ground_material(plan, mask_path, habitat_path, source, import_asset, west, n
         float grain=saturate(dot(Meadow,float3(.21,.72,.07))*2.);
         soil = lerp(soil,float3(.081,.126,.035)*(.64+.74*grain),.72*Turf);
         soil = lerp(soil,Rock,steep);
-        return soil;
+        float cover=saturate(Climate.z*(1.15-.90*steep)*(.64+.55*grain));
+        return lerp(soil,float3(.69,.78,.86)*(.88+.12*grain),cover);
     """
     normal_code="""
         float steep = saturate((Exposure*255-32)/223);
@@ -168,6 +170,7 @@ def ground_material(plan, mask_path, habitat_path, source, import_asset, west, n
         n = lerp(n,Rock,steep);
         return normalize(n);
     """
+    bindings["Climate"]=(climate_node(mat),"")
     color=custom(color_code,vec.CMOT_FLOAT3,bindings,-80,0)
     normal=custom(normal_code,vec.CMOT_FLOAT3,normals,-80,800)
     rough=custom("float slope=saturate((Exposure*255-32)/223); "

@@ -152,7 +152,7 @@ def prepare_if_needed():
     biome_packages.extend(f"{biome_package}/{p.stem[3:]}/{p.stem}" for p in biome_sources.glob("SM_*.glb") if p.stem not in {"SM_WaterDisk","SM_Saguaro","SM_BirchA","SM_BirchB"})
     required += tuple(f"/Game/Art/Crossroads/Enemies/{role}/{name}" for role in ("Hound", "Toxic")
                       for name in ("SK_"+role, role+"Loop"))
-    required += tuple(biome_packages)
+    required += tuple(biome_packages) + tuple("/Game/Art/Crossroads/Weather/"+n for n in ("Climate","Rain","Snow"))
     missing_before = {path for path in required if not assets.does_asset_exist(path)}
     if (stamp.is_file() and stamp.read_text(encoding="utf-8") == revision
             and not missing_before and region_is_ready()):

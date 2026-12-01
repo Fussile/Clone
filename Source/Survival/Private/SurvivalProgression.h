@@ -55,6 +55,7 @@ struct FSurvivalProgression
     static constexpr int32 PointsPerLevel = 6;
     static constexpr int32 LevelCap = 200;
 
+    int64 EarnedExperience = 0;
     int32 Points = 0;
     int32 CharacterLevel = 1;
 
@@ -63,7 +64,8 @@ struct FSurvivalProgression
     int32 PracticeRequired(ETraining Entry) const;
     float Effect(ETraining Entry) const { return TrainingEffectAtRank(Entry, Rank(Entry)); }
     int32 CharacterXP() const { return LevelProgress; }
-    int32 LevelXPRequired() const { return 100 + 25 * (CharacterLevel - 1); }
+    static int32 XPRequiredAt(int32 Level) { return 100 + 25 * (Level - 1); }
+    int32 LevelXPRequired() const { return XPRequiredAt(CharacterLevel); }
     void AwardPractice(ETraining Entry, int32 Amount);
     void AwardXP(int32 Amount);
     bool CanReadGuide(ETraining Entry) const;

@@ -1,5 +1,6 @@
 """Shared meadow blade meshes. Dimensions are centimetres; UV.y runs from root to tip."""
 import hashlib
+from weather_art import climate_node
 import math
 from pathlib import Path
 import random
@@ -76,13 +77,15 @@ def build_turf(package):
             float3 tip=lerp(float3(.075,.15,.036),float3(.235,.272,.071),saturate(.55*patch+.45*UV.x));
             float3 blade=lerp(float3(.026,.050,.013),tip,sqrt(saturate(UV.y)));
         """
+        climate=climate_node(mat)
         channels=unreal.MaterialProperty
-        color=expression(pigment+"return blade;",[("P",pos),("UV",uv)])
+        color=expression(pigment+"return lerp(blade,float3(.64,.74,.82),Climate.z*(.5+.45*UV.y));",[("P",pos),("UV",uv),("Climate",climate)])
         transmission=expression(pigment+"return tip*(.20+.55*UV.y);",[("P",pos),("UV",uv)])
         wind=expression("""float w=sin(dot(P.xy,float2(.004,.002))-T*2.1)
                      +.32*sin(P.y*.016-T*3.7);
-                  return float3(2.1,.95,-.23)*w*UV.y*UV.y;""",
-               [("P",pos),("UV",uv),("T",time)])
+                  float2 gust=Climate.xy*(.80+.20*w);
+                  return float3(float2(2.1,.95)*w+gust*13.,-length(gust)*4.)*UV.y*UV.y;""",
+               [("P",pos),("UV",uv),("T",time),("Climate",climate)])
         if not lib.connect_material_property(color,"",channels.MP_BASE_COLOR) or not unreal.CrossroadsWorldBake.connect_blade_lighting(transmission,wind):
             raise RuntimeError("Could not connect meadow blade lighting")
         rough=lib.create_material_expression(mat,unreal.MaterialExpressionConstant)

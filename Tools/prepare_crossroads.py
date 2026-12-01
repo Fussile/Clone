@@ -447,6 +447,7 @@ def import_interface():
 
 
 def build_region(force_structures=False, force_biomes=False):
+    runpy.run_path(str(TOOLS / "weather_art.py"))["prepare"]()
     import_surfaces()
     import_building()
     prepare_region = runpy.run_path(str(TOOLS / "prepare_region.py"))["prepare_region"]

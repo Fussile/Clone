@@ -31,6 +31,26 @@ void ASurvivalPlayerController::SetSurvivalDay(int32 Day)
 #endif
 }
 
+void ASurvivalPlayerController::SetSeason(const FString& Season)
+{
+#if !UE_BUILD_SHIPPING
+    const TCHAR* Names[] = {TEXT("Fall"), TEXT("Winter"), TEXT("Spring"), TEXT("Summer")};
+    if (auto* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>())
+    {
+        const int32 Minute = Mode->GetWorldMinutes();
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(Names); ++Index)
+        {
+            if (!Season.Equals(Names[Index], ESearchCase::IgnoreCase)) continue;
+            const int32 Day = SurvivalClimate::DayInSeason(Minute, static_cast<SurvivalClimate::ESeason>(Index));
+            if (Mode->SetSurvivalDay(Day))
+                ClientMessage(FString::Printf(TEXT("Season set to %s."), Names[Index]));
+            return;
+        }
+    }
+    ClientMessage(TEXT("SetSeason requires the host. Choose Fall, Winter, Spring, or Summer."));
+#endif
+}
+
 void ASurvivalPlayerController::SetWeather(const FString& Weather)
 {
 #if !UE_BUILD_SHIPPING

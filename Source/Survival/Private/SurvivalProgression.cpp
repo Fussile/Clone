@@ -81,7 +81,9 @@ void FSurvivalProgression::AwardPractice(ETraining Entry, int32 Amount)
 
 void FSurvivalProgression::AwardXP(int32 Amount)
 {
-    if (Amount <= 0 || CharacterLevel >= LevelCap)
+    if (Amount <= 0) return;
+    EarnedExperience += Amount;
+    if (CharacterLevel >= LevelCap)
     {
         return;
     }

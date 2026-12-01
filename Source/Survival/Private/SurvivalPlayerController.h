@@ -14,5 +14,7 @@ public:
     UFUNCTION(Exec)
     void SetSurvivalDay(int32 Day);
     UFUNCTION(Exec)
+    void SetSeason(const FString& Season);
+    UFUNCTION(Exec)
     void SetWeather(const FString& Weather);
 };

@@ -7,6 +7,7 @@
 #include "SurvivalVitals.h"
 #include "SurvivalFear.h"
 #include "SurvivalProgression.h"
+#include "SurvivalHordePressure.h"
 #include "SurvivalSupplyCrate.h"
 #include "SurvivalCharacter.generated.h"
 
@@ -229,7 +230,9 @@ public:
     bool HasSidearm() const { return bHasSidearm; }
     int32 GetLivingNightHorde() const;
     int32 GetEncounterStage() const;
-    bool StartNightHorde();
+    bool StartNightHorde(bool bScouts = false);
+    void UpdateHordePressure(double Now, bool bNight);
+    bool HasHordeWarning() const { return bHordeWarning; }
     void CullDistantHorde();
     bool IsRifleSelected() const { return GetHotbarItem(ActiveHotbarSlot) == ESurvivalItem::Rifle; }
     bool HasRifle() const { return bHasRifle; }
@@ -566,6 +569,23 @@ private:
     FVector ViewmodelAim = FVector::ZeroVector;
     int32 HealthPoints = 100;
     double HitMarkerUntil = -1.0;
+    double CarriedLootValue() const;
+    // The prototype keeps the remote owner's backpack and several XP awards on the owning client.
+    UFUNCTION(Server, Unreliable)
+    void ServerReportHordeActivity(int32 Level, int64 Experience, int32 CarriedValue);
+    int32 ReportedHordeLevel = 1;
+    int64 ReportedExperience = 0;
+    int32 ReportedCarriedValue = 0;
+    double NextHordeReport = 0.;
+    int32 HordeLevel() const { return FMath::Max(Progression.CharacterLevel, ReportedHordeLevel); }
+    double HordeWealth() const { return IsLocallyControlled() ? CarriedLootValue() : ReportedCarriedValue; }
+    FSurvivalHordePressure HordePressure;
+    double NextHordeSpawnAttempt = 0.;
+    UPROPERTY(Replicated)
+    bool bHordeWarning = false;
+    UPROPERTY(Replicated)
+    int32 NightHordeCount = 0;
+    TArray<TWeakObjectPtr<ASurvivalZombie>> HordeScouts;
     TArray<TWeakObjectPtr<ASurvivalZombie>> NightHorde;
 
     UPROPERTY(Transient)
