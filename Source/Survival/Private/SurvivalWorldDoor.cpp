@@ -134,7 +134,23 @@ void ASurvivalWorldDoor::ApplyDoorState()
     }
 
     const FTransform Pose = LeafPose(bOpen ? 1.0 : 0.0, bSwingNegative);
-    Leaf->SetRelativeTransform(Pose);
+    FTransform ArtPose = Pose;
+    if (bHasLeafArt && Leaf->GetStaticMesh())
+    {
+        const FBox Bounds = Leaf->GetStaticMesh()->GetBoundingBox();
+        const FVector Size = Bounds.GetSize();
+        if (Size.GetMin() > UE_SMALL_NUMBER)
+        {
+            const bool bWideX = Size.X >= Size.Y;
+            const FVector Scale = bWideX ? FVector((Width-4.)/Size.X,5./Size.Y,(Height-4.)/Size.Z)
+                : FVector(5./Size.X,(Width-4.)/Size.Y,(Height-4.)/Size.Z);
+            const FQuat Alignment = bWideX ? FQuat::Identity : FRotator(0,90,0).Quaternion();
+            ArtPose.SetRotation(Pose.GetRotation()*Alignment);
+            ArtPose.SetScale3D(Scale);
+            ArtPose.SetTranslation(Pose.GetTranslation()-ArtPose.TransformVector(Bounds.GetCenter()));
+        }
+    }
+    Leaf->SetRelativeTransform(ArtPose);
     Handle->SetVisibility(!bHasLeafArt && (!bRollUp || !bOpen));
     const double HandleX = bRollUp ? 0.0 : (bReverse ? -1.0 : 1.0) * (Width / 2.0 - 13.0);
     const FVector HandleOffset(HandleX, 0.0, FMath::Min(105.0, Height / 2.0) - Height / 2.0);

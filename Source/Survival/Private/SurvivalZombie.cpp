@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "EngineUtils.h"
+#include "Net/UnrealNetwork.h"
 #include "SurvivalBuildChunk.h"
 #include "SurvivalCharacter.h"
 #include "SurvivalWorldDoor.h"
@@ -65,6 +66,12 @@ ASurvivalZombie* ASurvivalZombie::SpawnOnGround(UWorld& World, const FVector& Ar
     return IsValid(Enemy) ? Enemy : nullptr;
 }
 
+void ASurvivalZombie::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME_CONDITION(ASurvivalZombie, EnemyKind, COND_InitialOnly);
+}
+
 void ASurvivalZombie::BeginPlay()
 {
     Super::BeginPlay();
@@ -98,11 +105,38 @@ void ASurvivalZombie::BeginPlay()
             }
 
             const FBox Bounds = Variant->GetBounds().GetBox();
-            const double Scale = (bHound ? 85.0 : 180.0) / FMath::Max(1.0, Bounds.GetSize().Z);
+            // Measured first-frame GLB landmarks are also a fallback on headless rigs.
+            double Bottom = bToxic ? 0.03 : Bounds.Min.Z;
+            double Height = bToxic ? 239.35 : Bounds.GetSize().Z;
             GetMesh()->SetSkeletalMesh(Variant);
+            if (bToxic)
+            {
+                // Interchange can import the bind bounds and the animated rig at different scales.
+                // Evaluate the actual idle pose in mesh space before anchoring it to the capsule.
+                GetMesh()->PlayAnimation(Clip,true);
+                GetMesh()->TickAnimation(0.f,false);
+                GetMesh()->RefreshBoneTransforms();
+                double Toe = TNumericLimits<double>::Max();
+                double Crown = -TNumericLimits<double>::Max();
+                for (int32 Index = 0; Index < GetMesh()->GetNumBones(); ++Index)
+                {
+                    const FName Bone = GetMesh()->GetBoneName(Index);
+                    const FString Name = Bone.ToString();
+                    if (Name.Contains(TEXT("Toe")))
+                        Toe = FMath::Min(Toe,GetMesh()->GetBoneLocation(Bone,EBoneSpaces::ComponentSpace).Z);
+                    else if (Name.Contains(TEXT("HeadTop")))
+                        Crown = GetMesh()->GetBoneLocation(Bone,EBoneSpaces::ComponentSpace).Z;
+                }
+                if (Crown > Toe && FMath::IsFinite(Crown-Toe))
+                {
+                    Height = Crown-Toe;
+                    Bottom = Toe;
+                }
+            }
+            const double Scale = (bHound ? 85.0 : 180.0) / FMath::Max(0.001,Height);
             GetMesh()->SetRelativeScale3D(FVector(Scale));
             GetMesh()->SetRelativeRotation(FRotator(0, -90, 0));
-            GetMesh()->SetRelativeLocation(FVector(0, 0, -Capsule->GetUnscaledCapsuleHalfHeight() - Scale * Bounds.Min.Z));
+            GetMesh()->SetRelativeLocation(FVector(0, 0, -Capsule->GetUnscaledCapsuleHalfHeight() - Scale * Bottom));
             IdleAnimation = Clip;
             WalkAnimation = Clip;
             GetCharacterMovement()->MaxWalkSpeed = bHound ? 510.f : 185.f;

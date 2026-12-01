@@ -148,7 +148,8 @@ def place():
     crate_class = unreal.load_class(None, "/Script/Survival.SurvivalSupplyCrate")
     zombie_class = unreal.load_class(None, "/Script/Survival.SurvivalZombie")
     door_class = unreal.load_class(None, "/Script/Survival.SurvivalWorldDoor")
-    if not crate_class or not zombie_class or not door_class:
+    access_class = unreal.load_class(None, "/Script/Survival.SurvivalAccessModule")
+    if not all((crate_class,zombie_class,door_class,access_class)):
         raise RuntimeError("Build SurvivalEditor before placing structures and loot.")
     assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
     scratch = root / "Saved" / "WorldBake" / "PropTextures"
@@ -359,7 +360,7 @@ def place():
                 continue
             bounds = panel.get_bounding_box()
             size = bounds.max - bounds.min
-            if (180 <= max(size.x,size.y) <= 2000 and 180 <= size.z <= 1600
+            if (180 <= max(size.x,size.y) <= 2000 and 320 <= size.z <= 450
                     and 1 < min(size.x,size.y) < max(size.x,size.y)*.35):
                 city_panels.append(panel)
                 families.add(family)
@@ -372,10 +373,41 @@ def place():
     unreal.log("Crossroads Overgrown Factory meshes: " +
                (", ".join(f"{role}={mesh.get_name()}" for role, mesh in factory.items()) or "none"))
 
-    def facade(key, style, x, y, z, width, depth, height, yaw, ground_height, entrance_width, *, bundled=False):
+    shells = {}
+    def record_shell(key,x,y,floor,yaw,width,depth,height,opening):
+        # Interior Blueprints use local centimetres, +Y toward the street and Z=0 at the sill.
+        name="BP_"+key.removeprefix("CrossroadsRegion_").removeprefix("CrossroadsInfill_").replace("-","_")
+        shells[key]=dict(blueprint="/Game/Crossroads/Interiors/"+name,
+                         origin_cm=[west+100*x,north+100*(world_depth-y),z_zero+100*floor],
+                         yaw_degrees=yaw, envelope_cm=[100*width,100*depth,100*height],
+                         entrance_center_cm=[0,50*depth,0], opening_width_cm=100*opening)
+
+    def boarded_bay(key,x,y,floor,yaw):
+        def board(actor):
+            actor.set_editor_property("searchable",False)
+            comp=fitted_mesh(actor,cube,(3.18,.1,.24),yaw)
+            comp.set_material(0,style_materials["timber"])
+        # A surviving masonry pier can itself be broken down alongside the boards.
+        def pier(actor):
+            actor.set_editor_property("searchable",False)
+            comp=fitted_mesh(actor,cube,(.62,.30,2.82),yaw)
+            comp.set_material(0,style_materials["StationBrick"])
+        a=math.radians(yaw)
+        prop_kind(key+"_breach_pier","Fractured masonry pier",185,"AUTHORED",
+                  x+1.18*math.cos(a),y-1.18*math.sin(a),floor+1.41,pier)
+        for index,h in enumerate((.58,1.31,2.06)):
+            prop_kind(f"{key}_breach_board_{index}","Boarded window",45,"AUTHORED",x,y,floor+h,board)
+
+    def facade(key, style, x, y, z, width, depth, height, yaw, ground_height, entrance_width, *, bundled=False, breach=False):
+        record_shell(key,x,y,z,yaw,width,depth,height,entrance_width)
+        if key.startswith("CrossroadsInfill_") and height>=5*3.65:
+            size="_".join(str(round(v*100)) for v in (width,depth,height,ground_height,entrance_width))
+            shells[key]["shared_blueprint"]=f"/Game/Crossroads/Interiors/BP_{style}_{size}"
         def configure(actor):
             actor.set_actor_rotation(unreal.Rotator(yaw=yaw), False)
             panel = random.Random(key).choice(city_panels) if city_panels and not bundled else district_meshes[style]
+            if style in {"StoneFacade","OfficeFacade"} and (bundled or not city_panels):
+                panel = bay_mesh
             name = panel.get_path_name()
             if name not in panel_materials:
                 fallback = style_materials["classical_civic" if style == "StoneFacade" else "modern"]
@@ -384,8 +416,12 @@ def place():
                 panel_materials[name] = ([unpowered(material) or fallback for material in original]
                                          if city_panels and not bundled else original)
             actor.fit_panels(panel, width*100, depth*100, height*100,
-                             ground_height*100, entrance_width*100, panel_materials[name])
+                             ground_height*100, entrance_width*100, panel_materials[name],breach)
         spawn(facade_class, key, "City facade panels", x, y, z, configure)
+        if breach:
+            a=math.radians(yaw)
+            u,v=width/2-1.5,-depth/2-.07
+            boarded_bay(key,x+u*math.cos(a)+v*math.sin(a),y-u*math.sin(a)+v*math.cos(a),z,yaw)
 
     def display(key, variant, x, y, floor, width, height, yaw=0):
         name = ("StoneDisplay", "MetalDisplay")[variant % 2]
@@ -418,10 +454,14 @@ def place():
         ext=bounds.max-bounds.min
         wide_x=ext.x>=ext.y
         transforms=[]
+        record_shell(key,x,y,floor,yaw,width,depth,height,opening)
+        campus_building = role in {"academic","science","library"}
         for level in range(round(height/story)):
             for face,span,outset in ((0,width,depth/2),(1,depth,width/2),
                                       (2,width,depth/2),(3,depth,width/2)):
                 intervals=((-span/2,-opening/2),(opening/2,span/2)) if face==0 and level==0 else ((-span/2,span/2),)
+                if campus_building and face==0 and level==0:
+                    intervals=((-span/2,-opening/2),(opening/2,span/2-3))
                 normal=unreal.Rotator(yaw=face*90)
                 rotation=unreal.Rotator(yaw=face*90+(0 if wide_x else 90))
                 for left,right in intervals:
@@ -440,6 +480,19 @@ def place():
             actor.set_static_instances(bay_mesh,transforms)
         spawn(facade_class,key+"_academic_bays","Academic window bays",x,y,floor,install,
               relocate=True,reconfigure=True)
+        if campus_building:
+            cs,sn=math.cos(math.radians(yaw)),math.sin(math.radians(yaw))
+            def point(u,v):
+                return x+cs*u+sn*v,y-sn*u+cs*v
+            def install_escape(actor):
+                actor.set_actor_rotation(unreal.Rotator(yaw=yaw),False)
+                floors=round(height/story)
+                actor.configure_access(unreal.SurvivalAccessType.FIRE_ESCAPE,floors,
+                                       100*(height+.18)/floors,style_materials["dark_trim"])
+            spawn(access_class,key+"_escape","Fire escape to roof",*point(0,depth/2+1.55),floor,
+                  install_escape,relocate=True,reconfigure=True)
+            # The damaged ground-level bay is open through both the skin and its collision wall.
+            boarded_bay(key,*point(width/2-1.5,-depth/2-.07),floor,yaw)
         return True
 
     hero_folder = "/Game/CitySampleBuildings/Building/Library/Kit_Hero_Bldg/LevelInstance"
@@ -453,6 +506,7 @@ def place():
         return hero_classes[name]
 
     def hero_art(key, role, x, y, floor, width, depth, height, ground_height, yaw, entrance_width):
+        record_shell(key,x,y,floor,yaw,width,depth,height,entrance_width)
         name, _ = civic["HEROES"][role]
         pieces = [("main", name, height, floor, entrance_width)]
         # Fit the authored silhouette once. Independently scaling its Level01
@@ -471,8 +525,7 @@ def place():
                                f"{hero_folder}: {', '.join(missing)}.")
             return False
 
-        # Copy the pack's authored instances into native actors and let the gameplay walls
-        # own collision. Temporary sample actors never become external actors in the map.
+        # Preserve the authored skin and its collision in the native actors. Temporary sample actors never become external actors in the map.
         for suffix, asset_name, source_class, h, bottom, opening in sources:
             tag = f"{key}_sample_{suffix}"
             probe = actors.spawn_actor_from_class(source_class, unreal.Vector(), transient=True)
@@ -487,12 +540,14 @@ def place():
                     finishes = {source: unpowered(source)
                                 for source in unreal.CrossroadsWorldBake.get_landmark_materials(probe)}
                     if not unreal.CrossroadsWorldBake.copy_landmark_skin(
-                            actor, probe, dimensions, opening*100, 293, finishes, style_materials["classical_civic"]):
+                            actor, probe, dimensions, opening*100, 220, finishes, style_materials["classical_civic"]):
                         raise ValueError(f"Crossroads retained the playable {role} blockout. "
                                          f"City Sample {asset_name} has no visible exterior to copy.")
 
-                spawn(facade_class, tag, "City Sample "+role+" exterior", x, y, bottom,
+                placed = spawn(facade_class, tag, "City Sample "+role+" exterior", x, y, bottom,
                       install, relocate=True, reconfigure=True)
+                _,ext=placed.get_actor_bounds(False)
+                record_shell(key,x,y,bottom,yaw,width,depth,ext.z*.02,opening)
             except ValueError as error:
                 clear_skin()
                 unreal.log_warning(str(error))
@@ -956,33 +1011,8 @@ def place():
 
     def place_hospital(key, x, y, floor):
         tower = key+"_medical_tower"
-        civic["hall"](tower, x, y, floor, 54, 38, 12, 0, "hospital", "Crossroads Central Hospital",
+        civic["hall"](tower, x, y, floor, 62, 44, 12, 0, "hospital", "Crossroads Central Hospital",
                      box, door, cache, encounter, sign, hero_art, style_materials)
-        departments = ("Emergency", "Imaging", "Surgery", "Recovery", "Intensive Care",
-                       "Cardiology", "Neurology", "Orthopedics", "Pediatrics", "Maternity",
-                       "Inpatient Ward", "Rehabilitation")
-        for level, department in enumerate(departments):
-            z = floor+level*3.65
-            sign(f"{tower}_directory_{level}", f"{level+1:02}  {department.upper()}",
-                 x+2, y+2.6, z+2.25)
-            if department in {"Imaging", "Surgery", "Intensive Care"}:
-                furnishing(f"{tower}_station_{level}", department+" console", "desk",
-                           x-2, y-4, z, (3.1,1.1,1.35), 180)
-                furnishing(f"{tower}_storage_{level}", "Clinical equipment cabinet", "files",
-                           x+1.5, y-5, z, (1.5,.75,1.9), 90)
-            elif department in {"Emergency", "Rehabilitation"}:
-                for i in range(3):
-                    box(f"{tower}_seats_{level}_{i}", "Patient waiting bench",
-                        x-8+i*3.2, y-7, z, 2.6,.62,.46,material=style_materials["timber"])
-            else:
-                furnishing(f"{tower}_linen_{level}", "Ward linen shelves", "shelf",
-                           x-9, y+2, z, (3.2,.8,1.8), 0)
-            for i, dx in enumerate((-9,-5,-1)):
-                treatment_bed(f"{tower}_bed_{level}_{i}", department+" treatment bay", x+dx, y+6, z)
-                box(f"{tower}_screen_{level}_{i}", "Privacy screen", x+dx+2, y+6,
-                    z, .12, 3, 1.8, material=style_materials["petrol"])
-        cache(tower+"_triage_supplies", "Hospital dressing supplies", x+2, y-7, floor,
-              cloth_amount=5, dressing_schematic_amount=1)
         migrate_landmark(key, tower, (key+"_slab",))
 
     def storefront_window(key, x, y, floor):
@@ -1079,6 +1109,7 @@ def place():
               tags=("CrossroadsRoofLadder",),relocate=True,reconfigure=True)
 
     def church(key, x, y, floor, yaw, width, depth):
+        record_shell(key,x,y,floor,yaw,width,depth,6.8,3.2)
         angle = math.radians(yaw)
         def xy(u,v):
             return x+u*math.cos(angle)+v*math.sin(angle), y-u*math.sin(angle)+v*math.cos(angle)
@@ -1092,14 +1123,6 @@ def place():
                  (width-3.2)/2,.5,6.8,stone)
             door(f"{key}_leaf_{side}","Parish oak door",*xy(side*.8,front),floor,1.6,2.65,
                  yaw=yaw,reverse=side>0)
-            for i in range(6):
-                v=depth*(-.30+i*.095)
-                u=side*width*.245
-                part(f"_pew_{side}_{i}","Oak pew",u,v,0,width*.28,.65,.46,"timber")
-                part(f"_back_{side}_{i}","Pew back",u,v-.29,.45,width*.28,.10,.52,"timber")
-            for i in range(3):
-                part(f"_pier_{side}_{i}","Nave pier",side*width*.405,depth*(i-1)*.29,
-                     0,.75,.75,6.8,stone)
         part("_lintel","Entrance lintel",0,front+.25,2.65,3.2,.5,4.15,stone)
         remove_generated(key+"_masonry")
         for side in (-1, 1):
@@ -1112,17 +1135,13 @@ def place():
         part("_portico", "Parish entrance canopy", 0, front-.75, 3.8, 5.8, 2.1, .38, stone)
         part("_apse","Sanctuary wall",0,depth/2-.25,0,width,.5,6.8,stone)
         part("_ceiling","Nave ceiling",0,0,6.8,width,depth,.28,"timber")
-        part("_altar","Stone altar",0,depth*.34,0,3.4,1.3,1.1,stone)
-        part("_lectern","Oak lectern",-width*.22,depth*.33,0,.85,.72,1.18,"timber")
         # Keep the textured scan above the occupied nave and both entrance leaves.
         def roof(actor):
             component=fitted_mesh(actor,parish_art["ParishUpperChurch"],(width+.6,depth+.6,21),yaw)
             component.set_collision_profile_name("NoCollision")
         spawn(unreal.StaticMeshActor,key+"_upper","Orthodox church upper exterior",x,y,floor+7+10.5,
               roof,relocate=True,reconfigure=True)
-        cache(key+"_vestry","Vestry supplies",*xy(width*.35,depth*.40),floor,profile="GENERAL")
         sign(key+"_name","CENTRAL PARISH",*xy(0,front-.13),floor+3.4,yaw=yaw+90)
-        encounter(key+"_walker","Parish walker",*xy(-width*.38,depth*.28),floor,relocate=True)
 
     def furnishing(key, label, mesh_name, x, y, floor, size, yaw):
         def configure(actor):
@@ -1372,6 +1391,7 @@ def place():
             elif site["id"] == "car-lot":
                 northern["dealership"](*shared, glazed_shell, sign, furnishing, cache, wreck, style_materials)
             else:
+                record_shell(key,x,y-13,z+.2,0,94,34,4.8,3.4)
                 northern["school"](*shared, storefront_window, sign, furniture, cache, style_materials)
             migrate_landmark(key, tag, (key+"_slab",))
         elif site["id"] in {"south-base","water-treatment","power-northeast","power-southwest"}:
@@ -1490,13 +1510,10 @@ def place():
                 else:
                     facade(tag+"_office_panels", "OfficeFacade", tx, ty, base, width, depth,
                            height, yaw, story, opening, bundled=True)
+                    return False
                 return True
             civic["hall"](tower_key, x-4.4, y, z+.2, w*.83, d*.86, 22, 0, "tower",
                          name, box, door, cache, encounter, sign, tower_art, style_materials)
-            for level in range(22):
-                scatter_caches(f"{tower_key}_office_{level}", x-4.4, y, z+.2+level*3.65,
-                               ((-9,-6), (-4,-7), (-1,8), (3,7)), (17,9,9,4,47,14), 96)
-            encounter(tower_key+"_upper_walker", "Upper office walker", x-11, y-5, z+.2+21*3.65)
         elif site["id"] == "city-hospital":
             resized_site = key
             place_hospital(key, x, y, z+.2)
@@ -1658,6 +1675,7 @@ def place():
             remove_generated(*(f"{key}_bay_{index}" for index in range(4)))
             remove_blockout(key)
         elif site["kind"] == "police":
+            record_shell(key,x,y,z+.2,0,24,17,4.2,3.2)
             site_tools["precinct_layout"](box, door, cache, encounter, sign, key, x, y, z+.2,
                                          style_materials, name)
             remove_generated(key+"_portico_roof", *(f"{key}_portico_{i}" for i in range(4)))
@@ -1678,9 +1696,10 @@ def place():
                 block = f"{estate}_{row}"
                 by = y+row*10
                 district_mesh(block+"_skin","Residential panel block","PanelHousingExterior",
-                              x,by,z+.2,(38,13,11),collision=False)
+                              x,by,z+.2,(37,12.7,12),collision=False)
+                record_shell(block,x,by,z+.2,0,37,12.7,12,2.6)
                 civic["hall"](block,x,by,z+.2,37,12.7,3,0,"academic","Apartments",
-                              box,door,cache,encounter,sign,lambda *args: True,style_materials)
+                              box,door,cache,encounter,sign,lambda *args: True,style_materials,full_envelope=True)
             migrate_landmark(key,estate,(key+"_slab",))
         elif site["id"] == "southwest-services":
             new_key = key+"_SixTwelve"
@@ -1722,6 +1741,8 @@ def place():
                 for i in range(3):
                     box(f"{key}_cargo_{i}", "Weathered cargo crate", yard_x+(i-1)*2.1, y+4,
                         z+.2, 1.4, 1.15, 1.1)
+            if site["kind"]=="highrise":
+                record_shell(key,x,y,z+.2,0,w*.83,d*.86,9*3.45,3.0)
             interiors["place_site"](box, door, ramp, cache, encounter, sign, storefront_window,
                 treatment_bed, furniture, site_tools["building_shell"], site_tools["double_door"], key,
                 site, shop_x, y, z+.2, shop_w, d, style_materials, scatter_caches)
@@ -1729,8 +1750,7 @@ def place():
                 facade(key+"_shopfront", "Storefront", shop_x, y, z+.2, shop_w*.92, d*.90, 3.65,
                        0, 2.5, 2.9, bundled=True)
             elif site["kind"] in {"clinic", "civic", "hospital"}:
-                facade(key+"_masonry", "StoneFacade", x, y, z+.2, w*.88, d*.84, 4.25,
-                       0, 3.15, 3.3, bundled=True)
+                campus_art(key, "clinic", x,y,z+.2,w*.88,d*.84,4.25,4.25,0,3.0)
             remove_generated(key+"_shell", key+"_trim", key+"_portico_roof",
                              *(f"{key}_portico_{i}" for i in range(4)))
         if site["kind"] == "services":
@@ -1768,7 +1788,7 @@ def place():
             positions, weights = city_cache_layouts[site["id"]]
             scatter_caches(key+"_district", x, y, z+.2, positions, weights, 95)
 
-        if site["kind"] in {"retail_strip","hardware"} or site["id"] in {"stadium", "city-towers", "city-hospital", "city-hall", "university", "city-police", "airport", "hangars",
+        if site["kind"] in {"retail_strip","hardware","clinic","civic","hospital","police","highrise"} or site["id"] in {"stadium", "city-towers", "city-hospital", "city-hall", "university", "city-police", "airport", "hangars",
                           "east-entertainment", "west-entertainment"}:
             remove_generated(*(tag for tag in actor_tags if tag.startswith(key+"_") and tag not in site_keys))
         if site["id"] in {"winter-village", "hill-town", "north-lowlands"}:
@@ -1889,6 +1909,34 @@ def place():
         offset = checkpoint["width_m"]/2 + 2.0
         cache(f'CrossroadsCheckpoint_{checkpoint["id"]}_supplies', "Checkpoint supply crate",
               x-dy/length*offset, y+dx/length*offset, z, profile="SECURITY", chance=65)
+
+    # Custom art lives in separate packages, outside the generated actor namespaces.
+    previous_layouts={t for t in actor_tags if t.startswith("CrossroadsLayout_")}
+    for shell,info in shells.items():
+        path=info["blueprint"]
+        if not assets.does_asset_exist(path):
+            path=info.get("shared_blueprint")
+            if not path or not assets.does_asset_exist(path):
+                continue
+        cls=unreal.EditorAssetLibrary.load_blueprint_class(path)
+        if not cls:
+            raise RuntimeError(f"Could not load interior Blueprint {path}")
+        tag="CrossroadsLayout_"+shell
+        previous_layouts.discard(tag)
+        pos=unreal.Vector(*info["origin_cm"])
+        actor=actor_tags.get(tag)
+        if actor and actor.get_class()!=cls:
+            remove_generated(tag)
+            actor=None
+        if not actor:
+            actor=actors.spawn_actor_from_class(cls,pos)
+            if not actor:
+                raise RuntimeError(f"Could not place interior {path}")
+            actor.set_editor_property("tags",[*actor.tags,unreal.Name(tag)])
+        actor.set_actor_location_and_rotation(pos,unreal.Rotator(yaw=info["yaw_degrees"]),False,False)
+    remove_generated(*previous_layouts)
+    report=root/"Saved"/"WorldBake"/"building-shells.json"
+    report.write_text(json.dumps(shells,indent=2),encoding="utf-8")
 
     parcel_tags = {"CrossroadsInfill_"+lot["id"]+"_base" for lot in plan["city_lots"]}
     missing = parcel_tags - touched_infill

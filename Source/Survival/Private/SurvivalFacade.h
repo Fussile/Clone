@@ -17,7 +17,7 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "City")
     void FitPanels(UStaticMesh* PanelMesh, double WidthCm, double DepthCm, double HeightCm,
-        double GroundHeightCm, double EntranceWidthCm, const TArray<UMaterialInterface*>& Materials);
+        double GroundHeightCm, double EntranceWidthCm, const TArray<UMaterialInterface*>& Materials, bool bBreachedCorner = false);
 
     UFUNCTION(BlueprintCallable, Category = "City")
     void SetStaticInstances(UStaticMesh* InstanceMesh, const TArray<FTransform>& Transforms);

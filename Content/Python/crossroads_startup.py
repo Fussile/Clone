@@ -44,6 +44,8 @@ def prepare_if_needed():
         with path.open("rb") as source:
             for chunk in iter(lambda: source.read(1024 * 1024), b""):
                 digest.update(chunk)
+    for path in sorted((project/"Content/Crossroads/Interiors").glob("BP_*.uasset")):
+        digest.update(path.name.encode())
     for pack in ("CitySampleBuildings", "OvergrownFactoryENV"):
         for path in sorted((project / "Content" / pack).rglob("*.uasset")):
             digest.update(path.relative_to(project).as_posix().encode("utf-8"))

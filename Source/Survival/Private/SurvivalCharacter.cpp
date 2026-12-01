@@ -691,7 +691,8 @@ ASurvivalSupplyCrate* ASurvivalCharacter::FindSupplyCrate(FVector* ImpactPoint) 
         {
             *ImpactPoint = Hit.ImpactPoint;
         }
-        return Cast<ASurvivalSupplyCrate>(Hit.GetActor());
+        auto* Crate = Cast<ASurvivalSupplyCrate>(Hit.GetActor());
+        return Crate && Crate->IsSearchable() ? Crate : nullptr;
     }
     return nullptr;
 }

@@ -6,6 +6,7 @@
 class ASurvivalCharacter;
 class UAnimSequence;
 
+UENUM()
 enum class EEncounterEnemy : uint8 { Walker, Runner, Hound, Toxic };
 
 UCLASS()
@@ -15,6 +16,7 @@ class ASurvivalZombie : public ACharacter
 
 public:
     ASurvivalZombie();
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     static ASurvivalZombie* SpawnOnGround(UWorld& World, const FVector& Around,
         EEncounterEnemy Kind, int32 Stage, bool bHorde);
     bool IsPursuing(const ASurvivalCharacter& Player, double Now) const;
@@ -45,6 +47,7 @@ private:
     double SearchUntil = -1.0;
     double NextSenseTime = 0.0;
     double DetourSide = 1.0;
+    UPROPERTY(Replicated)
     EEncounterEnemy EnemyKind = EEncounterEnemy::Walker;
     int32 StageBonus = 0;
     int32 ContactDamage = 15;

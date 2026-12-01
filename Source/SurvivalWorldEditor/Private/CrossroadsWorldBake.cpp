@@ -284,10 +284,10 @@ bool UCrossroadsWorldBake::CopyLandmarkSkin(AActor* Target, AActor* Source, FVec
     }
 
     const FVector Size = Envelope.GetSize();
-    const FVector Scale(Dimensions.X / Size.X, Dimensions.Y / Size.Y, Dimensions.Z / Size.Z);
+    const FVector Scale(Dimensions.X / Size.X, Dimensions.Y / Size.Y, 1.0);
     const FVector Base(Envelope.GetCenter().X, Envelope.GetCenter().Y, Envelope.Min.Z);
     const double HalfEntry = (EntryWidth * 0.5 + 18.0) / Scale.X;
-    const FBox Opening(FVector(Base.X - HalfEntry, Base.Y + Size.Y * 0.05, Base.Z + 14.0 / Scale.Z),
+    const FBox Opening(FVector(Base.X - HalfEntry, Envelope.Max.Y - 120.0 / Scale.Y, Base.Z + 14.0 / Scale.Z),
         FVector(Base.X + HalfEntry, Envelope.Max.Y + 1.0, Base.Z + EntryHeight / Scale.Z));
     int32 VisibleInstances = 0;
     int32 RemovedInstances = 0;
@@ -339,7 +339,7 @@ bool UCrossroadsWorldBake::CopyLandmarkSkin(AActor* Target, AActor* Source, FVec
         Skin->SetupAttachment(Target->GetRootComponent());
         Skin->SetMobility(EComponentMobility::Static);
         Skin->SetStaticMesh(Group.Component->GetStaticMesh());
-        Skin->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Skin->SetCollisionProfileName(TEXT("BlockAll"));
         Skin->SetCanEverAffectNavigation(false);
         for (int32 Slot = 0; Slot < Group.Component->GetNumMaterials(); ++Slot)
         {

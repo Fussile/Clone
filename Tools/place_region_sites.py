@@ -152,26 +152,12 @@ def precinct_layout(box, door, cache, encounter, sign, key, x, y, floor, palette
     stone, trim, wood = (palette[name] for name in ("classical_civic", "dark_trim", "timber"))
     front = building_shell(box, key+"_precinct", x, y, floor, 24, 17, 4.2, 3.2, stone, trim)
     double_door(door, key+"_entry", "Precinct entrance", x, front-.04, floor, 3.2, 2.35, "petrol")
-    double_door(door, key+"_records_entry", "Records room doors", x, y+2.5, floor, 2.8, 2.3, "petrol")
     box(key+"_badge_band", "Precinct fascia", x, front-.15, floor+2.82, 17, .24, .7, material=trim)
     sign(key+"_sign", name.upper(), x, front-.3, floor+3.26)
     box(key+"_awning", "Precinct portico", x, front-1.3, floor+2.7, 10, 2.6, .25, material=stone)
     for side in (-1, 1):
         box(f"{key}_column_{side}", "Portico column", x+side*4.3, front-2.2,
             floor, .52, .52, 2.7, material=stone)
-        box(f"{key}_office_{side}", "Office divider", x+side*4.2, y-2.3,
-            floor, .2, 6, 3, material=stone)
-        box(f"{key}_rear_partition_{side}", "Records room partition", x+side*6.7, y+2.5,
-            floor, 10.6, .2, 3, material=stone)
-    box(key+"_desk", "Reception desk", x-1.6, y-2.2, floor, 4, .82, 1.05, material=wood)
-    for i in range(5):
-        box(f"{key}_archive_{i}", "Archive shelving", x-8+i*3.6, y+7.65,
-            floor, 2.35, .65, 1.82, material=trim)
-    cache(key+"_medical", "Precinct first-aid cabinet", x-8.5, y-4.5, floor, cloth_amount=5)
-    cache(key+"_records", "Precinct emergency supplies", x+5.6, y+5.7, floor,
-          water_amount=2, dressing_schematic_amount=1)
-    encounter(key+"_watch", "Precinct walker", x+1.3, y-2.5, floor)
-    encounter(key+"_records_walker", "Records room runner", x+7.0, y+5.8, floor, runner=True)
 
 
 def garage_layout(box, door, ramp, cache, encounter, sign, key, x, y, floor, palette):

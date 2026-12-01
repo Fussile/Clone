@@ -162,32 +162,7 @@ def civic(site, medical=False, classroom=False):
         site.window(f"{site.key}_wing_window_{side}", site.x+side*w*.335, front, site.z)
         site.part(f"wing_sill_{side}", "Stone window sill", side*w*.335, front-site.y-.19,
                   .48, min(3.6,w*.27), .36, .15, "concrete")
-        dx = side*w*.246
-        site.part(f"pier_{side}", "Entrance pier", side*w*.18, front-site.y-1.45,
-                  0, .55, .55, 3.45, "classical_civic")
-        span = (0, w/2-.15) if side>0 else (-w/2+.15, 0)
-        site.partition(f"wing_{side}", d*.06, span, dx, 1.55, 3.7,
-                       label="Treatment room door" if medical else "Office door", finish="petrol")
-        if medical:
-            site.bed(f"{site.key}_bed_{side}", "Treatment bed", site.x+dx, site.y+d*.30, site.z)
-        elif classroom:
-            for row in range(2):
-                for column in range(3):
-                    site.furniture(f"{site.key}_student_{side}_{row}_{column}", "Student desk", "desk",
-                                   site.x+dx+(column-1)*1.35, site.y+d*(.21+row*.12), site.z)
-        else:
-            site.part(f"worktables_{side}", "Work tables", dx, d*.22, 0, 3.5, 1.1, .84, "timber")
-        site.part(f"cabinets_{side}", "Wall cabinets", dx, d*.43, 0, 3.3, .58, 1.73, "dark_trim")
-        site.part(f"waiting_{side}", "Waiting area bench", side*w*.37, -d*.24,
-                  0, 2.1, .58, .46, "petrol")
-    site.part("wing_divider", "Interior masonry", 0, d*.28, 0, .22, d*.44, 4.16, site.wall)
-    site.part("cooler", "Water cooler", w*.38, -d*.37, 0, .4, .4, 1.58, "petrol")
-    site.part("reception", "Reception station", -2.5, -d*.13, 0, 2.7, .88, 1.02, "timber")
     site.part("porch", "Entry canopy", 0, front-site.y-.84, 3.42, w*.49, 1.95, .27, "classical_civic")
-    site.storage("wing_case", "Emergency supplies" if medical else "Records desk",
-                 w*.3, d*.37, cloth_amount=4 if medical else 1,
-                 dressing_schematic_amount=int(medical), scavenger_notes_amount=int(not medical))
-    site.walker("room_walker", -w*.24, d*.29)
 
 
 def industrial(site, kind):
@@ -234,40 +209,10 @@ def offices(site, count):
     w, d, storey = site.width*.83, site.depth*.86, 3.45
     front = site.building("_tower", w, d, count*storey, 3.0, finish="petrol")
     site.label(front)
-    shaft = 5.1
-    shaft_x = w/2-shaft/2-.20
-    stair_run = min(d*.67, 14)
-    half = stair_run/2
-    landing = d/2-half-.12
     for i in range(count):
-        z = i*storey
-        if i:
-            site.part(f"floor_{i}", "Walkable upper floor", -shaft/2-.07, 0, z-.23,
-                      w-shaft-.4, d-.24, .23, "concrete")
-            for side in (-1, 1):
-                site.part(f"landing_{i}_{side}", "Stair landing", shaft_x, side*(half+landing/2), z-.23,
-                          shaft+.02, landing, .23, "concrete")
-        if i+1<count:
-            direction = 1 if i%2==0 else -1
-            site.ramp(f"{site.key}_stairs_{i}", "Stairwell ramp", site.x+shaft_x-direction*1.22,
-                      site.y-direction*half, site.y+direction*half, site.z+z, site.z+z+storey,
-                      2.36, site.palette["concrete"])
         for side in (-1, 1):
-            site.part(f"rail_{i}_{side}", "Stairwell guard", shaft_x+side*(shaft/2+.01),
-                      0, z, .10, stair_run-.1, .95, "dark_trim")
-            site.part(f"glass_band_{i}_{side}", "Window band", side*w*.27, -d/2-.035, z+1.03,
-                      w*.26, .08, 1.36, "glazing", collision=False)
-        site.partition(f"suite_{i}", d*.12, (-w/2+.12,w/2-shaft-.3), -w*.24, 1.5,
-                       2.9, z, label="Office suite door", finish="petrol")
-        site.part(f"desk_{i}", "Shelved work station", -w*.28, d*.33, z, 3.3, 1.1, 1.15, "timber")
-        if site.key.endswith("city-towers"):
-            site.scatter(f"{site.key}_floor_{i}", site.x, site.y, site.z+z,
-                         ((-w*.40,-d*.31), (-w*.10,-d*.24), (-w*.14,d*.36), (w*.13,d*.30)),
-                         (17, 9, 9, 4, 47, 14), 96)
-        elif i in (0, count-1):
-            site.storage(f"case_{i}", "Floor supply locker", -w*.13, d*.33, z, water_amount=2, cloth_amount=2)
-    site.walker("lobby_walker", -w*.28, -d*.15)
-    site.walker("upper_walker", -w*.3, -d*.16, (count-1)*storey)
+            site.part(f"glass_band_{i}_{side}", "Window band", side*w*.27, -d/2-.035,
+                      i*storey+1.03, w*.26, .08, 1.36, "glazing", collision=False)
 
 
 def place_site(box, door, ramp, cache, encounter, sign, window, bed, furniture, shell, pair,

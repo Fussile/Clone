@@ -64,6 +64,8 @@ def prepare_region(tools, ground_material, import_asset, make_material, force_st
     world_functions = {"import_asset","make_material","import_surfaces","import_building"}
     shared_recipe = "".join(ast.dump(n) for n in shared.body if isinstance(n,ast.FunctionDef)
                             and n.name in world_functions).encode()
+    # New or removed interior classes need a placement pass. Existing actors follow Blueprint edits.
+    shared_recipe += repr(sorted(p.stem for p in (project/"Content/Crossroads/Interiors").glob("BP_*.uasset"))).encode()
     structure_rev = stage_revision(project, structural_tools, ("CitySampleBuildings","OvergrownFactoryENV"), shared_recipe)
     biome_sources = world_sources/"Biomes"
     biome_rev = stage_revision(project,[tools/"biome_layout.py",tools/"place_biomes.py",

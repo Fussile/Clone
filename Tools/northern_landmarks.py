@@ -62,30 +62,10 @@ def school(key,x,y,z,shell,double_door,door,box,window,sign,furniture,cache,mate
         box(f"{key}_rear_{side}", "Courtyard wall", x+side*24.35, rear, z, 45.3, .24, 4.8, material=brick)
     box(key+"_rear_head", "Courtyard lintel", x,rear,z+2.35,3.4,.24,2.45,material=brick)
     double_door(door,key+"_courtyard_exit","Courtyard exit",x,rear,z,3.4,2.35,"petrol")
-    for row in (-1,1):
-        face = cy+row*2.6
-        for i, dx in enumerate((-34,-13,13,34)):
-            tag = f"{key}_room_{row}_{i}"
-            cx = x+dx
-            for edge in (-1,1):
-                box(f"{tag}_jamb_{edge}", "Classroom corridor wall", cx+edge*5.35,face,z,9.35,.24,3.65,material=brick)
-                box(f"{tag}_side_{edge}", "Teaching room side wall",cx+edge*10,cy+row*9.75,z,.18,14.3,3.65,material=brick)
-            door(tag+"_door","Classroom door",cx,face,z,1.35,2.1)
-            for bank in (-1,1):
-                for desk in range(3):
-                    furniture(f"{tag}_desk_{bank}_{desk}","Pupil desk","desk",cx+bank*4,cy+row*(5.9+desk*3.3),
-                               z)
-            if row==-1:
-                window(tag+"_window",cx,front,z)
+    for i,dx in enumerate((-34,-13,13,34)):
+        window(f"{key}_window_{i}",x+dx,front,z)
     for dx,name,width in ((-26,"Assembly hall",43),(24,"Sports hall",46)):
         tag = key+("_assembly" if dx<0 else "_gym")
         fy = shell(box,tag,x+dx,y+24,z,width,23,7.5,3,brick,concrete)
         double_door(door,tag+"_entry",name+" entrance",x+dx,fy,z,3,2.35,"petrol")
         sign(tag+"_sign",name.upper(),x+dx,fy-.26,z+3.3)
-        if dx<0:
-            box(tag+"_stage","Assembly stage",x+dx,y+31,z,29,6,.7,material=materials["timber"])
-        else:
-            for side in (-1,1):
-                box(f"{tag}_bench_{side}","Gym bench",x+dx+side*19,y+24,z,.6,13,.46,
-                    material=materials["timber"])
-    cache(key+"_office","School office supplies",x-44,cy+7,z,profile="OFFICE")

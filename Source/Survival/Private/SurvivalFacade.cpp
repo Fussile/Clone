@@ -13,7 +13,7 @@ ASurvivalFacade::ASurvivalFacade()
 }
 
 void ASurvivalFacade::FitPanels(UStaticMesh* PanelMesh, double WidthCm, double DepthCm, double HeightCm,
-    double GroundHeightCm, double EntranceWidthCm, const TArray<UMaterialInterface*>& Materials)
+    double GroundHeightCm, double EntranceWidthCm, const TArray<UMaterialInterface*>& Materials, bool bBreachedCorner)
 {
 #if WITH_EDITOR
     Modify();
@@ -22,6 +22,7 @@ void ASurvivalFacade::FitPanels(UStaticMesh* PanelMesh, double WidthCm, double D
     Panels->ClearInstances();
     Panels->EmptyOverrideMaterials();
     Panels->SetStaticMesh(PanelMesh);
+    Panels->SetCollisionProfileName(TEXT("BlockAll"));
     for (int32 Slot = 0; Slot < Materials.Num(); ++Slot)
     {
         Panels->SetMaterial(Slot, Materials[Slot]);
@@ -40,7 +41,7 @@ void ASurvivalFacade::FitPanels(UStaticMesh* PanelMesh, double WidthCm, double D
     const bool bWideX = Size.X >= Size.Y;
     const double ModuleWidth = FMath::Max(Size.X, Size.Y);
     const double Thickness = FMath::Min(Size.X, Size.Y);
-    const int32 Rows = FMath::Max(1, FMath::RoundToInt32((HeightCm - GroundHeightCm) / Size.Z));
+    const int32 Rows = FMath::Max(1, FMath::RoundToInt32((HeightCm - GroundHeightCm) / 365.));
     const double RowHeight = (HeightCm - GroundHeightCm) / Rows;
     TArray<FTransform> Instances;
     for (int32 Face = 0; Face < 4; ++Face)
@@ -69,7 +70,7 @@ void ASurvivalFacade::FitPanels(UStaticMesh* PanelMesh, double WidthCm, double D
         if (Face == 0)
         {
             AddBays(-Span * 0.5, -EntranceWidthCm * 0.5, 0, GroundHeightCm);
-            AddBays(EntranceWidthCm * 0.5, Span * 0.5, 0, GroundHeightCm);
+            AddBays(EntranceWidthCm * 0.5, Span * 0.5 - (bBreachedCorner ? 300. : 0.), 0, GroundHeightCm);
         }
         else
         {

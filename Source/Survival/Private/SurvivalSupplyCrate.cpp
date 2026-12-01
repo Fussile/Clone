@@ -278,7 +278,7 @@ void ASurvivalSupplyCrate::PopulateSlots(const FSurvivalLoot& Loot)
 
 bool ASurvivalSupplyCrate::FinishSearch(int32 GameStage)
 {
-    if (!HasAuthority() || !bWorldPresent || bWasSearched) return false;
+    if (!bSearchable || !HasAuthority() || !bWorldPresent || bWasSearched) return false;
     FRandomStream Random(LootSeed);
     Random.RandRange(1, 100); // Match the occupancy draw at the start of this loot cycle.
     PopulateSlots(GetAuthoredLoot());

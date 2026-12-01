@@ -102,6 +102,7 @@ public:
     const TArray<FSurvivalLootSlot>& GetSlots() const { return State.Slots; }
     int32 GetLootRevision() const { return LootRevision; }
     int32 GetLootSeed() const { return LootSeed; }
+    bool IsSearchable() const { return bSearchable; }
     bool HasBeenSearched() const { return bWasSearched; }
     bool IsDroppedLoot() const { return bDropped; }
     bool IsDepleted() const
@@ -171,6 +172,9 @@ private:
 
     UPROPERTY(EditAnywhere, Category = "Scavenging", meta = (ClampMin = "1"))
     float MaxHealth = 60.0f;
+
+    UPROPERTY(EditAnywhere, Category = "Scavenging")
+    bool bSearchable = true;
 
     UPROPERTY(ReplicatedUsing = OnRep_WorldPresence)
     bool bWorldPresent = true;

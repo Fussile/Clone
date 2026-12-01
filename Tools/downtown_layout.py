@@ -253,16 +253,25 @@ def stamp_city(lots, blockers, box, facade, prop, door, cache, furnishing, tower
 
         height = lot["levels"]*3.65
         wall = "classical_civic" if style == "StoneFacade" else "modern"
+        shell_only = lot["levels"] >= 5
+        # A few damaged corners alternate with intact street frontages.
+        breach = shell_only and sum(map(ord,lot["id"])) % 4 == 0
         # Make the street-level recessed foyer reachable through a real door.
         for side in (-1, 1):
             slab(f"_foyer_{side}", "Foyer side wall", side*(w/2-.13), 0,
                  z, .26, d, 3.24, wall)
-            u = side*(w+1.75)/4
+            gap = 3. if breach and side==1 else 0.
+            u = side*(w+1.75)/4-gap/2
             slab(f"_front_{side}", "Retail display backing", u, -d/2+.22,
-                 z, (w-1.75)/2, .42, 3.24, wall)
+                 z, (w-1.75)/2-gap, .42, 3.24, wall)
         door(key+"_foyer_door", "Lobby door", *point(0,-d/2), z, 1.75, 2.35, yaw=yaw)
         slab("_lintel", "Lobby door lintel", 0, -d/2+.22, z+2.35, 1.75, .42, .89, wall)
         slab("_rear_wall", "Service wall", 0, d/2-.14, z, w, .28, 3.24, wall)
+        if shell_only:
+            # Leave a weather-tight shell and the street entrance for authored interiors.
+            slab("_roof_cap", "Roof", 0, 0, z+height, w, d, .22, "dark_trim")
+            facade(key+"_panels", style, x,y,z,w,d,height,yaw,3.65,1.75,breach=breach)
+            continue
         tower(key, x, y, z, yaw, wall, tower_interior(w, d, lot["levels"], lot["facade"]))
 
         # Fit the ground-floor program ahead of the rear stair landings.
