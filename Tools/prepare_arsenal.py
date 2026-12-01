@@ -47,7 +47,7 @@ def import_rig(source, directory, clips):
     animations = sorted((obj for obj in objects.values() if isinstance(obj, unreal.AnimSequence)), key=lambda obj: obj.get_path_name())
     if directory.endswith("/Unified") and (len(rigs) != 1 or len(animations) != 1):
         raise RuntimeError(f"Expected one combined rig and take in {directory}, found {len(rigs)} and {len(animations)}")
-    if directory.endswith("/Actions") and (len(rigs) != 1 or len(animations) != len(clips)):
+    if directory.endswith(("/Actions","/SightActions")) and (len(rigs) != 1 or len(animations) != len(clips)):
         raise RuntimeError(f"Expected one held rig and {len(clips)} actions in {directory}")
     if not rigs:
         raise RuntimeError(f"No skeletal mesh imported from {source.name}")
@@ -184,9 +184,13 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
     unpack = runpy.run_path(str(tools / "unpack_firearm.py"))["unpack"]
 
     def rig_dir(name):
+        if name in portable and name != "Python357":
+            return f"{dest}/{name}/SightActions"
+        if name == "ScrapRifle":
+            return f"{dest}/{name}/CombinedArms"
         if name in portable:
             return f"{dest}/{name}/Actions"
-        if name in ("Sidearm", "ScrapRifle", "Sniper"):
+        if name in ("Sidearm", "Sniper"):
             return f"{dest}/{name}/FittedArms"
         return f"{dest}/{name}/HeldHands" if name=="Makarov" else f"{dest}/{name}/PlayerArms"
 
@@ -227,21 +231,22 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
                     del node["mesh"]
                     node.pop("skin", None)
         section_tools["split_props"](model, binary, name, view=True)
-        if name == "Makarov":
-            # Both mesh nodes have the same parent, identity transform and skin.
-            # A single mesh prevents Interchange assigning Rig0 to the pistol alone.
-            prop, hands = [node for node in model["nodes"] if "mesh" in node]
-            if prop["skin"] != hands["skin"] or any(k in n for n in (prop,hands) for k in ("matrix","translation","rotation","scale")):
-                raise ValueError("Makarov grip and receiver must share bind space")
-            mesh = model["meshes"][prop["mesh"]]
-            mesh["primitives"].extend(model["meshes"][hands.pop("mesh")]["primitives"])
-            hands.pop("skin")
-            prop["mesh"] = 0
-            model["meshes"] = [mesh]
+        if name in ("Makarov","ScrapRifle"):
+            # Keep the weapon and fitted arms on the same imported skeletal mesh.
+            nodes = [node for node in model["nodes"] if "mesh" in node]
+            parent = next(node for node in model["nodes"] if model["nodes"].index(nodes[0]) in node.get("children",[]))
+            if any(node["skin"] != nodes[0]["skin"] or model["nodes"].index(node) not in parent["children"]
+                   or any(k in node for k in ("matrix","translation","rotation","scale")) for node in nodes):
+                raise ValueError(f"{name} parts must share one bind space")
+            primitives = [p for node in nodes for p in model["meshes"][node["mesh"]]["primitives"]]
+            for node in nodes[1:]:
+                del node["mesh"],node["skin"]
+            nodes[0]["mesh"] = 0
+            model["meshes"] = [{"name":name,"primitives":primitives}]
         joint_name = "Body_015" if name == "Makarov" else "Body_057"
         joint = next(i for i, node in enumerate(model["nodes"]) if node.get("name") == joint_name)
         markers = ((0,.056,-.06), (0,.056,.10), (0,.077,-.06)) if name == "Makarov" else (
-            (0,.055,-.11), (0,.055,.74), (0,.11,-.11))
+            (0,.055,-.11), (0,.055,.74), (-.0035,.144,.12))
         for marker, point in zip(("GunRear", "GunFront", "GunTop"), markers):
             glb["add_sight"](model, binary, joint, marker, point)
         binary.extend(bytes(-len(binary) % 4))
@@ -251,7 +256,7 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
         import_rig(rig, directory, clips)
 
     def geometry_dir(name):
-        suffix = "BareSurface" if name in ("AK12", "MP7", "Scorpion") else "UnifiedSurface" if name in portable else "WeaponSurface" if name == "Makarov" else "Assembly/Geometry"
+        suffix = "SightSurface" if name in ("AK12","HK416","MP7","Scorpion","ScrapRifle") else "UnifiedSurface" if name in portable else "WeaponSurface" if name == "Makarov" else "Assembly/Geometry"
         return f"{dest}/{name}/{suffix}"
 
     def prepare_world(name):

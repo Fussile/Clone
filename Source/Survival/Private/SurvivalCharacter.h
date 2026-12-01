@@ -22,6 +22,7 @@ class UCameraComponent;
 class USceneCaptureComponent2D;
 class UTextureRenderTarget2D;
 class USkeletalMeshComponent;
+class UMeshComponent;
 class UStaticMeshComponent;
 class USpotLightComponent;
 class USpringArmComponent;
@@ -134,6 +135,14 @@ private:
     TArray<TObjectPtr<UStaticMeshComponent>> AttachmentMeshes;
     UPROPERTY()
     TArray<TObjectPtr<USpotLightComponent>> AttachmentLights;
+    TWeakObjectPtr<UMeshComponent> LensParent;
+    FVector LocalLensCenter = FVector::ZeroVector;
+    double LensRadiusCm = 0.;
+    FQuat RifleHipRotation = FQuat::Identity;
+    FQuat RifleSightRotation = FQuat::Identity;
+    bool bAlignIronRotation = false;
+    void AlignLens(float Blend, double Relief);
+    void UpdateScopeCapture(float Blend, bool bVariable);
     bool bHighOpticZoom = false;
     void RefreshAttachments();
     FTransform AttachmentOffset(int32 Model,int32 Mod) const;
@@ -213,8 +222,9 @@ public:
     bool IsAimingRifle() const;
     float GetScopeBlend() const
     {
-        return !bThirdPerson && !bBuildMode && !bInventoryOpen && HealthPoints > 0 && IsRifleSelected() ? ScopeBlend : 0.0f;
+        return !bThirdPerson && !bBuildMode && !bInventoryOpen && HealthPoints > 0 && (IsRifleSelected() || GetHotbarItem(ActiveHotbarSlot)==ESurvivalItem::Crossbow) ? ScopeBlend : 0.0f;
     }
+    bool GetLensAperture(FVector& Center, FVector& Rim) const;
     UTextureRenderTarget2D* GetScopeTexture() const;
     bool HasSidearm() const { return bHasSidearm; }
     int32 GetLivingNightHorde() const;

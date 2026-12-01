@@ -2,6 +2,8 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Canvas.h"
+#include "CanvasItem.h"
+#include "TextureResource.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
@@ -234,40 +236,41 @@ void ASurvivalHUD::DrawRifleScope(const ASurvivalCharacter& Character, float Cen
         return;
     }
 
-    // Cross through black so the off-axis animated eyepiece never competes with the lens.
-    DrawRect(FLinearColor(0.008f, 0.009f, 0.01f, FMath::SmoothStep(0.0f, 0.5f, Blend)),
-        0.0f, 0.0f, Canvas->SizeX, Canvas->SizeY);
-    const float Opacity = FMath::SmoothStep(0.5f, 1.0f, Blend);
-    if (Opacity <= 0.0f)
+    FVector Eye, Edge;
+    if (!Character.GetLensAperture(Eye,Edge)) return;
+    const FVector Screen = Project(Eye);
+    const FVector ScreenEdge = Project(Edge);
+    if (Screen.Z <= 0.f) return;
+    CenterX = Screen.X;
+    CenterY = Screen.Y;
+    const float Opacity = FMath::SmoothStep(0.f,1.f,Blend);
+    const float Radius = FVector::Dist2D(Screen,ScreenEdge);
+    if (Radius < 1.f) return;
+    if (!Lens->GetResource()) return;
+    constexpr int32 Segments = 64;
+    TArray<FCanvasUVTri> Disc;
+    Disc.Reserve(Segments);
+    const FVector2D Origin(CenterX,CenterY);
+    const FVector2D UVCenter(.5,.5);
+    FVector2D Previous(1.,0.);
+    const FLinearColor Tint(Opacity,Opacity,Opacity,1.f);
+    for (int32 Index=1; Index<=Segments; ++Index)
     {
-        return;
+        const double Angle = 2.*PI*Index/Segments;
+        const FVector2D Next(FMath::Cos(Angle),FMath::Sin(Angle));
+        auto& Tri = Disc.AddDefaulted_GetRef();
+        Tri.V0_Pos = Origin;
+        Tri.V1_Pos = Origin + Previous*Radius;
+        Tri.V2_Pos = Origin + Next*Radius;
+        Tri.V0_UV = UVCenter;
+        Tri.V1_UV = UVCenter + Previous*.5;
+        Tri.V2_UV = UVCenter + Next*.5;
+        Tri.V0_Color = Tri.V1_Color = Tri.V2_Color = Tint;
+        Previous = Next;
     }
-    const float Radius = FMath::Min(Canvas->SizeX, Canvas->SizeY) * 0.45f * FMath::Lerp(0.78f, 1.0f, Opacity);
-    const float Diameter = Radius * 2.0f;
-    // Draw only the circular portion of the magnified capture.
-    constexpr int32 Strips = 96;
-    for (int32 Index = 0; Index < Strips; ++Index)
-    {
-        const float V = static_cast<float>(Index) / Strips;
-        const float Center = (V + 0.5f / Strips) * 2.0f - 1.0f;
-        const float HalfWidth = Radius * FMath::Sqrt(FMath::Max(0.0f, 1.0f - Center * Center));
-        DrawTexture(Lens, CenterX - HalfWidth, CenterY - Radius + V * Diameter, HalfWidth * 2.0f,
-            Diameter / Strips + 0.25f, 0.5f - HalfWidth / Diameter, V, HalfWidth * 2.0f / Diameter,
-            1.0f / Strips, FLinearColor(Opacity, Opacity, Opacity, 1.0f), BLEND_Opaque);
-    }
-    const auto Ring = [this, CenterX, CenterY](float R, const FLinearColor& Color, float Thickness)
-    {
-        FVector2D Previous(CenterX + R, CenterY);
-        for (int32 Step = 1; Step <= 96; ++Step)
-        {
-            const float Angle = 2.0f * PI * Step / 96.0f;
-            const FVector2D Point(CenterX + R * FMath::Cos(Angle), CenterY + R * FMath::Sin(Angle));
-            DrawLine(Previous.X, Previous.Y, Point.X, Point.Y, Color, Thickness);
-            Previous = Point;
-        }
-    };
-    Ring(Radius + 7.0f, FLinearColor(0.012f, 0.015f, 0.018f, Opacity), 18.0f);
-    Ring(Radius + 15.0f, FLinearColor(0.19f, 0.20f, 0.20f, Opacity * .75f), 1.25f);
+    FCanvasTriangleItem LensDisc(Disc,Lens->GetResource());
+    LensDisc.BlendMode = SE_BLEND_Opaque;
+    Canvas->DrawItem(LensDisc);
     const FLinearColor Reticle(0.018f, 0.022f, 0.021f, Opacity);
     const float Span = Radius * .80f;
     DrawLine(CenterX - Span, CenterY, CenterX + Span, CenterY, Reticle, 1.3f);

@@ -86,7 +86,7 @@ void ASurvivalCharacter::UpdateAttachmentFitting()
         do { FitMod=(FitMod+Cycle+WeaponModCount)%WeaponModCount; } while (!HasArt(FitModel,FitMod));
         RefreshAttachments(); return;
     }
-    const FVector Step(int32(Press(EKeys::PageUp))-int32(Press(EKeys::PageDown)),
+    const FVector Step(int32(Press(EKeys::Equals))-int32(Press(EKeys::Hyphen)),
         int32(Press(EKeys::Right))-int32(Press(EKeys::Left)),int32(Press(EKeys::Up))-int32(Press(EKeys::Down)));
     const bool bReset=Press(EKeys::Home);
     if (!bReset && Step.IsZero()) return;
@@ -109,6 +109,6 @@ FString ASurvivalCharacter::AttachmentFitSummary() const
     if (FitModel==INDEX_NONE) return {};
     const FTransform T=AttachmentOffset(FitModel,FitMod);
     const FVector P=T.GetTranslation(); const FRotator R=T.Rotator();
-    return FString::Printf(TEXT("%s  /  %s\nPosition (cm)   %.2f   %.2f   %.2f     Rotation (roll/pitch/yaw)   %.2f   %.2f   %.2f\n[  ]  previous/next     Arrows  right/up     PgUp/PgDn  forward/back\nCtrl  rotate     Shift  fine     Home  reset this fit     Enter  save all     F7  exit/discard\n%s"),
+    return FString::Printf(TEXT("%s  /  %s\nPosition (cm)   %.2f   %.2f   %.2f     Rotation (roll/pitch/yaw)   %.2f   %.2f   %.2f\n[  ]  previous/next     Arrows  right/up     =/minus  forward/back\nCtrl  rotate     Shift  fine     Home  reset this fit     Enter  save all     F7  exit/discard\n%s"),
         Arsenal[FitModel].Label,WeaponMods[FitMod].Name,P.X,P.Y,P.Z,R.Roll,R.Pitch,R.Yaw,*FitStatus);
 }

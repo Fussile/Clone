@@ -115,6 +115,15 @@ def split_props(model, binary, name, view=False):
                     elif label.startswith("grip_"): fixed = 0
                     elif not label.startswith("rifle_"): fixed = 1
                 roles = part_numbers(points, faces, axis, up, name in ("Python357", "Makarov"), fixed)
+            if name == "ScrapRifle":
+                if label == "sight_other_0":
+                    roles = [5] * len(faces)
+                elif view and label == "rifle_other_0":
+                    # The four islands share UV triangles with the world model's Sight_Other_0.
+                    for island, group in enumerate(islands(points,faces)):
+                        if island in (5,6,7,8):
+                            for face in group:
+                                roles[face] = 5
             if name == "Python357" and label.startswith("revolver_"):
                 # The world prop has separate grip panels, cylinder and barrel shroud.
                 for island, group in enumerate(islands(points, faces)):

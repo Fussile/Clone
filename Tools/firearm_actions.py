@@ -197,10 +197,18 @@ def strip_staged_geometry(name, doc, binary, world, world_binary, islands):
     def gun_primitives(model):
         return [p for p in model["meshes"][0]["primitives"]
                 if model["materials"][p["material"]]["name"].startswith("GunPart")]
+    # Primitive and welded-island indices in the shipped paired geometry bakes.
+    irons = {
+        "HK416": {2:{11,12,13,14,15},4:{0,1},5:{0},6:{0,1,2,3}},
+        "AK12": {1:{5,7,13},7:set(range(7))},
+        "MP7": {6:set(range(2,7)),7:{0,1,2,15,16,17}},
+        "Scorpion": {1:{2,3,4,6,7}},
+    }.get(name,{})
     remove = []
     for target, source in zip(gun_primitives(doc),gun_primitives(world),strict=True):
         label = world["materials"][source["material"]]["name"]
-        if not ((name=="AK12" and label=="GunPart3_ak12_001") or
+        sight_groups = irons.get(next(i for i,p in enumerate(world["meshes"][0]["primitives"]) if p is source),set())
+        if not sight_groups and not ((name=="AK12" and label=="GunPart3_ak12_001") or
                 (name=="MP7" and label in ("GunPart1_slot_2","GunPart2_slot_2")) or
                 (name=="Scorpion" and label=="GunPart3_CZScorpion")):
             continue
@@ -210,7 +218,11 @@ def strip_staged_geometry(name, doc, binary, world, world_binary, islands):
         points = values(world,world_binary,source["attributes"]["POSITION"])
         faces = [tuple(v for (v,) in indices[i:i+3]) for i in range(0,len(indices),3)]
         keep = []
-        for group in islands(points,faces):
+        sight = []
+        for index,group in enumerate(islands(points,faces)):
+            if index in sight_groups:
+                sight.extend(group)
+                continue
             coords = [points[v] for i in group for v in faces[i]]
             # Donor MP7 has a tube optic with solid lens caps and a suppressor.
             # AK and EVO have a second magazine parked away from the gun.
@@ -221,6 +233,12 @@ def strip_staged_geometry(name, doc, binary, world, world_binary, islands):
                 name=="AK12" and max(p[2] for p in coords)<-.08):
                 continue
             keep.extend(group)
+        if sight:
+            original = doc["materials"][target["material"]]
+            material = len(doc["materials"])
+            doc["materials"].append({**original,"name":"IronSight_"+original["name"]})
+            sight_indices = append(doc,binary,[(v,) for i in sorted(sight) for v in faces[i]],"SCALAR",True)
+            doc["meshes"][0]["primitives"].append({**target,"material":material,"indices":sight_indices})
         if not keep:
             remove.append(target)
         elif len(keep)<len(faces):

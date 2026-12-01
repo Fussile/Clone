@@ -66,7 +66,7 @@ UStaticMesh* FirearmWorldMesh(int32 Model)
 {
     if (Model < 0 || Model >= UE_ARRAY_COUNT(Arsenal)) return nullptr;
     const TCHAR* AssetName = Model == 0 ? TEXT("Sidearm") : Model == 1 ? TEXT("Sniper") : Arsenal[Model].Asset;
-    const TCHAR* Directory = IsFieldWeapon(Arsenal[Model].Family) ? TEXT("FieldHands") : Model == 5 || Model == 7 || Model == 8 ? TEXT("BareSurface") :
+    const TCHAR* Directory = IsFieldWeapon(Arsenal[Model].Family) ? TEXT("FieldHands") : Model >= 4 && Model <= 8 ? TEXT("SightSurface") :
         Model == 3 || Model >= 5 ? TEXT("UnifiedSurface") :
         Model == 2 ? TEXT("WeaponSurface") : TEXT("Assembly/Geometry");
     const FString Path = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/World.World"), AssetName, Directory);
@@ -1346,6 +1346,7 @@ void ASurvivalCharacter::UpdateFirearmModel()
         CurrentRifleAnimation = nullptr;
         RifleAnimationPhase = INDEX_NONE;
     }
+    bAlignIronRotation = false;
     HeldWeaponSurface->SetStaticMesh(nullptr);
     const auto UseStaticSurface = [&]
     {
@@ -1402,8 +1403,8 @@ void ASurvivalCharacter::UpdateFirearmModel()
     }
     const auto Path = [Model](const TCHAR* Name)
     {
-        const TCHAR* Folder = Model == 3 || Model >= 5 ? TEXT("Actions") :
-            Model == 4 ? TEXT("FittedArms") : TEXT("HeldHands");
+        const TCHAR* Folder = Model >= 5 ? TEXT("SightActions") : Model == 3 ? TEXT("Actions") :
+            Model == 4 ? TEXT("CombinedArms") : TEXT("HeldHands");
         return FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/%s.%s"), Arsenal[Model].Asset, Folder, Name, Name);
     };
     auto* Rig = LoadObject<USkeletalMesh>(nullptr, *Path(TEXT("Rig0")), nullptr, LOAD_NoWarn);
@@ -1468,9 +1469,15 @@ void ASurvivalCharacter::UpdateFirearmModel()
             FVector AimPose = FVector(bPistol ? 42 : 16, 0, 0) - Alignment.RotateVector(Top * FitScale);
             if (bAutomatic)
             {
-                // Heights above GunRear in the aligned frame of each bare mesh.
-                const double SightHeight = Model == 5 ? 4.4 : Model == 6 ? 5.8 : Model == 7 ? 3.4 : 5.9;
-                AimPose = FVector(42, 0, -SightHeight) - Alignment.RotateVector(Rear * FitScale);
+                // Rear aperture and front post in the ready-pose mesh frame, in cm.
+                const FVector Apertures[] = {{-4.1,-.20,4.07},{8.3,.15,6.05},{.5,-.13,3.70},{2.45,.11,6.42}};
+                const FVector Posts[] = {{49.1,-.20,4.50},{48.75,.15,6.00},{23.0,-.10,3.49},{27.05,.14,6.50}};
+                const FVector Aperture = Apertures[Model-5];
+                const FQuat Level = FRotationMatrix::MakeFromXZ(Posts[Model-5]-Aperture,FVector::UpVector).ToQuat().Inverse();
+                RifleHipRotation = Alignment;
+                RifleSightRotation = Level * Alignment;
+                bAlignIronRotation = true;
+                AimPose = FVector(24,0,0) - Level.RotateVector(Alignment.RotateVector(Rear * FitScale) + Aperture);
             }
             View->SetRelativeTransform(FTransform(Alignment, HipPose, FVector(FitScale)));
             if (bPistol)
@@ -1617,7 +1624,7 @@ bool ASurvivalCharacter::IsAimingRifle() const
 {
     return !MountedBike && bAimHeld && (RifleHold || HeldWeaponSurface->GetStaticMesh()) && bHasRifle && GetWeaponAssembly(ESurvivalItem::Rifle).IsComplete() && IsRifleSelected() && !bThirdPerson
         && !bBuildMode && !bInventoryOpen && !IsRifleReloading() && HealthPoints > 0
-        && (EquippedFirearm != 1 || GetWorld()->GetTimeSeconds() >= RifleReadyAt);
+        && ((EquippedFirearm != 1 && EquippedFirearm != 4) || GetWorld()->GetTimeSeconds() >= RifleReadyAt);
 }
 
 void ASurvivalCharacter::UpdateSidearmSightAlignment()
@@ -1655,7 +1662,7 @@ void ASurvivalCharacter::UpdateWeaponAim(float DeltaSeconds)
     const bool bPistolAiming = IsAimingSidearm() && !bHipShotPlaying;
     const bool bThermal = HasWeaponMod(GetHotbarItem(ActiveHotbarSlot), ThermalSight) || HasWeaponMod(GetHotbarItem(ActiveHotbarSlot), IRSight);
     const bool bMagnified = bThermal || HasWeaponMod(ESurvivalItem::Rifle, FactoryScope) || HasWeaponMod(ESurvivalItem::Rifle, VariableScope) || HasWeaponMod(ESurvivalItem::Rifle, IRSight);
-    const bool bScopeAiming = bMagnified && IsAimingRifle() && IsLocallyControlled() && GetWorld()->GetTimeSeconds() >= RifleReadyAt;
+    const bool bScopeAiming = bMagnified && IsAimingRifle() && IsLocallyControlled();
     const float PreviousAim = AimBlend;
     AimBlend = FMath::FInterpConstantTo(AimBlend, bPistolAiming ? 1.0f : 0.0f, DeltaSeconds, 7.0f);
     ScopeBlend = FMath::FInterpConstantTo(ScopeBlend, bScopeAiming ? 1.0f : 0.0f, DeltaSeconds, 6.0f);
@@ -1670,8 +1677,7 @@ void ASurvivalCharacter::UpdateWeaponAim(float DeltaSeconds)
     ScopeCapture->PostProcessSettings.ColorSaturation = FVector4(0,0,0,1);
     ScopeCapture->PostProcessSettings.bOverride_ColorContrast = bThermal;
     ScopeCapture->PostProcessSettings.ColorContrast = FVector4(1.3,1.3,1.3,1);
-    ScopeCapture->FOVAngle = bVariable ? (bHighOpticZoom ? 6.f : 15.f) : 20.f;
-    FirstPersonCamera->SetFieldOfView(90.0f - (bVariable ? (bHighOpticZoom ? 65.f : 40.f) : 16.f) * PistolAlpha - 6.0f * RifleAlpha);
+    FirstPersonCamera->SetFieldOfView(90.0f - (bVariable ? (bHighOpticZoom ? 65.f : 40.f) : 16.f) * PistolAlpha);
     if (bViewmodelReady && (AimBlend > 0.0f || PreviousAim > 0.0f))
     {
         // Track the idle pose. Leave the last alignment in place during recoil.
@@ -1698,6 +1704,8 @@ void ASurvivalCharacter::UpdateWeaponAim(float DeltaSeconds)
     if (RifleHold)
     {
         RifleADS = FMath::FInterpConstantTo(RifleADS, IsAimingRifle() ? 1.f : 0.f, DeltaSeconds, 6.f);
+        if (bAlignIronRotation)
+            RifleViewmodel->SetRelativeRotation(FQuat::Slerp(RifleHipRotation,RifleSightRotation,RifleADS));
         FVector Pose = FMath::Lerp(RifleHip, RifleAim, RifleADS);
         if (!RifleReload && IsRifleReloading())
         {
@@ -1710,23 +1718,55 @@ void ASurvivalCharacter::UpdateWeaponAim(float DeltaSeconds)
         RifleCameraPose = Pose;
         RifleViewmodel->SetRelativeLocation(Pose);
     }
-    if (!bThirdPerson && !bInventoryOpen && IsRifleSelected() && (bScopeAiming || ScopeBlend > 0.0f))
+    if (!bMagnified && IsRifleSelected() && HasWeaponMod(ESurvivalItem::Rifle,ReflexSight))
+        AlignLens(RifleADS,28.);
+    UpdateScopeCapture(RifleAlpha,bVariable);
+}
+
+bool ASurvivalCharacter::GetLensAperture(FVector& Center, FVector& Rim) const
+{
+    if (!LensParent.IsValid() || LensRadiusCm <= 0.) return false;
+    Center = LensParent->GetComponentTransform().TransformPosition(LocalLensCenter);
+    Rim = Center + FirstPersonCamera->GetRightVector() * LensRadiusCm;
+    return true;
+}
+
+void ASurvivalCharacter::AlignLens(float Blend, double Relief)
+{
+    FVector Center, Rim;
+    if (Blend <= 0.f || !GetLensAperture(Center,Rim)) return;
+    // The authored pose is reapplied before this correction each frame.
+    const FVector Desired = FirstPersonCamera->GetComponentTransform().TransformPosition(FVector(Relief,0,0));
+    const FVector Shift = WeaponSwayRoot->GetComponentTransform().InverseTransformVector(Desired-Center)*Blend;
+    UMeshComponent* View = LensParent.Get();
+    if (View != HeldWeaponSurface.Get() && View != RifleViewmodel.Get())
+        View = Cast<UMeshComponent>(View->GetAttachParent());
+    if (View != HeldWeaponSurface.Get() && View != RifleViewmodel.Get()) return;
+    View->SetRelativeLocation(View->GetRelativeLocation()+Shift);
+    RifleCameraPose = RifleViewmodel->GetRelativeLocation();
+}
+
+void ASurvivalCharacter::UpdateScopeCapture(float Blend, bool bVariable)
+{
+    if (Blend <= 0.f || !IsLocallyControlled() || !LensParent.IsValid()) return;
+    const double Relief = FMath::Max(double(GNearClippingPlane)+2., LensRadiusCm*3.2);
+    AlignLens(Blend, Relief);
+    const double Zoom = bVariable ? (bHighOpticZoom ? 8. : 3.) : 4.;
+    ScopeCapture->FOVAngle = FMath::RadiansToDegrees(2.*FMath::Atan(LensRadiusCm/(Relief*Zoom)));
+    if (!ScopeTexture)
     {
-        if (!ScopeTexture)
+        ScopeTexture = NewObject<UTextureRenderTarget2D>(this);
+        ScopeTexture->ClearColor = FLinearColor::Black;
+        ScopeTexture->InitCustomFormat(768, 768, PF_B8G8R8A8, false);
+        ScopeCapture->TextureTarget = ScopeTexture;
+        ScopeCapture->HiddenActors.AddUnique(this);
+        if (Sidearm)
         {
-            ScopeTexture = NewObject<UTextureRenderTarget2D>(this);
-            ScopeTexture->ClearColor = FLinearColor::Black;
-            ScopeTexture->InitCustomFormat(768, 768, PF_B8G8R8A8, false);
-            ScopeCapture->TextureTarget = ScopeTexture;
-            ScopeCapture->HideActorComponents(this, true);
-            if (Sidearm)
-            {
-                ScopeCapture->HideActorComponents(Sidearm.Get(), false);
-            }
+            ScopeCapture->HideActorComponents(Sidearm.Get(), false);
         }
-        ScopeCapture->SetWorldRotation(WeaponAimDirection().Rotation());
-        ScopeCapture->CaptureSceneDeferred();
     }
+    ScopeCapture->SetWorldRotation(WeaponAimDirection().Rotation());
+    ScopeCapture->CaptureSceneDeferred();
 }
 
 void ASurvivalCharacter::StartReload()
@@ -1862,22 +1902,26 @@ void ASurvivalCharacter::UpdateFieldPresentation(ESurvivalItem Weapon, float Del
     if (!bPlayable) FieldDrawAt = -1;
     const bool bAim = bPlayable && bAimHeld && !bThirdPerson && Weapon != ESurvivalItem::Knife;
     RifleADS = FMath::FInterpConstantTo(RifleADS, bAim ? 1.f : 0.f, DeltaSeconds, 6.f);
-    AimBlend = ScopeBlend = 0.f;
+    AimBlend = 0.f;
+    ScopeCapture->PostProcessSettings.bOverride_ColorContrast = false;
+    ScopeCapture->PostProcessSettings.bOverride_ColorSaturation = false;
     const bool bVariable = HasWeaponMod(Weapon, VariableScope);
     if (const auto* PC = Cast<APlayerController>(Controller); bAim && bVariable && PC && PC->WasInputKeyJustPressed(EKeys::Z))
         bHighOpticZoom = !bHighOpticZoom;
-    const float Zoom = bVariable ? (bHighOpticZoom ? 58.f : 34.f) :
+    ScopeBlend = bVariable && IsLocallyControlled() ? RifleADS : 0.f;
+    const float Zoom = bVariable ? 0.f :
         HasWeaponMod(Weapon, BowSight) || HasWeaponMod(Weapon, ReflexSight) ? 19.f : 7.f;
     FirstPersonCamera->SetFieldOfView(90.f - Zoom * RifleADS);
     if (HeldWeaponSurface->GetStaticMesh())
         HeldWeaponSurface->SetRelativeLocation(FMath::Lerp(HeldSurfaceHip,HeldSurfaceAim,RifleADS));
-    if (!RifleHold) return;
+    if (!RifleHold) { UpdateScopeCapture(ScopeBlend,bVariable); return; }
     RifleViewmodel->SetRelativeLocation(FMath::Lerp(RifleHip,RifleAim,RifleADS));
     const double Now = GetWorld()->GetTimeSeconds();
     const double Phase = Weapon == ESurvivalItem::Knife || Weapon == ESurvivalItem::Crossbow
         ? (FieldActionAt >= 0 && Now < FieldReadyAt ? (Now - FieldActionAt) / (FieldReadyAt - FieldActionAt) : 0.)
         : FieldDrawFraction();
     RifleViewmodel->SetPosition(RifleHold->GetPlayLength() * static_cast<float>(Phase), false);
+    UpdateScopeCapture(ScopeBlend,bVariable);
 }
 
 void ASurvivalCharacter::UseFieldWeapon(ESurvivalItem Weapon)
@@ -2035,14 +2079,18 @@ void ASurvivalCharacter::LoadRifleViewmodel()
         return;
     }
     const double Scale = 88.6 / Barrel.Size();
-    const FRotator Alignment(0, -Barrel.Rotation().Yaw, 0);
+    const FRotator Alignment = RifleViewmodel->DoesSocketExist(TEXT("MountOptic"))
+        ? RifleViewmodel->GetSocketTransform(TEXT("MountOptic"),RTS_Component).GetRotation().Inverse().Rotator()
+        : FRotator(0, -Barrel.Rotation().Yaw, 0);
     RifleViewmodel->SetRelativeRotation(Alignment);
     RifleViewmodel->SetRelativeScale3D(FVector(Scale));
     // Place the animated breech in the lower-right quadrant at hip height.
     RifleHip = FVector(14, 12, -14) - Alignment.RotateVector(Rear * Scale);
-    // The magnified view is screen-centered independently of the rifle mesh.
-    // Draw the rifle into the shoulder with a small lift so the stock stays below the lens.
-    RifleAim = RifleHip + FVector(-12, -12, 5);
+    const FVector Rail = RifleViewmodel->DoesSocketExist(TEXT("MountOptic"))
+        ? RifleViewmodel->GetSocketTransform(TEXT("MountOptic"),RTS_Component).GetLocation() : Rear;
+    const double RailScale = FVector::Dist(RifleViewmodel->GetSocketLocation(TEXT("MountRear")),
+        RifleViewmodel->GetSocketLocation(TEXT("MountMuzzle")))/FirearmLength[1];
+    RifleAim = FVector(32,0,-1.2*RailScale) - Alignment.RotateVector(Rail*Scale);
     RifleViewmodel->SetRelativeLocation(RifleHip);
 }
 
@@ -3584,6 +3632,8 @@ void ASurvivalCharacter::RefreshAttachments()
     for (UStaticMeshComponent* Part : AttachmentMeshes)
         if (Part) Part->DestroyComponent();
     AttachmentMeshes.Reset();
+    LensParent.Reset();
+    LensRadiusCm = 0.;
     const bool bPreview = bInventoryOpen && InspectedWeapon != ESurvivalItem::None && InspectionWeapon->IsVisible();
     const ESurvivalItem Weapon = bPreview ? InspectedWeapon : GetHotbarItem(ActiveHotbarSlot);
     const bool bRifle = Weapon != ESurvivalItem::Sidearm;
@@ -3600,6 +3650,7 @@ void ASurvivalCharacter::RefreshAttachments()
         if (bFitting && WeaponMods[Index].Slot==WeaponMods[FitMod].Slot) return Index==FitMod;
         return HasWeaponMod(Weapon,Index);
     };
+    const bool bOptic = ShowMod(FactoryScope) || ShowMod(VariableScope) || ShowMod(IRSight) || ShowMod(ThermalSight) || ShowMod(ReflexSight);
     const bool bFactoryScope=ShowMod(FactoryScope);
     const bool bMoveScope=bFactoryScope && !AttachmentOffset(GunModel,FactoryScope).Equals(FTransform::Identity);
     // Material sections retain the authored skin weights and move with the animation.
@@ -3629,9 +3680,14 @@ void ASurvivalCharacter::RefreshAttachments()
             const int32 Prefix = Name.Find(TEXT("GunPart"));
             if (Prefix == INDEX_NONE || Name.Len() <= Prefix + 7) continue;
             const int32 Slot = Name[Prefix + 7] - '0';
+            if (GunModel == 4 && Slot == 5)
+            {
+                Component->SetMaterial(Index, !bOptic && Assembly.GetPartQuality(1)>0 ? nullptr : Hidden);
+                continue;
+            }
             if (Slot < 0 || Slot > 4) continue;
             const bool bInstalled = Slot == 4 ? (bFactoryScope && !bMoveScope) : Assembly.GetPartQuality(Slot) > 0;
-            Component->SetMaterial(Index, bInstalled ? nullptr : Hidden);
+            Component->SetMaterial(Index, bInstalled && !(bOptic && Name.Contains(TEXT("IronSight"))) ? nullptr : Hidden);
         }
     };
     ApplySections(Model);
@@ -3653,8 +3709,52 @@ void ASurvivalCharacter::RefreshAttachments()
     if (bViewmodel && Parent == HeldWeaponSurface.Get()) ApplySections(Parent);
     const double Cm = FVector::Dist(Parent->GetSocketLocation(TEXT("MountRear")),
         Parent->GetSocketLocation(TEXT("MountMuzzle"))) / FirearmLength[FirearmIndex(Weapon, WeaponItems[InstanceId].Firearm)];
+    if (Cm <= UE_SMALL_NUMBER) return;
+    // The sniper donor only ships its scope. Give the bare rifle a notch and post on one sight line.
+    if (GunModel == 1 && !bOptic && Assembly.GetPartQuality(1)>0 && Parent->DoesSocketExist(TEXT("MountOptic")))
+    {
+        const FTransform Rail = Parent->GetSocketTransform(TEXT("MountOptic"));
+        const FTransform Frame(Rail.GetRotation(),Rail.GetLocation());
+        const FVector Muzzle = Frame.InverseTransformPosition(Parent->GetSocketLocation(TEXT("MountMuzzle"))) / Cm;
+        UStaticMesh* Block = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
+        UMaterialInterface* Steel = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Art/Crossroads/Building/M_DefenseSteel.M_DefenseSteel"));
+        auto AddBlade = [&](FVector Center,FVector Size)
+        {
+            auto* Blade = NewObject<UStaticMeshComponent>(this);
+            Blade->SetupAttachment(Parent,TEXT("MountOptic"));
+            Blade->SetStaticMesh(Block);
+            if (Steel) Blade->SetMaterial(0,Steel);
+            const FTransform WorldPose(Frame.GetRotation(),Frame.TransformPosition(Center*Cm),Size*Cm/100.);
+            Blade->SetRelativeTransform(WorldPose.GetRelativeTransform(Rail));
+            Blade->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Blade->SetCanEverAffectNavigation(false);
+            Blade->SetOnlyOwnerSee(bViewmodel);
+            Blade->SetVisibleInSceneCaptureOnly(bPreview);
+            Blade->RegisterComponent();
+            AttachmentMeshes.Add(Blade);
+            if (bPreview) PortraitCapture->ShowOnlyComponent(Blade);
+        };
+        AddBlade(FVector(0,0,.2),FVector(.8,1.5,.4));
+        for (double Side : {-.5,.5}) AddBlade(FVector(0,Side,.8),FVector(.65,.5,.8));
+        if (Assembly.GetPartQuality(2)>0 && Muzzle.Z<1.2)
+            AddBlade(FVector(Muzzle.X-2.,0,(1.2+Muzzle.Z)*.5),FVector(.55,.18,1.2-Muzzle.Z));
+    }
     constexpr const TCHAR* MountNames[] = {TEXT("MountOptic"), TEXT("MountMuzzle"), TEXT("MountLaser"),
         TEXT("MountMagazine"), TEXT("MountLight"), TEXT("MountUnderbarrel"), TEXT("MountSling"), TEXT("MountAction"), TEXT("MountStock")};
+    if (bViewmodel && bFactoryScope && Parent->DoesSocketExist(TEXT("ViewScopeEye")))
+    {
+        LensParent = Parent;
+        LocalLensCenter = Parent->GetSocketTransform(TEXT("ViewScopeEye"),RTS_Component).GetLocation();
+        LensRadiusCm = 2.1 * Cm;
+    }
+    else if (bViewmodel && bFactoryScope && Parent->DoesSocketExist(TEXT("MountOptic")))
+    {
+        LensParent = Parent;
+        const FTransform Rail = Parent->GetSocketTransform(TEXT("MountOptic"));
+        const FVector Eye = Rail.GetLocation() + Rail.GetRotation().RotateVector(FVector(-8.,0,2.)*Cm);
+        LocalLensCenter = Parent->GetComponentTransform().InverseTransformPosition(Eye);
+        LensRadiusCm = 2.1 * Cm;
+    }
     auto Mount = [&](int32 Index, const TCHAR* Asset)
     {
         const auto& Mod=WeaponMods[Index];
@@ -3719,6 +3819,27 @@ void ASurvivalCharacter::RefreshAttachments()
         Part->SetOnlyOwnerSee(bViewmodel);
         Part->RegisterComponent();
         AttachmentMeshes.Add(Part);
+        if (bViewmodel && Mod.Slot == EWeaponMount::Optic)
+        {
+            if (Index == FactoryScope && LensParent.IsValid())
+            {
+                const FVector Eye = Parent->GetComponentTransform().TransformPosition(LocalLensCenter);
+                const FVector Adjusted = Target.GetLocation() + Target.GetRotation().RotateVector(
+                    Model->GetSocketTransform(Bone,RTS_Component).GetLocation()*Target.GetScale3D().X)
+                    + Fitted.RotateVector(Frame.UnrotateVector(Eye-Anchor.GetLocation()));
+                LocalLensCenter = Target.InverseTransformPosition(Adjusted);
+            }
+            else
+            {
+                const FBox Mounted = ArtBounds.GetBox().TransformBy(Target.GetRelativeTransform(
+                    FTransform(Frame,Anchor.GetLocation(),FVector::OneVector)));
+                FVector Eye = Mounted.GetCenter();
+                Eye.X = Mounted.Min.X;
+                LocalLensCenter = Target.InverseTransformPosition(Anchor.GetLocation()+Frame.RotateVector(Eye));
+                LensRadiusCm = FMath::Max(.2, .84 * FMath::Min(Mounted.GetExtent().Y,Mounted.GetExtent().Z));
+            }
+            LensParent = Part;
+        }
         if (bPreview) PortraitCapture->ShowOnlyComponent(Part);
     };
     for (int32 Index=0; Index<UE_ARRAY_COUNT(WeaponMods); ++Index)

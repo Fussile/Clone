@@ -22,7 +22,7 @@ def unpack(source, name, kind, archive, output, glb):
     doc, binary = load_bake(source, name, kind)
     tools = Path(__file__).parent
     actions = runpy.run_path(str(tools / "firearm_actions.py"))
-    if name in ("AK12", "MP7", "Scorpion"):
+    if name in ("AK12", "HK416", "MP7", "Scorpion"):
         world, geometry = load_bake(source, name, "World") if kind == "Rig" else (doc, binary)
         islands = runpy.run_path(str(tools / "weapon_sections.py"))["islands"]
         actions["strip_staged_geometry"](name, doc, binary, world, geometry, islands)

@@ -112,8 +112,16 @@ def prepare_if_needed():
         rig, idle = {"Sidearm": ("SK_SidearmViewmodel", "ViewmodelIdle"),
                      "Sniper": ("SK_SniperViewmodel", "SniperHold")}.get(model, ("Rig0", "Presentation0"))
         portable = model in ("AK12", "HK416", "MP7", "Scorpion", "Python357")
-        geometry = "BareSurface" if model in ("AK12", "MP7", "Scorpion") else "UnifiedSurface" if portable else "WeaponSurface" if model == "Makarov" else "Assembly/Geometry"
-        rigs = "Actions" if portable else "FittedArms" if model in ("Sidearm", "ScrapRifle", "Sniper") else "HeldHands" if model=="Makarov" else "PlayerArms"
+        if model in ("AK12","HK416","MP7","Scorpion"):
+            geometry,rigs = "SightSurface","SightActions"
+        elif model == "ScrapRifle":
+            geometry,rigs = "SightSurface","CombinedArms"
+        elif model == "Python357":
+            geometry,rigs = "UnifiedSurface","Actions"
+        elif model == "Makarov":
+            geometry,rigs = "WeaponSurface","HeldHands"
+        else:
+            geometry,rigs = "Assembly/Geometry","FittedArms"
         if portable:
             required += tuple(f"{directory}/{rigs}/{role}" for role in ("Idle", "Walk", "Fire", "Reload"))
         required += (f"{directory}/{rigs}/{rig}", f"{directory}/{rigs}/{idle}", f"{directory}/{geometry}/World")
