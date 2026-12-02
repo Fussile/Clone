@@ -33,6 +33,8 @@ public:
     static bool SetStaticMeshCollision(UStaticMesh* Mesh);
 
     UFUNCTION(BlueprintCallable, Category = "Crossroads Weapon Bake")
+    static bool PrepareOpticWindow(UStaticMesh* Optic);
+    UFUNCTION(BlueprintCallable, Category = "Crossroads World Bake")
     static bool PrepareWeaponMounts(UObject* WeaponMesh, bool bPistol);
     UFUNCTION(BlueprintCallable, Category = "Crossroads Weapon Bake")
     static bool PrepareFieldMounts(UStaticMesh* WorldModel, USkeletalMesh* AnimatedModel);

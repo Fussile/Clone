@@ -4,6 +4,9 @@
 #include "Animation/AnimSequence.h"
 #include "Engine/SkeletalMesh.h"
 #include "Misc/AutomationTest.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshSocket.h"
+#include "SurvivalWeaponMods.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurvivalHeldFirearmActions, "Survival.Weapons.HeldFirearmActions",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -32,6 +35,34 @@ bool FSurvivalHeldFirearmActions::RunTest(const FString& Parameters)
             Distinct.Add(Clip);
         }
         TestEqual(Model + TEXT(" independent actions"), Distinct.Num(), 4);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurvivalOpticWindows, "Survival.Weapons.OpticWindows",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSurvivalOpticWindows::RunTest(const FString& Parameters)
+{
+    for (int32 Mod = 0; Mod < WeaponModCount; ++Mod)
+        TestEqual(TEXT("Inventory item returns to its original mount definition"), AttachmentIndex(AttachmentItem(Mod)), Mod);
+    TestTrue(TEXT("Both reflex options fit the two supported pistols"),
+        FirearmAccepts(0, RailReflex) && FirearmAccepts(2, RailReflex)
+        && FirearmAccepts(0, ReflexSight) && FirearmAccepts(2, ReflexSight));
+    TestTrue(TEXT("Holographic sight fits the HK416; pistols use compact optics"),
+        FirearmAccepts(6, HoloSight) && !FirearmAccepts(0, HoloSight) && !FirearmAccepts(2, HoloSight));
+    for (const TCHAR* Name : {TEXT("ReflexWindow"), TEXT("RailReflex"), TEXT("HoloWindow"),
+                              TEXT("VariableWindow"), TEXT("InfraredWindow"), TEXT("ThermalSight")})
+    {
+        const FString Path = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s.%s"), Name, Name, Name);
+        const auto* Optic = LoadObject<UStaticMesh>(nullptr, *Path);
+        if (!TestNotNull(Path, Optic)) continue;
+        const auto* Eye = Optic->FindSocket(TEXT("OpticEye"));
+        const auto* Rim = Optic->FindSocket(TEXT("OpticRim"));
+        if (!TestNotNull(Path + TEXT(" glass center"), Eye) || !TestNotNull(Path + TEXT(" clear radius"), Rim)) continue;
+        const FVector Delta = Rim->RelativeLocation - Eye->RelativeLocation;
+        TestTrue(Path + TEXT(" aperture lies inside housing"), Delta.Size() > .001 && Delta.Size() < Optic->GetBounds().BoxExtent.GetMax());
+        TestTrue(Path + TEXT(" aperture lies on the optical plane"), FMath::Abs(FVector::DotProduct(Delta.GetSafeNormal(), Eye->RelativeRotation.Vector())) < .01);
     }
     return true;
 }

@@ -106,6 +106,8 @@ def prepare_if_needed():
         f"/Game/Art/Crossroads/Interface/{icon.stem}"
         for icon in (project / "SourceArt" / "Crossroads" / "Interface").glob("T_UI_*.png")
     )
+    required += tuple(f"/Game/Art/Crossroads/Arsenal/{name}/{name}" for name in
+                      ("ReflexWindow", "InfraredWindow", "VariableWindow", "RailReflex", "HoloWindow", "ThermalSight"))
     required += ("/Game/Art/Crossroads/Interface/T_UI_GearAtlas", "/Game/Art/Crossroads/Arsenal/M_RemovedPart")
     for model in ("PrimitiveBow", "WoodenBow", "CompoundBow", "Crossbow", "Knife"):
         required += tuple(f"/Game/Art/Crossroads/Arsenal/{model}/FieldHands/{asset}" for asset in ("World", "Rig0", "Presentation0"))
@@ -120,8 +122,8 @@ def prepare_if_needed():
             geometry,rigs = "SightSurface","CombinedArms"
         elif model == "Python357":
             geometry,rigs = "UnifiedSurface","Actions"
-        elif model == "Makarov":
-            geometry,rigs = "WeaponSurface","HeldHands"
+        elif model in ("Makarov","Sidearm"):
+            geometry,rigs = "OpticSurface","OpticArms"
         else:
             geometry,rigs = "Assembly/Geometry","FittedArms"
         if portable:

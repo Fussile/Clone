@@ -138,6 +138,7 @@ private:
     TArray<TObjectPtr<USpotLightComponent>> AttachmentLights;
     TWeakObjectPtr<UMeshComponent> LensParent;
     FVector LocalLensCenter = FVector::ZeroVector;
+    int32 HeldOptic = INDEX_NONE;
     double LensRadiusCm = 0.;
     FQuat RifleHipRotation = FQuat::Identity;
     FQuat RifleSightRotation = FQuat::Identity;
@@ -223,9 +224,11 @@ public:
     bool IsAimingRifle() const;
     float GetScopeBlend() const
     {
-        return !bThirdPerson && !bBuildMode && !bInventoryOpen && HealthPoints > 0 && (IsRifleSelected() || GetHotbarItem(ActiveHotbarSlot)==ESurvivalItem::Crossbow) ? ScopeBlend : 0.0f;
+        return LensParent.IsValid() && !bThirdPerson && !bBuildMode && !bInventoryOpen && HealthPoints > 0 && (IsRifleSelected() || GetHotbarItem(ActiveHotbarSlot)==ESurvivalItem::Crossbow) ? ScopeBlend : 0.0f;
     }
-    bool GetLensAperture(FVector& Center, FVector& Rim) const;
+    bool GetLensAperture(FVector& Center, FVector& Right, FVector& Up) const;
+    float GetOpenSightBlend() const;
+    bool HasHolographicReticle() const;
     UTextureRenderTarget2D* GetScopeTexture() const;
     bool HasSidearm() const { return bHasSidearm; }
     int32 GetLivingNightHorde() const;

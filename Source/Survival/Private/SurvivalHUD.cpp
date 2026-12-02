@@ -229,39 +229,61 @@ void ASurvivalHUD::DrawHotbar(const ASurvivalCharacter& Character)
 
 void ASurvivalHUD::DrawRifleScope(const ASurvivalCharacter& Character, float CenterX, float CenterY)
 {
-    UTextureRenderTarget2D* Lens = Character.GetScopeTexture();
-    const float Blend = Character.GetScopeBlend();
-    if (!Lens || Blend <= 0.0f)
+    const float OpenBlend = Character.GetOpenSightBlend();
+    const float Blend = OpenBlend > 0.f ? OpenBlend : Character.GetScopeBlend();
+    FVector Eye, Right, Up;
+    if (Blend <= .05f || !Character.GetLensAperture(Eye, Right, Up)) return;
+    const FVector Screen = Project(Eye), RightScreen = Project(Right), UpScreen = Project(Up);
+    if (Screen.Z <= 0.f || RightScreen.Z <= 0.f || UpScreen.Z <= 0.f) return;
+    const FVector2D Origin(Screen.X, Screen.Y);
+    const FVector2D X(RightScreen.X-Screen.X, RightScreen.Y-Screen.Y);
+    const FVector2D Y(Screen.X-UpScreen.X, Screen.Y-UpScreen.Y);
+    const double Det = X.X*Y.Y - X.Y*Y.X;
+    if (FMath::Abs(Det) < 1.) return;
+    const float Radius = FMath::Min(X.Size(), Y.Size());
+    const float Opacity = FMath::SmoothStep(.35f, .95f, Blend);
+    if (OpenBlend > 0.f)
     {
+        FVector Camera;
+        FRotator Facing;
+        PlayerOwner->GetPlayerViewPoint(Camera, Facing);
+        const FVector Aim = Project(Camera + Character.WeaponAimDirection()*10000.);
+        const FVector2D Offset = FVector2D(Aim.X, Aim.Y) - Origin;
+        const FVector2D UV((Offset.X*Y.Y - Offset.Y*Y.X)/Det, (X.X*Offset.Y - X.Y*Offset.X)/Det);
+        if (UV.SizeSquared() >= .85 || Aim.Z <= 0.f) return;
+        const FLinearColor Red(1.f, .043f, .012f, Opacity);
+        const float Dot = FMath::Clamp(Radius*.07f, 1.f, 2.25f);
+        DrawRect(Red, Aim.X-Dot, Aim.Y-Dot, Dot*2.f, Dot*2.f);
+        if (Character.HasHolographicReticle() && UV.Size() < .70)
+        {
+            const float Ring = Radius*.20f;
+            for (int32 I=0; I<32; ++I)
+            {
+                const double A = 2.*PI*I/32, B = 2.*PI*(I+1)/32;
+                DrawLine(Aim.X+Ring*FMath::Cos(A), Aim.Y+Ring*FMath::Sin(A),
+                         Aim.X+Ring*FMath::Cos(B), Aim.Y+Ring*FMath::Sin(B), Red, 1.f);
+            }
+        }
         return;
     }
-
-    FVector Eye, Edge;
-    if (!Character.GetLensAperture(Eye,Edge)) return;
-    const FVector Screen = Project(Eye);
-    const FVector ScreenEdge = Project(Edge);
-    if (Screen.Z <= 0.f) return;
+    const auto* Lens = Character.GetScopeTexture();
+    if (!Lens || !Lens->GetResource() || Opacity <= 0.f) return;
     CenterX = Screen.X;
     CenterY = Screen.Y;
-    const float Opacity = FMath::SmoothStep(0.f,1.f,Blend);
-    const float Radius = FVector::Dist2D(Screen,ScreenEdge);
-    if (Radius < 1.f) return;
-    if (!Lens->GetResource()) return;
     constexpr int32 Segments = 64;
     TArray<FCanvasUVTri> Disc;
     Disc.Reserve(Segments);
-    const FVector2D Origin(CenterX,CenterY);
     const FVector2D UVCenter(.5,.5);
     FVector2D Previous(1.,0.);
-    const FLinearColor Tint(Opacity,Opacity,Opacity,1.f);
+    const FLinearColor Tint(1.f,1.f,1.f,Opacity);
     for (int32 Index=1; Index<=Segments; ++Index)
     {
         const double Angle = 2.*PI*Index/Segments;
         const FVector2D Next(FMath::Cos(Angle),FMath::Sin(Angle));
         auto& Tri = Disc.AddDefaulted_GetRef();
         Tri.V0_Pos = Origin;
-        Tri.V1_Pos = Origin + Previous*Radius;
-        Tri.V2_Pos = Origin + Next*Radius;
+        Tri.V1_Pos = Origin + X*Previous.X + Y*Previous.Y;
+        Tri.V2_Pos = Origin + X*Next.X + Y*Next.Y;
         Tri.V0_UV = UVCenter;
         Tri.V1_UV = UVCenter + Previous*.5;
         Tri.V2_UV = UVCenter + Next*.5;
@@ -271,15 +293,22 @@ void ASurvivalHUD::DrawRifleScope(const ASurvivalCharacter& Character, float Cen
     FCanvasTriangleItem LensDisc(Disc,Lens->GetResource());
     LensDisc.BlendMode = SE_BLEND_Opaque;
     Canvas->DrawItem(LensDisc);
+    const FLinearColor Lip(.012f,.015f,.018f,Opacity);
+    for (const auto& Tri : Disc)
+        DrawLine(Tri.V1_Pos.X, Tri.V1_Pos.Y, Tri.V2_Pos.X, Tri.V2_Pos.Y, Lip, FMath::Max(1.f, Radius*.052f));
     const FLinearColor Reticle(0.018f, 0.022f, 0.021f, Opacity);
-    const float Span = Radius * .80f;
-    DrawLine(CenterX - Span, CenterY, CenterX + Span, CenterY, Reticle, 1.3f);
-    DrawLine(CenterX, CenterY - Span, CenterX, CenterY + Span, Reticle, 1.3f);
+    const auto LineOnGlass = [&](double StartX, double StartY, double EndX, double EndY, float Width)
+    {
+        const FVector2D A = Origin + X*StartX + Y*StartY;
+        const FVector2D B = Origin + X*EndX + Y*EndY;
+        DrawLine(A.X, A.Y, B.X, B.Y, Reticle, Width);
+    };
+    LineOnGlass(-.80, 0., .80, 0., 1.3f);
+    LineOnGlass(0., -.80, 0., .80, 1.3f);
     for (int32 Mark = 1; Mark <= 4; ++Mark)
     {
-        const float Y = CenterY + Radius * .12f * Mark;
-        const float MarkWidth = Radius * (Mark % 2 == 0 ? .052f : .029f);
-        DrawLine(CenterX - MarkWidth, Y, CenterX + MarkWidth, Y, Reticle, 1.3f);
+        const double Width = Mark % 2 == 0 ? .052 : .029;
+        LineOnGlass(-Width, .12*Mark, Width, .12*Mark, 1.3f);
     }
     DrawRect(FLinearColor(0.92f, 0.38f, 0.24f, Opacity), CenterX - 1.2f, CenterY - 1.2f, 2.4f, 2.4f);
 }
@@ -295,6 +324,9 @@ void ASurvivalHUD::DrawHUD()
 
     const float CenterX = Canvas->SizeX * 0.5f;
     const float CenterY = Canvas->SizeY * 0.5f;
+    const bool bScoped = Character->GetScopeBlend() > 0.f || Character->GetOpenSightBlend() > 0.f;
+    if (bScoped && !Character->IsInventoryOpen() && !Character->HasOpenContainer())
+        DrawRifleScope(*Character, CenterX, CenterY);
     const FString Fit=Character->AttachmentFitSummary();
     if (!Fit.IsEmpty())
     {
@@ -303,11 +335,6 @@ void ASurvivalHUD::DrawHUD()
         DrawRect(FLinearColor(0,0,0,.78f),12,Y,760,128);
         for (int32 I=0; I<Lines.Num(); ++I) DrawText(Lines[I],FLinearColor::White,24,Y+6+I*22);
         return;
-    }
-    const bool bScoped = Character->GetScopeBlend() > 0.0f && Character->GetScopeTexture();
-    if (bScoped && !Character->IsInventoryOpen() && !Character->HasOpenContainer())
-    {
-        DrawRifleScope(*Character, CenterX, CenterY);
     }
     if (!bScoped && !Character->IsAimingSidearm() && !Character->IsInventoryOpen() && !Character->HasOpenContainer())
     {

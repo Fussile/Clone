@@ -120,6 +120,7 @@ constexpr FItemValue Values[] = {
     {EItem::SteelManual, 35, 0},
     {EItem::PannierRack, 24, 0}, {EItem::TouringGears, 40, 0},
     {EItem::ScooterBasket, 24, 0}, {EItem::RegenBrake, 40, 0},
+    {EItem::RailReflex, 42, 0}, {EItem::HoloSight, 55, 0},
 };
 static_assert(UE_ARRAY_COUNT(Values) == static_cast<int32>(EItem::Count));
 static_assert([]{
@@ -181,11 +182,13 @@ constexpr FPoolEntry Security[] = {
     {EItem::SidearmGrip, 9}, {EItem::Bandage, 21, 4}, {EItem::Cloth, 9, 12}, {EItem::None, 8}
 };
 constexpr FPoolEntry Police[] = {
+    {EItem::ReflexSight, 7}, {EItem::RailReflex, 3},
     {EItem::Sidearm, 115}, {EItem::Rounds, 23, 38}, {EItem::RifleRounds, 5, 12},
     {EItem::SidearmFrame, 10}, {EItem::SidearmBarrel, 9}, {EItem::SidearmSlide, 8},
     {EItem::SidearmGrip, 8}, {EItem::Bandage, 12, 4}, {EItem::Cloth, 8, 15}, {EItem::None, 8}
 };
 constexpr FPoolEntry Armory[] = {
+    {EItem::RailReflex, 5}, {EItem::HoloSight, 4},
     {EItem::Rifle, 85}, {EItem::Sidearm, 62}, {EItem::Rounds, 20, 50}, {EItem::RifleRounds, 25, 55},
     {EItem::RifleReceiver, 13}, {EItem::RifleBarrel, 12}, {EItem::RifleStock, 10}, {EItem::RifleMagazine, 10},
     {EItem::Bandage, 9, 5}, {EItem::FieldDressing, 8, 3}, {EItem::Cloth, 6, 20}, {EItem::None, 14}

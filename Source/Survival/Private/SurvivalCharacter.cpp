@@ -1,4 +1,6 @@
 #include "SurvivalCharacter.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
 #include "SurvivalBicycle.h"
 #include "SurvivalPower.h"
 #include "WaterBodyActor.h"
@@ -68,7 +70,7 @@ UStaticMesh* FirearmWorldMesh(int32 Model)
     const TCHAR* AssetName = Model == 0 ? TEXT("Sidearm") : Model == 1 ? TEXT("Sniper") : Arsenal[Model].Asset;
     const TCHAR* Directory = IsFieldWeapon(Arsenal[Model].Family) ? TEXT("FieldHands") : Model >= 4 && Model <= 8 ? TEXT("SightSurface") :
         Model == 3 || Model >= 5 ? TEXT("UnifiedSurface") :
-        Model == 2 ? TEXT("WeaponSurface") : TEXT("Assembly/Geometry");
+        (Model == 0 || Model == 2) ? TEXT("OpticSurface") : TEXT("Assembly/Geometry");
     const FString Path = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/World.World"), AssetName, Directory);
     return LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn);
 }
@@ -1411,7 +1413,7 @@ void ASurvivalCharacter::UpdateFirearmModel()
     const auto Path = [Model](const TCHAR* Name)
     {
         const TCHAR* Folder = Model >= 5 ? TEXT("SightActions") : Model == 3 ? TEXT("Actions") :
-            Model == 4 ? TEXT("CombinedArms") : TEXT("HeldHands");
+            Model == 4 ? TEXT("CombinedArms") : TEXT("OpticArms");
         return FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/%s.%s"), Arsenal[Model].Asset, Folder, Name, Name);
     };
     auto* Rig = LoadObject<USkeletalMesh>(nullptr, *Path(TEXT("Rig0")), nullptr, LOAD_NoWarn);
@@ -1505,7 +1507,7 @@ void ASurvivalCharacter::UpdateFirearmModel()
 
 void ASurvivalCharacter::LoadSidearmViewmodel()
 {
-    constexpr TCHAR MeshPath[] = TEXT("/Game/Art/Crossroads/Arsenal/Sidearm/FittedArms/SK_SidearmViewmodel.SK_SidearmViewmodel");
+    constexpr TCHAR MeshPath[] = TEXT("/Game/Art/Crossroads/Arsenal/Sidearm/OpticArms/SK_SidearmViewmodel.SK_SidearmViewmodel");
     USkeletalMesh* Arms = LoadObject<USkeletalMesh>(nullptr, MeshPath, nullptr, LOAD_NoWarn);
     if (!Arms)
     {
@@ -1521,7 +1523,7 @@ void ASurvivalCharacter::LoadSidearmViewmodel()
     }
     const auto LoadClip = [](const TCHAR* Name)
     {
-        const FString Path = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/Sidearm/FittedArms/%s.%s"), Name, Name);
+        const FString Path = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/Sidearm/OpticArms/%s.%s"), Name, Name);
         return LoadObject<UAnimSequence>(nullptr, *Path);
     };
     ViewmodelIdle = LoadClip(TEXT("ViewmodelIdle"));
@@ -1667,8 +1669,8 @@ void ASurvivalCharacter::UpdateWeaponAim(float DeltaSeconds)
     }
     const bool bHipShotPlaying = SidearmAimedShotAt < 0. && GetWorld()->GetTimeSeconds() < NextShotAt && ViewmodelFire && CurrentViewmodelAnimation == ViewmodelFire;
     const bool bPistolAiming = IsAimingSidearm() && !bHipShotPlaying;
-    const bool bThermal = HasWeaponMod(GetHotbarItem(ActiveHotbarSlot), ThermalSight) || HasWeaponMod(GetHotbarItem(ActiveHotbarSlot), IRSight);
-    const bool bMagnified = bThermal || HasWeaponMod(ESurvivalItem::Rifle, FactoryScope) || HasWeaponMod(ESurvivalItem::Rifle, VariableScope) || HasWeaponMod(ESurvivalItem::Rifle, IRSight);
+    const bool bThermal = HeldOptic == ThermalSight || HeldOptic == IRSight;
+    const bool bMagnified = bThermal || HeldOptic == FactoryScope || HeldOptic == VariableScope;
     const bool bScopeAiming = bMagnified && IsAimingRifle() && IsLocallyControlled();
     const float PreviousAim = AimBlend;
     AimBlend = FMath::FInterpConstantTo(AimBlend, bPistolAiming ? 1.0f : 0.0f, DeltaSeconds, 7.0f);
@@ -1677,7 +1679,7 @@ void ASurvivalCharacter::UpdateWeaponAim(float DeltaSeconds)
     const float PistolAlpha = FMath::SmoothStep(0.0f, 1.0f, AimBlend);
     const float RifleAlpha = FMath::SmoothStep(0.0f, 1.0f, ScopeBlend);
     const auto* ControllerPC = Cast<APlayerController>(Controller);
-    const bool bVariable = HasWeaponMod(GetHotbarItem(ActiveHotbarSlot), VariableScope);
+    const bool bVariable = HeldOptic == VariableScope;
     if (bVariable && ControllerPC && (PistolAlpha > .5f || RifleAlpha > .5f) && ControllerPC->WasInputKeyJustPressed(EKeys::Z))
         bHighOpticZoom = !bHighOpticZoom;
     ScopeCapture->PostProcessSettings.bOverride_ColorSaturation = bThermal;
@@ -1725,30 +1727,50 @@ void ASurvivalCharacter::UpdateWeaponAim(float DeltaSeconds)
         RifleCameraPose = Pose;
         RifleViewmodel->SetRelativeLocation(Pose);
     }
-    if (!bMagnified && IsRifleSelected() && HasWeaponMod(ESurvivalItem::Rifle,ReflexSight))
-        AlignLens(RifleADS,28.);
+    if (const float OpenBlend = GetOpenSightBlend(); OpenBlend > 0.f)
+        AlignLens(OpenBlend, IsSidearmSelected() ? SidearmEyeRelief : 23.);
+    if (!bMagnified) ScopeBlend = 0.f;
     UpdateScopeCapture(RifleAlpha,bVariable);
 }
 
-bool ASurvivalCharacter::GetLensAperture(FVector& Center, FVector& Rim) const
+float ASurvivalCharacter::GetOpenSightBlend() const
+{
+    if (HeldOptic != ReflexSight && HeldOptic != RailReflex && HeldOptic != HoloSight && HeldOptic != BowSight) return 0.f;
+    if (!LensParent.IsValid() || bThirdPerson || bInventoryOpen || bBuildMode || HealthPoints <= 0) return 0.f;
+    return IsSidearmSelected() ? AimBlend : RifleADS;
+}
+
+bool ASurvivalCharacter::HasHolographicReticle() const { return HeldOptic == HoloSight; }
+
+bool ASurvivalCharacter::GetLensAperture(FVector& Center, FVector& Right, FVector& Up) const
 {
     if (!LensParent.IsValid() || LensRadiusCm <= 0.) return false;
     Center = LensParent->GetComponentTransform().TransformPosition(LocalLensCenter);
-    Rim = Center + FirstPersonCamera->GetRightVector() * LensRadiusCm;
+    if (LensParent->DoesSocketExist(TEXT("OpticEye")))
+    {
+        const FQuat Frame = LensParent->GetSocketQuaternion(TEXT("OpticEye"));
+        Right = Center + Frame.GetRightVector() * LensRadiusCm;
+        Up = Center + Frame.GetUpVector() * LensRadiusCm;
+    }
+    else
+    {
+        Right = Center + FirstPersonCamera->GetRightVector() * LensRadiusCm;
+        Up = Center + FirstPersonCamera->GetUpVector() * LensRadiusCm;
+    }
     return true;
 }
 
 void ASurvivalCharacter::AlignLens(float Blend, double Relief)
 {
-    FVector Center, Rim;
-    if (Blend <= 0.f || !GetLensAperture(Center,Rim)) return;
+    FVector Center, Right, Up;
+    if (Blend <= 0.f || !GetLensAperture(Center, Right, Up)) return;
     // The authored pose is reapplied before this correction each frame.
     const FVector Desired = FirstPersonCamera->GetComponentTransform().TransformPosition(FVector(Relief,0,0));
     const FVector Shift = WeaponSwayRoot->GetComponentTransform().InverseTransformVector(Desired-Center)*Blend;
     UMeshComponent* View = LensParent.Get();
-    if (View != HeldWeaponSurface.Get() && View != RifleViewmodel.Get())
+    if (View != HeldWeaponSurface.Get() && View != RifleViewmodel.Get() && View != SidearmViewmodel.Get())
         View = Cast<UMeshComponent>(View->GetAttachParent());
-    if (View != HeldWeaponSurface.Get() && View != RifleViewmodel.Get()) return;
+    if (View != HeldWeaponSurface.Get() && View != RifleViewmodel.Get() && View != SidearmViewmodel.Get()) return;
     View->SetRelativeLocation(View->GetRelativeLocation()+Shift);
     RifleCameraPose = RifleViewmodel->GetRelativeLocation();
 }
@@ -1756,7 +1778,7 @@ void ASurvivalCharacter::AlignLens(float Blend, double Relief)
 void ASurvivalCharacter::UpdateScopeCapture(float Blend, bool bVariable)
 {
     if (Blend <= 0.f || !IsLocallyControlled() || !LensParent.IsValid()) return;
-    const double Relief = FMath::Max(double(GNearClippingPlane)+2., LensRadiusCm*3.2);
+    const double Relief = FMath::Max(double(GNearClippingPlane)+2., LensRadiusCm / .11);
     AlignLens(Blend, Relief);
     const double Zoom = bVariable ? (bHighOpticZoom ? 8. : 3.) : 4.;
     ScopeCapture->FOVAngle = FMath::RadiansToDegrees(2.*FMath::Atan(LensRadiusCm/(Relief*Zoom)));
@@ -1921,13 +1943,19 @@ void ASurvivalCharacter::UpdateFieldPresentation(ESurvivalItem Weapon, float Del
     FirstPersonCamera->SetFieldOfView(90.f - Zoom * RifleADS);
     if (HeldWeaponSurface->GetStaticMesh())
         HeldWeaponSurface->SetRelativeLocation(FMath::Lerp(HeldSurfaceHip,HeldSurfaceAim,RifleADS));
-    if (!RifleHold) { UpdateScopeCapture(ScopeBlend,bVariable); return; }
+    if (!RifleHold)
+    {
+        AlignLens(GetOpenSightBlend(), 23.);
+        UpdateScopeCapture(ScopeBlend,bVariable);
+        return;
+    }
     RifleViewmodel->SetRelativeLocation(FMath::Lerp(RifleHip,RifleAim,RifleADS));
     const double Now = GetWorld()->GetTimeSeconds();
     const double Phase = Weapon == ESurvivalItem::Knife || Weapon == ESurvivalItem::Crossbow
         ? (FieldActionAt >= 0 && Now < FieldReadyAt ? (Now - FieldActionAt) / (FieldReadyAt - FieldActionAt) : 0.)
         : FieldDrawFraction();
     RifleViewmodel->SetPosition(RifleHold->GetPlayLength() * static_cast<float>(Phase), false);
+    AlignLens(GetOpenSightBlend(), 23.);
     UpdateScopeCapture(ScopeBlend,bVariable);
 }
 
@@ -3708,6 +3736,7 @@ void ASurvivalCharacter::RefreshAttachments()
         if (Part) Part->DestroyComponent();
     AttachmentMeshes.Reset();
     LensParent.Reset();
+    HeldOptic = INDEX_NONE;
     LensRadiusCm = 0.;
     const bool bPreview = bInventoryOpen && InspectedWeapon != ESurvivalItem::None && InspectionWeapon->IsVisible();
     const ESurvivalItem Weapon = bPreview ? InspectedWeapon : GetHotbarItem(ActiveHotbarSlot);
@@ -3725,7 +3754,10 @@ void ASurvivalCharacter::RefreshAttachments()
         if (bFitting && WeaponMods[Index].Slot==WeaponMods[FitMod].Slot) return Index==FitMod;
         return HasWeaponMod(Weapon,Index);
     };
-    const bool bOptic = ShowMod(FactoryScope) || ShowMod(VariableScope) || ShowMod(IRSight) || ShowMod(ThermalSight) || ShowMod(ReflexSight);
+    int32 Optic = INDEX_NONE;
+    for (int32 I = 0; I < WeaponModCount; ++I)
+        if (WeaponMods[I].Slot == EWeaponMount::Optic && ShowMod(I)) { Optic = I; break; }
+    const bool bOptic = Optic != INDEX_NONE;
     const bool bFactoryScope=ShowMod(FactoryScope);
     const bool bMoveScope=bFactoryScope && !AttachmentOffset(GunModel,FactoryScope).Equals(FTransform::Identity);
     // Material sections retain the authored skin weights and move with the animation.
@@ -3735,23 +3767,22 @@ void ASurvivalCharacter::RefreshAttachments()
         UMaterialInterface* Hidden = LoadObject<UMaterialInterface>(nullptr,
             TEXT("/Game/Art/Crossroads/Arsenal/M_RemovedPart.M_RemovedPart"), nullptr, LOAD_NoWarn);
         if (!Hidden) return;
+        auto* SkinnedComponent = Cast<USkeletalMeshComponent>(Component);
+        if (SkinnedComponent) SkinnedComponent->SetForceDisableNanite(true);
+        if (auto* Static = Cast<UStaticMeshComponent>(Component)) Static->SetForceDisableNanite(true);
         const auto Names = Component->GetMaterialSlotNames();
         for (int32 Index = 0; Index < Names.Num(); ++Index)
         {
             FString Name = Names[Index].ToString();
-            if (!Name.Contains(TEXT("GunPart")))
+            const UMaterialInterface* Original = nullptr;
+            if (const auto* Static = Cast<UStaticMeshComponent>(Component); Static && Static->GetStaticMesh())
+                Original = Static->GetStaticMesh()->GetMaterial(Index);
+            if (SkinnedComponent && SkinnedComponent->GetSkeletalMeshAsset())
             {
-                // USD meshes can preserve the material asset name but use a numbered slot.
-                const UMaterialInterface* Original = nullptr;
-                if (const auto* Static = Cast<UStaticMeshComponent>(Component); Static && Static->GetStaticMesh())
-                    Original = Static->GetStaticMesh()->GetMaterial(Index);
-                if (const auto* Skinned = Cast<USkeletalMeshComponent>(Component); Skinned && Skinned->GetSkeletalMeshAsset())
-                {
-                    const auto& Materials = Skinned->GetSkeletalMeshAsset()->GetMaterials();
-                    if (Materials.IsValidIndex(Index)) Original = Materials[Index].MaterialInterface;
-                }
-                if (Original) Name = Original->GetName();
+                const auto& Materials = SkinnedComponent->GetSkeletalMeshAsset()->GetMaterials();
+                if (Materials.IsValidIndex(Index)) Original = Materials[Index].MaterialInterface;
             }
+            if (Original) Name += TEXT(" ") + Original->GetName();
             const int32 Prefix = Name.Find(TEXT("GunPart"));
             if (Prefix == INDEX_NONE || Name.Len() <= Prefix + 7) continue;
             const int32 Slot = Name[Prefix + 7] - '0';
@@ -3762,7 +3793,20 @@ void ASurvivalCharacter::RefreshAttachments()
             }
             if (Slot < 0 || Slot > 4) continue;
             const bool bInstalled = Slot == 4 ? (bFactoryScope && !bMoveScope) : Assembly.GetPartQuality(Slot) > 0;
-            Component->SetMaterial(Index, bInstalled && !(bOptic && Name.Contains(TEXT("IronSight"))) ? nullptr : Hidden);
+            const bool bIron = Name.Contains(TEXT("IronSight"));
+            const bool bShow = bInstalled && !(bOptic && bIron);
+            Component->SetMaterial(Index, bShow ? nullptr : Hidden);
+            if (bIron && SkinnedComponent && SkinnedComponent->GetSkeletalMeshAsset())
+            {
+                const auto* Render = SkinnedComponent->GetSkeletalMeshAsset()->GetResourceForRendering();
+                for (int32 Lod = 0; Render && Lod < Render->LODRenderData.Num(); ++Lod)
+                {
+                    const auto& Sections = Render->LODRenderData[Lod].RenderSections;
+                    for (int32 Section = 0; Section < Sections.Num(); ++Section)
+                        if (Sections[Section].MaterialIndex == Index)
+                            SkinnedComponent->ShowMaterialSection(Index, Section, bShow, Lod);
+                }
+            }
         }
     };
     ApplySections(Model);
@@ -3771,6 +3815,7 @@ void ASurvivalCharacter::RefreshAttachments()
         ApplySections(bRifle ? RifleViewmodel.Get() : SidearmViewmodel.Get());
     }
     const bool bViewmodel = !bPreview && !bThirdPerson;
+    if (bViewmodel) HeldOptic = Optic;
     UMeshComponent* Parent = Model;
     if (bViewmodel)
     {
@@ -3820,7 +3865,7 @@ void ASurvivalCharacter::RefreshAttachments()
     {
         LensParent = Parent;
         LocalLensCenter = Parent->GetSocketTransform(TEXT("ViewScopeEye"),RTS_Component).GetLocation();
-        LensRadiusCm = 2.1 * Cm;
+        LensRadiusCm = 1.75 * Cm;
     }
     else if (bViewmodel && bFactoryScope && Parent->DoesSocketExist(TEXT("MountOptic")))
     {
@@ -3828,7 +3873,7 @@ void ASurvivalCharacter::RefreshAttachments()
         const FTransform Rail = Parent->GetSocketTransform(TEXT("MountOptic"));
         const FVector Eye = Rail.GetLocation() + Rail.GetRotation().RotateVector(FVector(-8.,0,2.)*Cm);
         LocalLensCenter = Parent->GetComponentTransform().InverseTransformPosition(Eye);
-        LensRadiusCm = 2.1 * Cm;
+        LensRadiusCm = 1.75 * Cm;
     }
     auto Mount = [&](int32 Index, const TCHAR* Asset)
     {
@@ -3838,6 +3883,7 @@ void ASurvivalCharacter::RefreshAttachments()
         const FTransform Anchor = Parent->GetSocketTransform(Bone);
         auto* Part = NewObject<UStaticMeshComponent>(this);
         Part->SetupAttachment(Parent, Bone);
+        Part->SetForceDisableNanite(true);
         Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Part->SetCanEverAffectNavigation(false);
         UStaticMesh* ArtMesh = Asset ? LoadObject<UStaticMesh>(nullptr, *FString::Printf(
@@ -3850,7 +3896,8 @@ void ASurvivalCharacter::RefreshAttachments()
         }
         const auto ArtBounds = Part->GetStaticMesh()->GetBounds();
         const FVector Extent = ArtBounds.BoxExtent;
-        const FQuat Orient = !ArtMesh ? FQuat::Identity : Extent.Z >= Extent.X && Extent.Z >= Extent.Y ?
+        const bool bWindow = ArtMesh && Part->DoesSocketExist(TEXT("OpticEye")) && Part->DoesSocketExist(TEXT("OpticRim"));
+        const FQuat Orient = bWindow ? Part->GetSocketTransform(TEXT("OpticEye"), RTS_Component).GetRotation().Inverse() : !ArtMesh ? FQuat::Identity : Extent.Z >= Extent.X && Extent.Z >= Extent.Y ?
             FRotator(90,0,0).Quaternion() : Extent.Y > Extent.X ? FRotator(0,90,0).Quaternion() : FQuat::Identity;
         const FVector Scale = ArtMesh ? FVector(Cm * Mod.Dimensions.GetMax() / FMath::Max(.001, 2 * Extent.GetMax())) :
             Mod.Dimensions * Cm / 100.;
@@ -3894,7 +3941,7 @@ void ASurvivalCharacter::RefreshAttachments()
         Part->SetOnlyOwnerSee(bViewmodel);
         Part->RegisterComponent();
         AttachmentMeshes.Add(Part);
-        if (bViewmodel && Mod.Slot == EWeaponMount::Optic)
+        if (bViewmodel && Mod.Slot == EWeaponMount::Optic && (bWindow || (Index == FactoryScope && LensParent.IsValid())))
         {
             if (Index == FactoryScope && LensParent.IsValid())
             {
@@ -3904,14 +3951,10 @@ void ASurvivalCharacter::RefreshAttachments()
                     + Fitted.RotateVector(Frame.UnrotateVector(Eye-Anchor.GetLocation()));
                 LocalLensCenter = Target.InverseTransformPosition(Adjusted);
             }
-            else
+            else if (bWindow)
             {
-                const FBox Mounted = ArtBounds.GetBox().TransformBy(Target.GetRelativeTransform(
-                    FTransform(Frame,Anchor.GetLocation(),FVector::OneVector)));
-                FVector Eye = Mounted.GetCenter();
-                Eye.X = Mounted.Min.X;
-                LocalLensCenter = Target.InverseTransformPosition(Anchor.GetLocation()+Frame.RotateVector(Eye));
-                LensRadiusCm = FMath::Max(.2, .84 * FMath::Min(Mounted.GetExtent().Y,Mounted.GetExtent().Z));
+                LocalLensCenter = Part->GetSocketTransform(TEXT("OpticEye"), RTS_Component).GetLocation();
+                LensRadiusCm = FVector::Dist(Part->GetSocketLocation(TEXT("OpticEye")), Part->GetSocketLocation(TEXT("OpticRim")));
             }
             LensParent = Part;
         }
@@ -3925,12 +3968,14 @@ void ASurvivalCharacter::RefreshAttachments()
             const TCHAR* Art = nullptr;
             if (Index == Suppressor) Art = bRifle ? TEXT("SuppressorRifle") : TEXT("SuppressorPistol");
             else if (Index == MuzzleBrake) Art = TEXT("MuzzleBrake");
-            else if (Index == VariableScope) Art = TEXT("VariableScope");
-            else if (Index == IRSight) Art = TEXT("IRSight");
+            else if (Index == VariableScope) Art = TEXT("VariableWindow");
+            else if (Index == RailReflex) Art = TEXT("RailReflex");
+            else if (Index == HoloSight) Art = TEXT("HoloWindow");
+            else if (Index == IRSight) Art = TEXT("InfraredWindow");
             else if (Index == Flashlight) Art = TEXT("Flashlight");
             else if (Index == Bipod) Art = TEXT("Bipod");
             else if (Mod.Slot == EWeaponMount::Stock) Art = TEXT("Stock");
-            else if (Index == ReflexSight || Index == BowSight) Art = TEXT("ReflexSight");
+            else if (Index == ReflexSight || Index == BowSight) Art = TEXT("ReflexWindow");
             else if (Index == ThermalSight) Art = TEXT("ThermalSight");
             else if (Mod.Slot == EWeaponMount::Laser || Index == IRIlluminator) Art = TEXT("PEQ15");
             Mount(Index, Art);

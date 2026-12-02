@@ -246,3 +246,77 @@ bool UCrossroadsWorldBake::PrepareFieldMounts(UStaticMesh* WorldModel, USkeletal
     AnimatedModel->MarkPackageDirty();
     return true;
 }
+
+bool UCrossroadsWorldBake::PrepareOpticWindow(UStaticMesh* Optic)
+{
+    const FMeshDescription* Mesh = Optic ? Optic->GetMeshDescription(0) : nullptr;
+    if (!Mesh) return false;
+    const FStaticMeshConstAttributes Attributes(*Mesh);
+    const auto Positions = Attributes.GetVertexPositions();
+    const auto SlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
+    FVector Center, Forward, Up;
+    double Radius = 0.;
+    TArray<FVector> Glass;
+    for (const FPolygonGroupID Group : Mesh->PolygonGroups().GetElementIDs())
+    {
+        const FName Name = SlotNames[Group];
+        const int32 Slot = Optic->GetMaterialIndex(Name);
+        const auto* Material = Slot >= 0 ? Optic->GetMaterial(Slot) : nullptr;
+        const FString Label = Name.ToString() + TEXT(" ") + GetNameSafe(Material);
+        if (!Label.Contains(TEXT("OpticFrame")) && !Label.Contains(TEXT("DRS_GLASS"))) continue;
+        for (const FTriangleID Id : Mesh->GetPolygonGroupTriangles(Group))
+        {
+            const auto Vertices = Mesh->GetTriangleVertices(Id);
+            if (Label.Contains(TEXT("DRS_GLASS")))
+            {
+                for (auto Vertex : Vertices) Glass.Add(FVector(Positions[Vertex]));
+                continue;
+            }
+            for (int32 I = 0; I < 3; ++I)
+            {
+                Center = FVector(Positions[Vertices[I]]);
+                FVector A = FVector(Positions[Vertices[(I+1)%3]]) - Center;
+                FVector B = FVector(Positions[Vertices[(I+2)%3]]) - Center;
+                if (FMath::Abs(FVector::DotProduct(A.GetSafeNormal(), B.GetSafeNormal())) > .02) continue;
+                if (A.SizeSquared() > B.SizeSquared()) Swap(A, B);
+                Forward = A.GetSafeNormal();
+                Up = B.GetSafeNormal();
+                Radius = B.Size();
+                break;
+            }
+            if (Radius > 0.) break;
+        }
+        if (Radius > 0.) break;
+    }
+    if (!Glass.IsEmpty())
+    {
+        const FBox Body = Optic->GetBoundingBox();
+        const FBox Panes(Glass);
+        Forward = MajorAxis(Body.GetSize());
+        if (FVector::DotProduct(Forward, Body.GetCenter() - Panes.GetCenter()) < 0.) Forward *= -1.;
+        Up = FVector::UpVector;
+        FBox Rear(ForceInit);
+        for (const FVector& P : Glass)
+            if (FVector::DotProduct(P - Panes.GetCenter(), Forward) < 0.) Rear += P;
+        if (!Rear.IsValid) return false;
+        Center = Rear.GetCenter();
+        Radius = Rear.GetExtent().Z * .91;
+    }
+    if (Radius <= UE_SMALL_NUMBER) return false;
+    const FRotator Rotation = FRotationMatrix::MakeFromXZ(Forward, Up).Rotator();
+    for (const FName Name : {FName(TEXT("OpticEye")), FName(TEXT("OpticRim"))})
+    {
+        auto* Socket = Optic->FindSocket(Name);
+        if (!Socket)
+        {
+            Socket = NewObject<UStaticMeshSocket>(Optic);
+            Socket->SocketName = Name;
+            Optic->AddSocket(Socket);
+        }
+        Socket->RelativeLocation = Name == TEXT("OpticEye") ? Center : Center + Up * Radius;
+        Socket->RelativeRotation = Rotation;
+    }
+    Optic->PostEditChange();
+    Optic->MarkPackageDirty();
+    return true;
+}

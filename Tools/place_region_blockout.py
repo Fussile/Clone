@@ -860,7 +860,7 @@ def place():
 
     def encounter(key, label, x, y, floor, runner=False, relocate=False):
         old = actor_tags.get(key)
-        if old and isinstance(old, zombie_class):
+        if old and old.get_class() == zombie_class:
             remove_generated(key)
         marker = spawn(unreal.TargetPoint, key, label+" encounter", x, y, floor+1.03,
                        lambda actor: None, relocate=True)

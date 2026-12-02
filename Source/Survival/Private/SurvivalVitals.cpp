@@ -64,7 +64,7 @@ constexpr FWorkshopItem WorkshopItems[] = {
     {TEXT("Touring gears"), 1},
     {TEXT("Scooter basket"), 1}, {TEXT("Regenerative brake kit"), 1},
 };
-static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::Count));
+static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::RegenBrake) + 1);
 }
 
 const TCHAR* SurvivalItemName(ESurvivalItem Item)

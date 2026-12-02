@@ -22,7 +22,7 @@ enum class ESurvivalItem : uint8
     Forge, Campfire, Stove, Printer, Catalyst, Decanter,
     Chamber, Lathe, Sawmill, Mill, Bellows, Mold,
     Pot, Grill, Oven, PowerSupply, Filament, ToughFilament,
-    FuelCell, GrilledMeal, OvenMeal, ToolManual, ScienceManual, SteelManual, PannierRack, TouringGears, ScooterBasket, RegenBrake, Count
+    FuelCell, GrilledMeal, OvenMeal, ToolManual, ScienceManual, SteelManual, PannierRack, TouringGears, ScooterBasket, RegenBrake, RailReflex, HoloSight, Count
 };
 
 constexpr float SurvivalWaterIllnessChance(ESurvivalItem Water)
@@ -32,7 +32,7 @@ constexpr float SurvivalWaterIllnessChance(ESurvivalItem Water)
 
 constexpr bool IsWorkshopItem(ESurvivalItem Item)
 {
-    return Item >= ESurvivalItem::IronOre && Item < ESurvivalItem::Count;
+    return Item >= ESurvivalItem::IronOre && Item <= ESurvivalItem::RegenBrake;
 }
 
 constexpr int32 WorkshopIndex(ESurvivalItem Item)
@@ -42,7 +42,8 @@ constexpr int32 WorkshopIndex(ESurvivalItem Item)
 
 inline constexpr bool IsAttachmentItem(ESurvivalItem Item)
 {
-    return (Item >= ESurvivalItem::GripWrap && Item <= ESurvivalItem::AutoTrigger)
+    return Item == ESurvivalItem::RailReflex || Item == ESurvivalItem::HoloSight
+        || (Item >= ESurvivalItem::GripWrap && Item <= ESurvivalItem::AutoTrigger)
         || (Item >= ESurvivalItem::BowBinding && Item <= ESurvivalItem::KnifeBalance);
 }
 
@@ -189,7 +190,7 @@ struct FSurvivalItems
     static_assert(FSurvivalWeaponAssembly::PartCount == 4);
     UPROPERTY()
     int32 WorkshopStacks[54]{};
-    static_assert(WorkshopIndex(ESurvivalItem::Count) == UE_ARRAY_COUNT(WorkshopStacks));
+    static_assert(WorkshopIndex(ESurvivalItem::RegenBrake) + 1 == UE_ARRAY_COUNT(WorkshopStacks));
     void Add(const FSurvivalItems& Other);
 };
 

@@ -20,8 +20,8 @@ struct FWeaponModDefinition
 inline const FWeaponModDefinition WeaponMods[] = {
     {TEXT("Grip wrap"), {5,4,8}, .90f, EWeaponMount::Underbarrel},
     {TEXT("Barrel weight"), {9,4,4}, .85f, EWeaponMount::Muzzle},
-    {TEXT("IR sight"), {8,3,4}, 1.0f, EWeaponMount::Optic},
-    {TEXT("Variable zoom scope"), {16,3,4}, 1.0f, EWeaponMount::Optic},
+    {TEXT("IR sight"), {15,5,6}, 1.0f, EWeaponMount::Optic},
+    {TEXT("Variable zoom scope"), {22,4,5}, 1.0f, EWeaponMount::Optic},
     {TEXT("Laser"), {6,3,4}, 1.0f, EWeaponMount::Laser},
     {TEXT("Red laser"), {6,3,4}, 1.0f, EWeaponMount::Laser},
     {TEXT("IR laser"), {6,3,4}, 1.0f, EWeaponMount::Laser},
@@ -46,22 +46,32 @@ inline const FWeaponModDefinition WeaponMods[] = {
     {TEXT("Archery reflex sight"), {5,3,4}, 1.f, EWeaponMount::Optic},
     {TEXT("Knife handle wrap"), {}, 1.f, EWeaponMount::Handle},
     {TEXT("Knife balance weight"), {}, 1.f, EWeaponMount::Balance},
+    {TEXT("Low-profile reflex sight"), {5.5,3,3}, 1.f, EWeaponMount::Optic},
+    {TEXT("Holographic sight"), {9,5,5}, 1.f, EWeaponMount::Optic},
 };
 enum EWeaponModIndex { GripWrap, BarrelWeight, IRSight, VariableScope, GreenLaser, RedLaser, IRLaser,
     Bipod, Suppressor, MuzzleBrake, ExtendedMagazine, QuickMagazine, Sling, FasterBolt, Flashlight, IRIlluminator,
-    LightStock, CloseQuartersStock, HeavyStock, ThermalSight, FactoryScope, ReflexSight, BurstTrigger, AutoTrigger, BowBinding, BowSight, KnifeWrap, KnifeBalance, WeaponModCount };
+    LightStock, CloseQuartersStock, HeavyStock, ThermalSight, FactoryScope, ReflexSight, BurstTrigger, AutoTrigger, BowBinding, BowSight, KnifeWrap, KnifeBalance, RailReflex, HoloSight, WeaponModCount };
 static_assert(WeaponModCount == UE_ARRAY_COUNT(WeaponMods) && WeaponModCount <= 32);
 
 inline constexpr ESurvivalItem AttachmentItem(int32 Mod)
 {
+    if (Mod == RailReflex) return ESurvivalItem::RailReflex;
+    if (Mod == HoloSight) return ESurvivalItem::HoloSight;
     return static_cast<ESurvivalItem>(static_cast<int32>(ESurvivalItem::GripWrap) + Mod + (Mod >= BowBinding ? 1 : 0));
 }
 inline constexpr int32 AttachmentIndex(ESurvivalItem Item)
 {
+    if (Item == ESurvivalItem::RailReflex) return RailReflex;
+    if (Item == ESurvivalItem::HoloSight) return HoloSight;
     return static_cast<int32>(Item) - static_cast<int32>(ESurvivalItem::GripWrap)
         - (Item >= ESurvivalItem::BowBinding ? 1 : 0);
 }
-static_assert(AttachmentItem(KnifeBalance) == ESurvivalItem::KnifeBalance);
+static_assert([] {
+    for (int32 Mod = 0; Mod < WeaponModCount; ++Mod)
+        if (!IsAttachmentItem(AttachmentItem(Mod)) || AttachmentIndex(AttachmentItem(Mod)) != Mod) return false;
+    return true;
+}());
 
 inline bool FirearmAccepts(int32 Model, int32 Mod)
 {
@@ -78,6 +88,9 @@ inline bool FirearmAccepts(int32 Model, int32 Mod)
         default: return false;
         }
     }
+    if (Mod == HoloSight)
+        return Family == ESurvivalItem::Rifle && Model != 4;
+    if (Mod == ReflexSight || Mod == RailReflex) return Model != 3 && Model != 4;
     if (Mod >= BowBinding) return false;
     const bool Pistol = Arsenal[Model].Family == ESurvivalItem::Sidearm;
     const bool LongRifle = Model == 1 || Model == 4 || Model == 5 || Model == 6;

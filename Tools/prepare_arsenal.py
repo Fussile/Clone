@@ -71,6 +71,16 @@ def import_rig(source, directory, clips):
         raise RuntimeError(f"Could not save {model_name} animation assets")
 
 
+def prepare_window(mesh, assets):
+    if assets.get_metadata_tag(mesh, "CrossroadsOpticFrame") == "1":
+        return
+    if not unreal.CrossroadsWorldBake.prepare_optic_window(mesh):
+        raise RuntimeError(f"Could not measure the optical window on {mesh.get_path_name()}")
+    assets.set_metadata_tag(mesh, "CrossroadsOpticFrame", "1")
+    if not assets.save_loaded_asset(mesh):
+        raise RuntimeError(f"Could not save the optical window on {mesh.get_path_name()}")
+
+
 def prepare_accessories(source, folder, dest, generated, glb, import_asset):
     assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
     if not assets.does_asset_exist(dest + "/M_RemovedPart"):
@@ -84,15 +94,21 @@ def prepare_accessories(source, folder, dest, generated, glb, import_asset):
         unreal.MaterialEditingLibrary.recompile_material(hidden)
         if not assets.save_loaded_asset(hidden):
             raise RuntimeError("Could not save removed-part material")
+    windows = runpy.run_path(str(Path(__file__).with_name("optic_windows.py")))
     for name, filename, parent in (
         ("SuppressorPistol", "suppressors_10_pack.glb", "Ti-RANT45_1"),
         ("SuppressorRifle", "suppressors_10_pack.glb", "Socom_4"),
         ("MuzzleBrake", "free_weapon_accessories_pack.glb", "Compensator 1"),
-        ("VariableScope", "lpvo_orion_scope.glb", "upper_02"),
-        ("ReflexSight", "free_weapon_accessories_pack.glb", "Sight 1"),
-        ("IRSight", "reap-ir.glb", "Reap_low"),
+        ("VariableWindow", "lpvo_orion_scope.glb", "upper_02"),
+        ("ReflexWindow", "free_weapon_accessories_pack.glb", "Sight 1"),
+        ("RailReflex", "free_weapon_accessories_pack.glb", "Sight 2"),
+        ("HoloWindow", "free_weapon_accessories_pack.glb", "Sight 3"),
+        ("InfraredWindow", "reap-ir.glb", "Reap_low"),
     ):
-        if assets.does_asset_exist(f"{dest}/{name}/{name}"):
+        path = f"{dest}/{name}/{name}"
+        if assets.does_asset_exist(path):
+            if name in windows["WINDOWS"]:
+                prepare_window(assets.load_asset(path), assets)
             continue
         model, binary = glb["read_glb"](folder / filename)
         node = next(n for n in model["nodes"] if n.get("name") == parent)
@@ -100,13 +116,17 @@ def prepare_accessories(source, folder, dest, generated, glb, import_asset):
         if any(set(n) - {"name", "mesh", "extras"} for n in children):
             raise ValueError(f"Unexpected local transform in {name}")
         primitives = [p for child in children for p in model["meshes"][child["mesh"]]["primitives"]]
+        if name in windows["WINDOWS"]:
+            windows["mark_window"](name, model, binary, primitives)
         model["nodes"] = [{"name": name, "mesh": 0}]
         model["meshes"] = [{"name": name, "primitives": primitives}]
         model["scenes"] = [{"nodes": [0]}]
         model["scene"] = 0
         path = generated / (name + ".glb")
         glb["write_glb"](path, model, binary)
-        import_asset(path, dest + "/" + name, unreal.StaticMesh)
+        mesh = import_asset(path, dest + "/" + name, unreal.StaticMesh)
+        if name in windows["WINDOWS"]:
+            prepare_window(mesh, assets)
     for name in ("Bipod", "Flashlight", "Stock"):
         options = unreal.FbxImportUI()
         options.import_as_skeletal = False
@@ -119,6 +139,8 @@ def prepare_accessories(source, folder, dest, generated, glb, import_asset):
         ("ThermalSight", "holosun-drs-th.zip", "source/DRS-TH.fbx"),
     ):
         if assets.does_asset_exist(f"{dest}/{name}/{name}"):
+            if name == "ThermalSight":
+                prepare_window(assets.load_asset(f"{dest}/{name}/{name}"), assets)
             continue
         directory = generated / name
         directory.mkdir(exist_ok=True)
@@ -134,7 +156,9 @@ def prepare_accessories(source, folder, dest, generated, glb, import_asset):
         options.static_mesh_import_data.combine_meshes = True
         options.import_textures = True
         options.import_materials = True
-        import_asset(path, dest + "/" + name, unreal.StaticMesh, options)
+        mesh = import_asset(path, dest + "/" + name, unreal.StaticMesh, options)
+        if name == "ThermalSight":
+            prepare_window(mesh, assets)
 
 
 def prepare(tools, source, art, import_asset, import_skeletal_pack):
@@ -190,13 +214,15 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
             return f"{dest}/{name}/CombinedArms"
         if name in portable:
             return f"{dest}/{name}/Actions"
-        if name in ("Sidearm", "Sniper"):
+        if name in ("Sidearm", "Makarov"):
+            return f"{dest}/{name}/OpticArms"
+        if name == "Sniper":
             return f"{dest}/{name}/FittedArms"
-        return f"{dest}/{name}/HeldHands" if name=="Makarov" else f"{dest}/{name}/PlayerArms"
+        return f"{dest}/{name}/PlayerArms"
 
     def prepare_base(name, rig_name, takes, donor, prop, extra):
         directory = rig_dir(name)
-        geometry = f"{dest}/{name}/Assembly/Geometry"
+        geometry = geometry_dir(name)
         if assets.does_asset_exist(geometry + "/World") and all(assets.does_asset_exist(f"{directory}/{asset}") for asset in (rig_name, *takes)):
             return
         output = generated / name
@@ -256,7 +282,7 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
         import_rig(rig, directory, clips)
 
     def geometry_dir(name):
-        suffix = "SightSurface" if name in ("AK12","HK416","MP7","Scorpion","ScrapRifle") else "UnifiedSurface" if name in portable else "WeaponSurface" if name == "Makarov" else "Assembly/Geometry"
+        suffix = "SightSurface" if name in ("AK12","HK416","MP7","Scorpion","ScrapRifle") else "UnifiedSurface" if name in portable else "OpticSurface" if name in ("Makarov","Sidearm") else "Assembly/Geometry"
         return f"{dest}/{name}/{suffix}"
 
     def prepare_world(name):

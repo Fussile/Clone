@@ -103,7 +103,7 @@ def split_props(model, binary, name, view=False):
                 roles = [1] * len(faces)
                 for island, group in enumerate(groups):
                     for face in group:
-                        roles[face] = mapping.get(island, 1)
+                        roles[face] = "3_IronSight" if index == 1 and island in (1,2) else mapping.get(island, 1)
             else:
                 axis, up = (1, 2) if name == "Sniper" else (3, 2)
                 if name == "Python357":
@@ -115,6 +115,11 @@ def split_props(model, binary, name, view=False):
                     elif label.startswith("grip_"): fixed = 0
                     elif not label.startswith("rifle_"): fixed = 1
                 roles = part_numbers(points, faces, axis, up, name in ("Python357", "Makarov"), fixed)
+            if name == "Makarov" and label == "makarov_base_makarov_material_0":
+                for island, group in enumerate(islands(points, faces)):
+                    if island in (23, 25):
+                        for face in group:
+                            roles[face] = "3_IronSight"
             if name == "ScrapRifle":
                 if label == "sight_other_0":
                     roles = [5] * len(faces)
@@ -167,7 +172,8 @@ def base_models(name, prop, dressed, destination):
     data.extend(bytes(-len(data) % 4))
     glb["write_glb"](destination / "World.glb", world, data)
     for primitive in world["meshes"][0]["primitives"]:
-        role = int(world["materials"][primitive["material"]]["name"][7])
+        label = world["materials"][primitive["material"]]["name"]
+        role = "3_IronSight" if "IronSight" in label else int(label[7])
         for key in signatures(world, data, primitive):
             by_uv[key] = role
     model, data = glb["read_glb"](dressed)

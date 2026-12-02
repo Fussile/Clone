@@ -14,7 +14,7 @@ FName FitKey(int32 Model,int32 Mod)
 #if WITH_EDITOR
 bool HasArt(int32 Model,int32 Mod)
 {
-    return FirearmAccepts(Model,Mod) && Mod!=BurstTrigger && Mod!=AutoTrigger && Mod<BowBinding;
+    return FirearmAccepts(Model,Mod) && Mod!=BurstTrigger && Mod!=AutoTrigger && (Mod<BowBinding || Mod==RailReflex || Mod==HoloSight);
 }
 #endif
 }
@@ -22,7 +22,20 @@ FTransform ASurvivalCharacter::AttachmentOffset(int32 Model,int32 Mod) const
 {
     if (FitModel==Model)
         if (const FTransform* Offset=FitDraft.Find(Mod)) return *Offset;
-    if (const FTransform* Offset=GetDefault<USurvivalAttachmentFits>()->Offsets.Find(FitKey(Model,Mod))) return *Offset;
+    const auto& Saved = GetDefault<USurvivalAttachmentFits>()->Offsets;
+    const FName Key = FitKey(Model, Mod);
+    if (WeaponMods[Mod].Slot == EWeaponMount::Optic && Mod != FactoryScope)
+    {
+        if (const auto* Fit = Saved.Find(FName(*(Key.ToString() + TEXT(".Window"))))) return *Fit;
+        // Legacy fits include a cardinal roll that compensated for the importer axis guess.
+        if (const auto* Old = Saved.Find(Key))
+        {
+            FRotator Rotation = Old->Rotator();
+            Rotation.Roll -= 90. * FMath::RoundToInt(Rotation.Roll / 90.);
+            return FTransform(Rotation, Old->GetTranslation());
+        }
+    }
+    if (const FTransform* Offset = Saved.Find(Key)) return *Offset;
     return FTransform::Identity;
 }
 void ASurvivalCharacter::ToggleAttachmentFitting()
@@ -65,7 +78,12 @@ void ASurvivalCharacter::UpdateAttachmentFitting()
         const auto Original=Settings->Offsets;
         for (const auto& Pair : FitDraft)
         {
-            const FName Key=FitKey(FitModel,Pair.Key);
+            FName Key=FitKey(FitModel,Pair.Key);
+            if (WeaponMods[Pair.Key].Slot == EWeaponMount::Optic && Pair.Key != FactoryScope)
+            {
+                Settings->Offsets.Remove(Key);
+                Key = FName(*(Key.ToString() + TEXT(".Window")));
+            }
             if (Pair.Value.Equals(FTransform::Identity)) Settings->Offsets.Remove(Key);
             else Settings->Offsets.Add(Key,Pair.Value);
         }
