@@ -147,17 +147,19 @@ void USurvivalAcoustics::Listen(ESurvivalSound Sound,const FVector& At,float Pit
 {
     const int32 Index=static_cast<int32>(Sound);
     if (Index<UE_ARRAY_COUNT(EventStems))
-        Emit(EventStems[Index],At,.48f,Pitch,NearSound);
+        Emit(EventStems[Index],At,.48f,Pitch,
+            Sound == ESurvivalSound::RaiderBolt || Sound == ESurvivalSound::RaiderPistol ? FarSound : NearSound);
 }
 
 void USurvivalAcoustics::WorldEvent(AActor* Source,ESurvivalSound Sound,const FVector& At,float Pitch)
 {
     if (!Source || !Source->HasAuthority()) return;
+    const double Range = Sound == ESurvivalSound::RaiderBolt || Sound == ESurvivalSound::RaiderPistol ? 28000. : 2400.;
     Pitch*=FMath::FRandRange(.94f,1.05f);
     for (auto It=Source->GetWorld()->GetPlayerControllerIterator();It;++It)
     {
         auto* PC=Cast<ASurvivalPlayerController>(It->Get());
-        if (PC && PC->GetPawn() && FVector::DistSquared(PC->GetPawn()->GetActorLocation(),At)<FMath::Square(2400.))
+        if (PC && PC->GetPawn() && FVector::DistSquared(PC->GetPawn()->GetActorLocation(),At)<FMath::Square(Range))
             PC->ClientSpatialSound(static_cast<uint8>(Sound),At,Pitch);
     }
 }

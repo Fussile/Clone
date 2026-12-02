@@ -50,6 +50,7 @@
 #include "SurvivalSupplyCrate.h"
 #include "SurvivalWorldDoor.h"
 #include "SurvivalZombie.h"
+#include "SurvivalResident.h"
 
 namespace
 {
@@ -499,7 +500,7 @@ void ASurvivalCharacter::UpdateWaterState(float DeltaSeconds)
             DrowningTime -= Seconds;
             const int32 Damage = Seconds * 5;
             TakeSurvivalDamage(Damage);
-            if (!IsLocallyControlled()) ClientReceiveDrowningDamage(Damage);
+            if (!IsLocallyControlled()) ClientReceiveSurvivalDamage(Damage);
         }
     }
     else
@@ -508,7 +509,7 @@ void ASurvivalCharacter::UpdateWaterState(float DeltaSeconds)
     }
 }
 
-void ASurvivalCharacter::ClientReceiveDrowningDamage_Implementation(int32 Amount)
+void ASurvivalCharacter::ClientReceiveSurvivalDamage_Implementation(int32 Amount)
 {
     if (!HasAuthority()) TakeSurvivalDamage(Amount);
 }
@@ -2022,6 +2023,10 @@ void ASurvivalCharacter::UseFieldWeapon(ESurvivalItem Weapon)
         Zombie->HitByShot(this, FMath::RoundToInt(Damage));
         NotifyFieldHit(true, true);
     }
+    else if (!HasAuthority() && Cast<ASurvivalResident>(Hit.GetActor()))
+    {
+        ServerResidentBlade(Hit.ImpactPoint);
+    }
     else if (UGameplayStatics::ApplyDamage(Hit.GetActor(), Damage, GetController(), this, nullptr) > 0.f)
         NotifyFieldHit(false, true);
 }
@@ -2081,10 +2086,51 @@ bool ASurvivalCharacter::FireRound(const FVector& Origin, double Range, bool bRi
     {
         Round->SetRifleRound(GetWeaponAssembly(ESurvivalItem::Rifle).GetDamage());
     }
+    if (Round && !HasAuthority())
+        ServerResidentRound(Direction, ArrowDamage > 0.f ? 2 : bRifleRound ? 1 : 0, ArrowSpeed);
     if (Round && ArrowDamage <= 0.f)
         RecentGunshots.Add(GetWorld()->GetTimeSeconds());
     return Round != nullptr;
 
+}
+
+void ASurvivalCharacter::ServerResidentRound_Implementation(FVector_NetQuantizeNormal Direction, uint8 Kind, float ArrowSpeed)
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (HealthPoints <= 0 || Now < NextResidentRound || Kind > 2 || Direction.ContainsNaN()
+        || !FMath::IsFinite(ArrowSpeed) || Direction.IsNearlyZero()) return;
+    FVector Eye;
+    FRotator View;
+    GetActorEyesViewPoint(Eye,View);
+    if (FVector::DotProduct(GetBaseAimRotation().Vector(),Direction) < .75) return;
+    NextResidentRound = Now + (Kind == 2 ? .22 : .08);
+    const FTransform Pose(Direction.Rotation(),Eye);
+    auto* Round = GetWorld()->SpawnActorDeferred<ASurvivalRound>(ASurvivalRound::StaticClass(),Pose,this,this,
+        ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+    if (!Round) return;
+    Round->SetResidentOnly();
+    Round->FinishSpawning(Pose);
+    if (Kind == 2) Round->SetArrow(26.f,FMath::Clamp(ArrowSpeed,1800.f,4700.f));
+    else if (Kind == 1) Round->SetRifleRound(54.f);
+}
+
+void ASurvivalCharacter::ServerResidentBlade_Implementation(FVector_NetQuantize10 Contact)
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (HealthPoints<=0 || Now < NextServerFieldAction || Contact.ContainsNaN()) return;
+    FVector Eye;
+    FRotator View;
+    GetActorEyesViewPoint(Eye,View);
+    const FVector Ray = Contact-Eye;
+    if (Ray.SizeSquared()>FMath::Square(190.) || FVector::DotProduct(GetBaseAimRotation().Vector(),Ray.GetSafeNormal())<.65) return;
+    FHitResult Hit;
+    if (GetWorld()->LineTraceSingleByChannel(Hit,Eye,Contact+Ray.GetSafeNormal()*8.,ECC_Visibility,
+        FCollisionQueryParams(SCENE_QUERY_STAT(ResidentBlade),false,this)))
+        if (auto* NPC = Cast<ASurvivalResident>(Hit.GetActor()); NPC && NPC->IsRaider())
+        {
+            NextServerFieldAction = Now+.56;
+            UGameplayStatics::ApplyDamage(NPC,20.f,GetController(),this,nullptr);
+        }
 }
 
 void ASurvivalCharacter::ApplySniperClearance()
@@ -2442,6 +2488,13 @@ void ASurvivalCharacter::TakeSurvivalDamage(int32 Amount, bool bEnemyStrike)
         UpdateSidearmView();
         GetCharacterMovement()->DisableMovement();
     }
+}
+
+void ASurvivalCharacter::ReceiveRaiderStrike(int32 Amount)
+{
+    if (!HasAuthority() || HealthPoints <= 0) return;
+    TakeSurvivalDamage(Amount,true);
+    if (!IsLocallyControlled()) ClientReceiveSurvivalDamage(Amount);
 }
 
 void ASurvivalCharacter::RestartDefense()

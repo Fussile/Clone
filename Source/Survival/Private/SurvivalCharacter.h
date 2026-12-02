@@ -250,6 +250,8 @@ public:
     bool HasSidearm() const { return bHasSidearm; }
     int32 GetLivingNightHorde() const;
     int32 GetEncounterStage() const;
+    int32 RaiderStage() const { return FMath::Clamp(1 + (HordeLevel()-1)/4, 1, 7); }
+    void ReceiveRaiderStrike(int32 Amount);
     bool StartNightHorde(bool bScouts = false);
     void UpdateHordePressure(double Now, bool bNight);
     bool HasHordeWarning() const { return bHordeWarning; }
@@ -366,6 +368,11 @@ private:
     UFUNCTION(Client, Reliable)
     void ClientGather(int32 Timber, int32 Fiber);
     double NextServerFieldAction = 0;
+    double NextResidentRound = 0.;
+    UFUNCTION(Server, Reliable)
+    void ServerResidentRound(FVector_NetQuantizeNormal Direction, uint8 Kind, float ArrowSpeed);
+    UFUNCTION(Server, Reliable)
+    void ServerResidentBlade(FVector_NetQuantize10 Contact);
     bool bTouchingWater = false;
     bool bHeadUnderwater = false;
     float OxygenReserve = 100.0f;
@@ -380,7 +387,7 @@ private:
     uint8 WetnessPercent = 0;
 
     UFUNCTION(Client, Reliable)
-    void ClientReceiveDrowningDamage(int32 Amount);
+    void ClientReceiveSurvivalDamage(int32 Amount);
 
     void MoveForward(float Value);
     void MoveRight(float Value);

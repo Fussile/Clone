@@ -416,6 +416,25 @@ def import_sidearm():
 
 
 def import_rifle():
+    assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
+    destination = ART + "/Arsenal/WoodenBolt"
+    if not assets.does_asset_exist(destination + "/World"):
+        path = TOOLS.parent / "Saved" / "GeneratedArt" / "WoodenBolt" / "World.glb"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        glb = runpy.run_path(str(TOOLS / "prepare_sidearm_glb.py"))
+        runpy.run_path(str(TOOLS / "arsenal_world_mesh.py"))["flatten"](
+            glb, SOURCE / "Weapons" / "wooden_bolt_rifle.glb", path)
+        model, binary = glb["read_glb"](path)
+        for material in model["materials"]:
+            specular = material["extensions"].pop("KHR_materials_pbrSpecularGlossiness")
+            material["pbrMetallicRoughness"] = {"baseColorTexture": specular["diffuseTexture"],
+                                                "metallicFactor": 0.1, "roughnessFactor": 0.65}
+        for key in ("extensionsUsed", "extensionsRequired"):
+            model[key] = [name for name in model.get(key, []) if name != "KHR_materials_pbrSpecularGlossiness"]
+            if not model[key]:
+                del model[key]
+        glb["write_glb"](path, model, binary)
+        import_asset(path, destination, unreal.StaticMesh)
     import_dressed_viewmodel(RIFLE_VIEWMODEL, ("SK_SniperViewmodel", "SniperHold", "SniperFire", "SniperReload"),
                             SOURCE / "Weapons" / "SK_SniperViewmodel.glb")
     world_rifle = SOURCE / "Weapons" / "SM_CrossroadsSniper.glb"
@@ -476,6 +495,7 @@ def build_region(force_structures=False, force_biomes=False):
     changed = not marker.is_file() or marker.read_text(encoding="ascii") != revision
     region = prepare_region(TOOLS, unreal.load_asset(f"{SURFACES}/M_Ground036"), import_asset, make_material,
                           force_structures, force_biomes or changed)
+    runpy.run_path(str(TOOLS / "faction_sites.py"))["place"](TOOLS)
     if changed:
         marker.write_text(revision,encoding="ascii")
     return region

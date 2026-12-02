@@ -15,11 +15,16 @@ public:
     ASurvivalRound();
     void SetArrow(float Damage, float Speed);
     void SetRifleRound(float BaseDamage);
+    void SetRaiderDamage(int32 Damage) { RaiderDamage = Damage; }
+    void SetResidentOnly() { bResidentOnly = true; }
 
 protected:
     virtual void BeginPlay() override;
 
 private:
+    void AttachArrowMesh();
+    int32 RaiderDamage = 0;
+    bool bResidentOnly = false;
     float ArrowDamage = 0.f;
     bool bRifleRound = false;
     float RifleBaseDamage = 0.0f;

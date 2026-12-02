@@ -12,6 +12,7 @@
 #include "SurvivalSupplyCrate.h"
 #include "Kismet/GameplayStatics.h"
 #include "SurvivalZombie.h"
+#include "SurvivalResident.h"
 
 ASurvivalRound::ASurvivalRound()
 {
@@ -53,6 +54,11 @@ void ASurvivalRound::SetArrow(float Damage, float Speed)
     Movement->bRotationFollowsVelocity = true;
     Movement->ProjectileGravityScale = 1.f;
     SetLifeSpan(4.f);
+    AttachArrowMesh();
+}
+
+void ASurvivalRound::AttachArrowMesh()
+{
     auto* Shaft = NewObject<UStaticMeshComponent>(this);
     Shaft->SetupAttachment(Collision);
     Shaft->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
@@ -66,6 +72,13 @@ void ASurvivalRound::SetArrow(float Damage, float Speed)
 void ASurvivalRound::BeginPlay()
 {
     Super::BeginPlay();
+    // Only raider arrows replicate. Clients display the server flight and impact.
+    if (!HasAuthority() && GetIsReplicated())
+    {
+        Movement->Deactivate();
+        Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        AttachArrowMesh();
+    }
     if (APawn* Shooter = GetInstigator())
     {
         Collision->IgnoreActorWhenMoving(Shooter, true);
@@ -74,10 +87,28 @@ void ASurvivalRound::BeginPlay()
 
 void ASurvivalRound::HandleImpact(const FHitResult& Hit)
 {
+    if (RaiderDamage > 0)
+    {
+        if (auto* Player = Cast<ASurvivalCharacter>(Hit.GetActor())) Player->ReceiveRaiderStrike(RaiderDamage);
+        else if (Hit.bBlockingHit) USurvivalAcoustics::WorldEvent(this,ESurvivalSound::ImpactStone,Hit.ImpactPoint);
+        Destroy();
+        return;
+    }
     ASurvivalCharacter* Shooter = Cast<ASurvivalCharacter>(GetInstigator());
     bool bDamaged = false;
     bool bHitZombie = false;
-    if (ASurvivalBuildChunk* Chunk = Cast<ASurvivalBuildChunk>(Hit.GetActor()))
+    if (auto* NPC = Cast<ASurvivalResident>(Hit.GetActor()))
+    {
+        if (NPC->IsRaider() && GetNetMode() != NM_Client)
+            bDamaged = UGameplayStatics::ApplyDamage(NPC, ArrowDamage > 0.f ? ArrowDamage : bRifleRound ? RifleBaseDamage : 32.f,
+                GetInstigatorController(),this,nullptr) > 0.f;
+    }
+    else if (bResidentOnly)
+    {
+        Destroy();
+        return;
+    }
+    else if (ASurvivalBuildChunk* Chunk = Cast<ASurvivalBuildChunk>(Hit.GetActor()))
     {
         FHitResult InstanceHit = Hit;
         const FSurvivalFinishedPiece* Piece = Chunk->FindFinished(InstanceHit);

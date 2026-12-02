@@ -24,7 +24,10 @@ def region_is_ready():
     if not open_level(REGION):
         return False
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    return any(actor.actor_has_tag(unreal.Name(READY_TAG)) for actor in actors.get_all_level_actors())
+    loaded = actors.get_all_level_actors()
+    anchors = {str(tag) for actor in loaded if actor.get_class().get_name() == "SurvivalOutpost" for tag in actor.tags}
+    expected = {f"CrossroadsFaction_{i}_0" for i in range(9)} | {f"CrossroadsFaction_{i}_1" for i in range(6,9)}
+    return expected <= anchors and any(actor.actor_has_tag(unreal.Name(READY_TAG)) for actor in loaded)
 
 
 def prepare_if_needed():
@@ -60,6 +63,7 @@ def prepare_if_needed():
                      ("BicycleHLOD", "ScooterHLOD", "ScooterFrame", "ScooterWheel", "ScooterBars",
                       "ScooterBattery", "ScooterBasket", "car_battery", "solar_panel", "generator_lp")) + (
         REGION,
+        "/Game/Art/Crossroads/Arsenal/WoodenBolt/World",
         "/Game/Art/Crossroads/World/SM_WarehouseDoorwayShell",
         "/Game/Art/Crossroads/World/SM_WeatheredShelf",
         "/Game/Art/Crossroads/World/SM_SchoolDesk",

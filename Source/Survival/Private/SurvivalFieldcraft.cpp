@@ -8,6 +8,8 @@
 #include "SurvivalGear.h"
 #include "SurvivalStation.h"
 #include "SurvivalZombie.h"
+#include "SurvivalResident.h"
+#include "Kismet/GameplayStatics.h"
 #include "SurvivalWorldDoor.h"
 
 namespace
@@ -73,6 +75,7 @@ FString ASurvivalCharacter::FieldPrompt() const
     FHitResult Hit;
     if (FindFieldHit(Hit) && IsValid(Hit.GetActor()))
     {
+        if (const auto* Resident = Cast<ASurvivalResident>(Hit.GetActor())) return Resident->IsRaider() ? Resident->Description() : TEXT("[E] Talk   ") + Resident->Description();
         if (const auto* Station = Cast<ASurvivalStation>(Hit.GetActor()))
             return FString::Printf(TEXT("[E] %s%s"), Station->Kind() == I::Bedroll ? TEXT("Rest at ") : TEXT("Use "), SurvivalItemName(Station->Kind()));
         if (IsTree(Hit)) return TEXT("[E] Gather wood and fibers");
@@ -92,6 +95,11 @@ bool ASurvivalCharacter::FieldInteract()
     FHitResult Hit;
     if (FindFieldHit(Hit) && IsValid(Hit.GetActor()))
     {
+        if (auto* Resident = Cast<ASurvivalResident>(Hit.GetActor()); Resident && !Resident->IsRaider())
+        {
+            FieldMessage(Resident->Greeting());
+            return true;
+        }
         if (auto* Station = Cast<ASurvivalStation>(Hit.GetActor()))
         {
             if (Station->Kind() == I::Bedroll)
@@ -299,6 +307,11 @@ void ASurvivalCharacter::ServerPrimitiveHit_Implementation(AActor* Target, FVect
         NextServerFieldAction = Now + .85 * FearRecoveryScale();
         USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Fist, Point);
         Zombie->HitByShot(this, Tool == I::StoneSpear ? 24 : 18);
+    }
+    else if (auto* NPC = Cast<ASurvivalResident>(Target); NPC && NPC->IsRaider() && Tool != I::None)
+    {
+        NextServerFieldAction = Now + .85 * FearRecoveryScale();
+        UGameplayStatics::ApplyDamage(NPC,Tool == I::StoneSpear ? 24.f : 18.f,GetController(),this,nullptr);
     }
 }
 
