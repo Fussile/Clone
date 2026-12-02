@@ -17,4 +17,6 @@ public:
     void SetSeason(const FString& Season);
     UFUNCTION(Exec)
     void SetWeather(const FString& Weather);
+    UFUNCTION(Exec)
+    void ShovelSnow();
 };

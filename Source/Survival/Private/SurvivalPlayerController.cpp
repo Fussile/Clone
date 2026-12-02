@@ -1,6 +1,7 @@
 #include "SurvivalPlayerController.h"
 
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "SurvivalGameMode.h"
 #include "SurvivalWorldState.h"
 
@@ -69,5 +70,25 @@ void ASurvivalPlayerController::SetWeather(const FString& Weather)
         }
     }
     ClientMessage(TEXT("SetWeather requires the host. Choose Auto, Clear, Rain, Snow, Dust, or Fog."));
+#endif
+}
+
+void ASurvivalPlayerController::ShovelSnow()
+{
+#if !UE_BUILD_SHIPPING
+    auto* State=GetWorld()->GetGameState<ASurvivalWorldState>();
+    if (!HasAuthority() || !GetPawn() || !State)
+    {
+        ClientMessage(TEXT("ShovelSnow requires the host and a possessed player."));
+        return;
+    }
+    FVector Eye;
+    FRotator Rotation;
+    GetPlayerViewPoint(Eye,Rotation);
+    FHitResult Ground;
+    const bool Hit=GetWorld()->LineTraceSingleByChannel(Ground,Eye,Eye+Rotation.Vector()*400.,ECC_Visibility,
+        FCollisionQueryParams(SCENE_QUERY_STAT(ShovelGround),true,GetPawn()));
+    const bool Cleared=Hit && Ground.ImpactNormal.Z>.65 && State->ClearSnowAt(Ground.ImpactPoint,GetPawn());
+    ClientMessage(Cleared ? TEXT("Cleared snow.") : TEXT("Aim at exposed snow within four metres."));
 #endif
 }

@@ -41,6 +41,22 @@ inline int DayInSeason(int Minute, ESeason Target)
     return 1 + TargetMinute / MinutesPerDay + (Minute < StartMinute ? 1 : 0);
 }
 
+inline float FreshSnowCm(ESeason Current, double Strength, float ElapsedSeconds)
+{
+    return Current == ESeason::Winter ? float(std::clamp(Strength, 0., 1.) * .30 * ElapsedSeconds) : 0.f;
+}
+
+inline float SnowpackDepth(float Previous, float Fall, ESeason Current, float ElapsedSeconds)
+{
+    const float Melt = Current == ESeason::Winter ? 0.f : .15f * ElapsedSeconds;
+    return std::clamp(Previous + Fall - Melt, 0.f, 14.f);
+}
+
+inline float RefilledSnow(float Depth, float TotalFall, float ClearMark)
+{
+    return std::clamp(TotalFall - ClearMark, 0.f, Depth);
+}
+
 inline double DaylightHours(ESeason Season)
 {
     constexpr double Hours[] = {12., 6., 12., 18.};

@@ -16,6 +16,7 @@
     }
   ],
   "Plugins": [
+    {"Name": "ProceduralMeshComponent", "Enabled": true},
     {"Name": "Water", "Enabled": true},
     {"Name": "WaterAdvanced", "Enabled": true},
     {"Name": "USDImporter", "Enabled": true, "TargetAllowList": ["Editor"]},

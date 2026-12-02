@@ -83,6 +83,10 @@ def prepare_if_needed():
         "/Game/Art/Crossroads/Building/M_BuildPlan",
         "/Game/Art/Crossroads/Building/M_CrossroadsTimber",
     )
+    required += tuple("/Game/Audio/Crossroads/" + stem for stem in (
+        "PistolRoom", "PistolOpen", "RifleRoom", "RifleOpen", "ReloadRelease", "ReloadSeat", "ReloadAction", "ReloadLatch",
+        "Birds", "Night", "Rain", "RoomTone", "StepGrass1", "StepGrass2", "StepSnow1", "StepSnow2", "StepHard1", "StepHard2"))
+    required += ("/Game/Art/Crossroads/Weather/Snowpack",)
     required += tuple(
         f"/Game/Art/Crossroads/World/Landmarks/{name}/SM_{name}"
         for name in ("AircraftHangar", "CommunityPitch", "PitchEntranceSign", "RadiationSign",

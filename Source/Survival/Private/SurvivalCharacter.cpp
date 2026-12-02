@@ -42,6 +42,7 @@
 #include "SurvivalBuildChunk.h"
 #include "SurvivalGameMode.h"
 #include "SurvivalWorldState.h"
+#include "SurvivalAcoustics.h"
 #include "SurvivalLootBudget.h"
 #include "SurvivalHUD.h"
 #include "SurvivalRound.h"
@@ -114,6 +115,7 @@ ASurvivalCharacter::ASurvivalCharacter()
     GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
     GetCharacterMovement()->MaxWalkSpeedCrouched = CrouchSpeed;
 
+    Acoustics = CreateDefaultSubobject<USurvivalAcoustics>(TEXT("Acoustics"));
     FirstPersonCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));
     FirstPersonCamera->SetupAttachment(GetCapsuleComponent());
     FirstPersonCamera->SetRelativeLocation(FVector(0.0, 0.0, BaseEyeHeight));
@@ -245,6 +247,18 @@ void ASurvivalCharacter::Tick(float DeltaSeconds)
     UpdateAttachmentFitting();
 #endif
     BikeTick();
+    if (IsLocallyControlled())
+    {
+        const bool Rifle = IsRifleSelected() && IsRifleReloading();
+        const bool Pistol = IsSidearmSelected() && IsReloading();
+        const double Duration = Rifle ? RifleReloadDuration : SidearmReloadDuration;
+        const double End = Rifle ? RifleReloadAt : ReloadCompleteAt;
+        const float Progress = (Rifle || Pistol) && Duration > 0.
+            ? FMath::Clamp(1. - (End - GetWorld()->GetTimeSeconds()) / Duration, 0., 1.) : -1.f;
+        const bool MagazineTrack = Rifle && EquippedFirearm >= 0 && EquippedFirearm < UE_ARRAY_COUNT(Arsenal)
+            && FCString::Strcmp(Arsenal[EquippedFirearm].Asset, TEXT("AK12")) == 0;
+        Acoustics->Reload(Progress, Duration, Rifle, MagazineTrack);
+    }
     if (!HasAuthority() && IsLocallyControlled() && GetWorld()->GetTimeSeconds() >= NextHordeReport)
     {
         NextHordeReport = GetWorld()->GetTimeSeconds() + 5.;
@@ -1911,10 +1925,7 @@ void ASurvivalCharacter::PrimaryAction()
     SidearmAimedShotAt = bAimedShot ? Now : -1.;
     if (ViewmodelFire) PlaySidearmAnimation(ViewmodelFire.Get(), false);
     else PlaySidearmAnimation(ViewmodelIdle.Get(), true);
-    if (Sidearm)
-    {
-        Sidearm->PlayShotSound(HasWeaponMod(ESurvivalItem::Sidearm, Suppressor) ? .25f : 1.f);
-    }
+    Acoustics->Shot(false, HasWeaponMod(ESurvivalItem::Sidearm, Suppressor));
     AddControllerPitchInput((bAimedShot ? -0.38f : -0.65f) * WeaponRecoil(ESurvivalItem::Sidearm));
 }
 
@@ -2156,11 +2167,7 @@ void ASurvivalCharacter::FireRifle()
     RifleShotEndsAt = Now + (RifleFire ? RifleFire->GetPlayLength() : Interval > 0.f ? .16f : 1.f) / ClipRate;
     RifleReadyAt = Interval > 0.f ? Now + Interval : RifleShotEndsAt;
     AddControllerPitchInput((Interval > 0.f ? -.35f : -1.35f) * WeaponRecoil(ESurvivalItem::Rifle));
-    if (USoundBase* Sound = LoadObject<USoundBase>(nullptr,
-        TEXT("/Game/Audio/Weapons/SW_SidearmShot.SW_SidearmShot"), nullptr, LOAD_NoWarn))
-    {
-        UGameplayStatics::PlaySoundAtLocation(this, Sound, Origin, HasWeaponMod(ESurvivalItem::Rifle, Suppressor) ? .25f : 1.0f);
-    }
+    Acoustics->Shot(true, HasWeaponMod(ESurvivalItem::Rifle, Suppressor));
 }
 
 void ASurvivalCharacter::ReloadRifle()

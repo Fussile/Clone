@@ -1,4 +1,10 @@
 #include "SurvivalWorldState.h"
+#include "SurvivalSnowSurface.h"
+#include "WaterBodyActor.h"
+#include "WaterBodyComponent.h"
+#include "Engine/SkyLight.h"
+#include "Components/SkyLightComponent.h"
+#include "Engine/PostProcessVolume.h"
 
 #include "CollisionQueryParams.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -39,6 +45,7 @@ double SunElevation(double Minute)
 ASurvivalWorldState::ASurvivalWorldState()
 {
     PrimaryActorTick.bCanEverTick = true;
+    SnowSurface=CreateDefaultSubobject<USurvivalSnowSurface>(TEXT("LocalSnow"));
     // The stock meshes are hard references so they are available in a cooked build.
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Streak(TEXT("/Engine/BasicShapes/Plane.Plane"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Flake(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -65,6 +72,26 @@ void ASurvivalWorldState::BeginPlay()
 
     if (GetNetMode() == NM_DedicatedServer) return;
     ClimateMaterial = LoadObject<UMaterialParameterCollection>(nullptr,TEXT("/Game/Art/Crossroads/Weather/Climate.Climate"));
+    SnowMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Art/Crossroads/Weather/Snowpack.Snowpack"));
+    for (TActorIterator<ASkyLight> It(GetWorld());It;++It)
+        if (It->ActorHasTag(TEXT("CrossroadsSkyLight")))
+        {
+            FillSky=It->FindComponentByClass<USkyLightComponent>();
+            if (FillSky.IsValid()) FillIntensity=FillSky->Intensity;
+            break;
+        }
+    EclipseExposure=GetWorld()->SpawnActor<APostProcessVolume>();
+    if (EclipseExposure)
+    {
+        EclipseExposure->bUnbound=true;
+        EclipseExposure->Priority=200;
+        EclipseExposure->BlendWeight=0.f;
+        EclipseExposure->Settings.bOverride_AutoExposureBias=true;
+        EclipseExposure->Settings.AutoExposureBias=-2.f;
+        // Limit dark adaptation so eye adaptation cannot lift the sky back to daylight.
+        EclipseExposure->Settings.bOverride_AutoExposureMinBrightness=true;
+        EclipseExposure->Settings.AutoExposureMinBrightness=.5f;
+    }
     SetActorHiddenInGame(false);
     MoonDisc = NewObject<UBillboardComponent>(this);
     AddInstanceComponent(MoonDisc);
@@ -182,14 +209,7 @@ SurvivalClimate::FWeather ASurvivalWorldState::WeatherAt(const FVector& Position
         return {Kind == EWeather::Rain ? 1. : 0., Kind == EWeather::Snow ? 1. : 0.,
             Kind == EWeather::Dust ? 1. : 0., Kind == EWeather::Fog ? 1. : 0.};
     }
-    const double Altitude = (Position.Z - TerrainBaseZ) * .01;
-    const double MistSuitability = 1. - .8 * Smooth(55., 155., Altitude);
-    const double Minute = GetCalendarMinute();
-    auto Result = Weather(Minute, WeatherSeed, MistSuitability);
-    const double Freeze = Smooth(65.,165.,Altitude) * (Season(Minute)==ESeason::Summer ? .2 : 1.);
-    Result.Snow = FMath::Max(Result.Snow,Result.Rain*Freeze);
-    Result.Rain *= 1.-Freeze;
-    return Result;
+    return Weather(GetCalendarMinute(),WeatherSeed,1.);
 }
 
 double ASurvivalWorldState::SolarExposure(const FVector& Position) const
@@ -270,6 +290,9 @@ void ASurvivalWorldState::UpdateSky(const FVector& Focus)
         CloudMaterial->SetScalarParameterValue(TEXT("Layout_GlobalCoverage"), -.12f + .32f * CloudCover);
         CloudMaterial->SetScalarParameterValue(TEXT("Storm_Clouds"), CloudCover);
     }
+    if (FillSky.IsValid()) FillSky->SetIntensity(FillIntensity*FMath::Lerp(
+        bHordeEclipse?.015:.18,1.,Smooth(-.05,.16,Elevation))*(bHordeEclipse?.4:1.));
+    if (EclipseExposure) EclipseExposure->BlendWeight=bHordeEclipse?1.f:0.f;
     const double Shade = 1. - .78 * CloudCover;
     const auto UpdateLight = [](ADirectionalLight* Actor, double Pitch, double Intensity)
     {
@@ -289,7 +312,7 @@ void ASurvivalWorldState::UpdateSky(const FVector& Focus)
     const double Night = 1. - Smooth(-.10, .12, Elevation);
     // A small moonlight floor keeps open ground legible during the darkest nights.
     const double MoonBrightness = Night * (.10 + .90 * Illumination * MoonAboveHorizon) *
-        FMath::Max(.45, Shade) * (bHordeEclipse ? .6 : 1.);
+        FMath::Max(.45, Shade) * (bHordeEclipse ? .08 : 1.);
     const double MoonPitch = MoonAboveHorizon > .10 ? -MoonAngle : -12.;
     UpdateLight(Moon.Get(), MoonPitch, MoonIntensity * MoonBrightness);
     if (auto* Light = Moon.IsValid() ? Moon->FindComponentByClass<UDirectionalLightComponent>() : nullptr)
@@ -396,13 +419,10 @@ void ASurvivalWorldState::UpdatePrecipitation(float DeltaSeconds, const FVector&
     const double Heading = 30. * FMath::Sin(Minute * .001 + WeatherSeed % 360);
     const FVector OpenWind = FVector::ForwardVector.RotateAngleAxis(Heading, FVector::UpVector) * ((75. + 520. * Storm) * Gust);
     WindVelocity = FMath::VInterpTo(WindVelocity, OpenWind * WindExposure, DeltaSeconds, 2.);
-    const bool bWinter = SurvivalClimate::Season(Minute) == SurvivalClimate::ESeason::Winter;
-    const float TargetSnow = FMath::Max(static_cast<float>(Weather.Snow), bWinter ? .58f : 0.f);
-    SnowCover = FMath::FInterpTo(SnowCover, TargetSnow, DeltaSeconds, .12f);
     if (ClimateMaterial)
     {
         if (auto* Params = GetWorld()->GetParameterCollectionInstance(ClimateMaterial))
-            Params->SetVectorParameterValue(TEXT("WindSnow"), FLinearColor(OpenWind.X / 450., OpenWind.Y / 450., SnowCover, 0.f));
+            Params->SetVectorParameterValue(TEXT("WindSnow"), FLinearColor(OpenWind.X / 450., OpenWind.Y / 450., FMath::Clamp(DepthCm/6.f,0.f,1.f), 0.f));
     }
     const float Strength = bSheltered ? 0.f : static_cast<float>(Strengths[Kind]);
     PrecipitationAlpha = FMath::FInterpTo(PrecipitationAlpha, Strength, DeltaSeconds, 5.f);
@@ -463,6 +483,21 @@ void ASurvivalWorldState::UpdatePrecipitation(float DeltaSeconds, const FVector&
 void ASurvivalWorldState::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (HasAuthority())
+    {
+        AccumulationTime+=DeltaSeconds;
+        if (AccumulationTime>=1.f)
+        {
+            const auto CurrentSeason=SurvivalClimate::Season(GetCalendarMinute());
+            const float Fall=SurvivalClimate::FreshSnowCm(CurrentSeason, WeatherAt(FVector::ZeroVector).Snow, AccumulationTime);
+            TotalFallCm+=Fall;
+            DepthCm=SurvivalClimate::SnowpackDepth(DepthCm,Fall,CurrentSeason,AccumulationTime);
+            if (Cleared.RemoveAll([&](const FClearedSnowCell& C){ return DepthCm<=0 || TotalFallCm-C.SnowfallAtClear>=DepthCm; }))
+                RefreshClearedSnow();
+            if (DepthCm<=0) TotalFallCm=0;
+            AccumulationTime=0.f;
+        }
+    }
     if (GetNetMode() == NM_DedicatedServer) return;
     const auto* Controller = GetWorld()->GetFirstPlayerController();
     if (!Controller || !Controller->IsLocalController() || !Controller->GetPawn()) return;
@@ -471,6 +506,7 @@ void ASurvivalWorldState::Tick(float DeltaSeconds)
     FRotator View;
     Controller->GetPlayerViewPoint(Eye, View);
     const FVector Focus = Controller->GetPawn()->GetActorLocation();
+    SnowSurface->Update(Eye,*this);
     SkyUpdateTimer += DeltaSeconds;
     if (SkyUpdateTimer >= SkyUpdateInterval)
     {
@@ -480,9 +516,72 @@ void ASurvivalWorldState::Tick(float DeltaSeconds)
     UpdatePrecipitation(DeltaSeconds, Eye, WeatherAt(Focus));
 }
 
+float ASurvivalWorldState::SnowAt(const FVector& P) const
+{
+    const FIntPoint Cell(FMath::FloorToInt(P.X/SnowCellCm),FMath::FloorToInt(P.Y/SnowCellCm));
+    if (const float* FallAtClear=ClearedAt.Find(Cell)) return SurvivalClimate::RefilledSnow(DepthCm,TotalFallCm,*FallAtClear);
+    return DepthCm;
+}
+
+bool ASurvivalWorldState::IsUnderWater(const FVector& Ground) const
+{
+    TArray<FHitResult> Hits;
+    GetWorld()->LineTraceMultiByChannel(Hits, Ground+FVector(0,0,100000), Ground-FVector(0,0,5),
+        ECC_GameTraceChannel3, FCollisionQueryParams(SCENE_QUERY_STAT(SnowWater)));
+    for (const auto& Hit : Hits)
+    {
+        if (const auto* Body=Cast<AWaterBody>(Hit.GetActor()))
+        {
+            FVector Surface, Normal, Velocity;
+            float BedDepth=0;
+            const auto* Water=Body->GetWaterBodyComponent();
+            if (Water && Water->GetWaterSurfaceInfoAtLocation(Ground,Surface,Normal,Velocity,BedDepth,false)
+                && Surface.Z>=Ground.Z-1.) return true;
+        }
+        else if (Hit.GetComponent() && Hit.GetComponent()->GetCollisionProfileName()==TEXT("CrossroadsWater"))
+            return true;
+    }
+    return false;
+}
+
+bool ASurvivalWorldState::IsSnowExposed(const FVector& Ground,AActor* Ignore) const
+{
+    FHitResult Top;
+    const bool Hit=GetWorld()->LineTraceSingleByChannel(Top,Ground+FVector(0,0,100000),
+        Ground-FVector(0,0,6),ECC_Visibility,FCollisionQueryParams(SCENE_QUERY_STAT(SnowExposure),true,Ignore));
+    return Hit && FMath::Abs(Top.ImpactPoint.Z-Ground.Z)<6. && !IsUnderWater(Ground);
+}
+
+bool ASurvivalWorldState::ClearSnowAt(const FVector& Ground, AActor* Ignore)
+{
+    if (!HasAuthority() || SnowAt(Ground)<.25f || !IsSnowExposed(Ground,Ignore)) return false;
+    FIntPoint Key(FMath::FloorToInt(Ground.X/SnowCellCm),FMath::FloorToInt(Ground.Y/SnowCellCm));
+    auto* C=Cleared.FindByPredicate([&](const FClearedSnowCell& Item){return Item.Cell==Key;});
+    if (!C) C=&Cleared.AddDefaulted_GetRef();
+    C->Cell=Key; C->SnowfallAtClear=TotalFallCm;
+    ClearedAt.Add(Key,TotalFallCm);
+    SnowSurface->Invalidate(Key);
+    ForceNetUpdate();
+    return true;
+}
+
+void ASurvivalWorldState::RefreshClearedSnow()
+{
+    for (const auto& Pair:ClearedAt) SnowSurface->Invalidate(Pair.Key);
+    ClearedAt.Reset();
+    for (const auto& C:Cleared)
+    {
+        ClearedAt.Add(C.Cell,C.SnowfallAtClear);
+        SnowSurface->Invalidate(C.Cell);
+    }
+}
+
 void ASurvivalWorldState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ASurvivalWorldState, DepthCm);
+    DOREPLIFETIME(ASurvivalWorldState, TotalFallCm);
+    DOREPLIFETIME(ASurvivalWorldState, Cleared);
     DOREPLIFETIME(ASurvivalWorldState, Clock);
     DOREPLIFETIME(ASurvivalWorldState, WeatherSeed);
     DOREPLIFETIME(ASurvivalWorldState, WeatherPreview);

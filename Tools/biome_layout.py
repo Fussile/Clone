@@ -78,7 +78,8 @@ class Cover:
                 flowers = field*(1-forest)*smooth(.12,.72,math.sin(x/14.7)*math.cos(y/21.6))
                 grasses.extend(round(255*v) for v in (field,understory,flowers))
                 # Keep PNG alpha nonzero. Importers may rewrite RGB in fully transparent texels.
-                rows.extend((0,round(forest*255),0))
+                roof = any(test(x,y) for test in clear.roofs.get((int(x//64),int(y//64)),()))
+                rows.extend((255 if roof else 0,round(forest*255),0))
                 rows.append(32+round(223*smooth(.28,.82,grade)))
         def chunk(kind,data):
             return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data))
@@ -95,7 +96,7 @@ class Cover:
 
 class Clearances:
     """Index reserved land in 64 m cells, including routes that extend beyond their host parcel."""
-    def __init__(self, plan, *, foundations=None):
+    def __init__(self, plan, *, foundations=None, roofs=()):
         planting = foundations is not None
         self.planting=planting
         self.cells=defaultdict(list)
@@ -120,6 +121,10 @@ class Clearances:
                 return (px-x-t*dx)**2+(py-y-t*dy)**2<=r*r
             reserve(min(x,xx)-r,min(y,yy)-r,max(x,xx)+r,max(y,yy)+r,inside)
 
+        for x,y,w,d,yaw in roofs:
+            pad(x,y,w,d,margin=0,yaw=yaw)
+        self.roofs = self.cells
+        self.cells = defaultdict(list)
         for x,y,w,d,yaw in (foundations or ()):
             pad(x,y,w,d,margin=.35,yaw=yaw)
         for site in [*plan["sites"],*plan["communications"],*plan["substations"]]:

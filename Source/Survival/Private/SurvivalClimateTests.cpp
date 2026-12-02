@@ -70,6 +70,11 @@ bool FSurvivalWeatherPreview::RunTest(const FString& Parameters)
             bPreservesSeason &= Season((Day - 1) * MinutesPerDay + Minute % MinutesPerDay) == Target;
         }
     TestTrue(TEXT("Preview reaches the requested season at the original wall-clock time"), bPreservesSeason);
+    const float Fall = FreshSnowCm(ESeason::Winter, 1., 10.f);
+    TestEqual(TEXT("Winter snow accumulates over time"), SnowpackDepth(0.f,Fall,ESeason::Winter,10.f), 3.f);
+    TestEqual(TEXT("Clear winter retains the existing pack"), SnowpackDepth(3.f,0.f,ESeason::Winter,10.f), 3.f);
+    TestEqual(TEXT("Only subsequent snowfall fills a shoveled patch"), RefilledSnow(14.f,28.f,25.f), 3.f);
+    TestEqual(TEXT("Spring thaws the pack"), SnowpackDepth(3.f,0.f,ESeason::Spring,30.f), 0.f);
     // Compare seasonal sunrise and sunset across weather seeds so a single front cannot dominate.
     const auto Mist = [](int Day, int Hour)
     {

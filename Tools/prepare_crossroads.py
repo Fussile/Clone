@@ -446,7 +446,23 @@ def import_interface():
         import_local_medicine_sheet()
 
 
+def import_acoustics():
+    directory = "/Game/Audio/Crossroads"
+    assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
+    for stem in ("PistolRoom", "PistolOpen", "RifleRoom", "RifleOpen", "ReloadRelease",
+                 "ReloadSeat", "ReloadAction", "ReloadLatch", "Birds", "Night", "Rain", "RoomTone",
+                 "StepGrass1", "StepGrass2", "StepSnow1", "StepSnow2", "StepHard1", "StepHard2"):
+        wave = import_asset(SOURCE / "Audio" / (stem + ".wav"), directory, unreal.SoundWave,
+                            refresh_if_source_changed=True)
+        loop = stem in {"Birds", "Night", "Rain", "RoomTone"}
+        if wave.get_editor_property("looping") != loop:
+            wave.set_editor_property("looping", loop)
+            if not assets.save_loaded_asset(wave):
+                raise RuntimeError("Could not save looping flag for " + stem)
+
+
 def build_region(force_structures=False, force_biomes=False):
+    import_acoustics()
     runpy.run_path(str(TOOLS / "weather_art.py"))["prepare"]()
     import_surfaces()
     import_building()

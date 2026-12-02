@@ -18,6 +18,7 @@ class ASurvivalSidearm;
 class ASurvivalZombie;
 class ASurvivalWorldDoor;
 struct FSurvivalFinishedPiece;
+class USurvivalAcoustics;
 class UAnimSequence;
 class UCameraComponent;
 class USceneCaptureComponent2D;
@@ -119,6 +120,7 @@ public:
     bool RemoveAttachment(int32 Mount);
     ESurvivalItem InspectedWeapon = ESurvivalItem::None;
 private:
+    UPROPERTY(VisibleAnywhere) TObjectPtr<USurvivalAcoustics> Acoustics;
     struct FWeaponInstance
     {
         ESurvivalItem Item;

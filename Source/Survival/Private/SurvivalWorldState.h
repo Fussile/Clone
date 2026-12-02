@@ -26,6 +26,14 @@ struct FSurvivalClimateClock
     float DaySeconds = SurvivalClimate::DaySeconds;
 };
 
+USTRUCT()
+struct FClearedSnowCell
+{
+    GENERATED_BODY()
+    UPROPERTY() FIntPoint Cell;
+    UPROPERTY() float SnowfallAtClear=0;
+};
+
 UCLASS()
 class ASurvivalWorldState : public AGameStateBase
 {
@@ -33,6 +41,13 @@ class ASurvivalWorldState : public AGameStateBase
 
 public:
     ASurvivalWorldState();
+    static constexpr int32 SnowCellCm=150;
+    float GetSnowDepth() const { return DepthCm; }
+    float SnowAt(const FVector& Position) const;
+    bool ClearSnowAt(const FVector& Ground, AActor* Ignore);
+    bool IsSnowExposed(const FVector& Ground,AActor* Ignore) const;
+    bool IsUnderWater(const FVector& Ground) const;
+    UMaterialInterface* GetSnowMaterial() const { return SnowMaterial.Get(); }
     double GetCalendarMinute() const;
     double GetAmbientTemperature(const FVector& Position) const;
     SurvivalClimate::FWeather WeatherAt(const FVector& Position) const;
@@ -65,7 +80,17 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> ClimateMaterial;
     FVector WindVelocity = FVector::ZeroVector;
     float WindExposure = 0.f;
-    float SnowCover = 0.f;
+    UPROPERTY(Replicated) float DepthCm=0;
+    UPROPERTY(Replicated) float TotalFallCm=0;
+    UPROPERTY(ReplicatedUsing=RefreshClearedSnow) TArray<FClearedSnowCell> Cleared;
+    TMap<FIntPoint, float> ClearedAt;
+    UFUNCTION() void RefreshClearedSnow();
+    UPROPERTY() TObjectPtr<class USurvivalSnowSurface> SnowSurface;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> SnowMaterial;
+    TWeakObjectPtr<class USkyLightComponent> FillSky;
+    UPROPERTY(Transient) TObjectPtr<class APostProcessVolume> EclipseExposure;
+    float FillIntensity=1;
+    float AccumulationTime=0;
     double TerrainBaseZ = 0.;
     TWeakObjectPtr<ADirectionalLight> Sun;
     TWeakObjectPtr<ADirectionalLight> Moon;

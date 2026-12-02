@@ -159,7 +159,9 @@ def ground_material(plan, mask_path, habitat_path, source, import_asset, west, n
         float grain=saturate(dot(Meadow,float3(.21,.72,.07))*2.);
         soil = lerp(soil,float3(.081,.126,.035)*(.64+.74*grain),.72*Turf);
         soil = lerp(soil,Rock,steep);
-        float cover=saturate(Climate.z*(1.15-.90*steep)*(.64+.55*grain));
+        float2 delta=abs(P.xy-Eye.xy);
+        float distanceBlend=smoothstep(3000.,3600.,max(delta.x,delta.y));
+        float cover=distanceBlend*(1-Zones.r)*saturate(Climate.z*(1.15-.90*steep)*(.64+.55*grain));
         return lerp(soil,float3(.69,.78,.86)*(.88+.12*grain),cover);
     """
     normal_code="""
@@ -170,6 +172,8 @@ def ground_material(plan, mask_path, habitat_path, source, import_asset, west, n
         n = lerp(n,Rock,steep);
         return normalize(n);
     """
+    bindings["Eye"]=(editing.create_material_expression(mat,unreal.MaterialExpressionCameraPositionWS),"")
+    bindings["P"]=(basepos,"")
     bindings["Climate"]=(climate_node(mat),"")
     color=custom(color_code,vec.CMOT_FLOAT3,bindings,-80,0)
     normal=custom(normal_code,vec.CMOT_FLOAT3,normals,-80,800)
@@ -273,6 +277,7 @@ def place(plan, raw, output, source, import_asset, make_material):
     height=Surface(merged,plan)
     woodland_lighting(actors,existing,unreal.Vector(0.,0.,origin.z+height(w/2,d/2)*100))
     # Use placed structure bounds so undeveloped portions of a parcel can grow vegetation.
+    roofs=[]
     foundations=[]
     for actor in existing:
         tags=[str(t) for t in actor.tags]
@@ -280,7 +285,7 @@ def place(plan, raw, output, source, import_asset, make_material):
             continue
         center,extent=actor.get_actor_bounds(False)
         x,y=(center.x-west)/100,d-(center.y-north)/100
-        if min(extent.x,extent.y)<30 or center.z-extent.z>origin.z+100*(height(x,y)+4):
+        if min(extent.x,extent.y)<30:
             continue
         yaw=0.
         width,depth=extent.x*.02,extent.y*.02
@@ -293,8 +298,13 @@ def place(plan, raw, output, source, import_asset, make_material):
                 width=(box.max.x-box.min.x)*abs(scale.x)*.01
                 depth=(box.max.y-box.min.y)*abs(scale.y)*.01
                 yaw=rot.yaw
-        foundations.append((x,y,width,depth,yaw))
-    clear=Clearances(plan,foundations=foundations)
+        bounds=(x,y,width,depth,yaw)
+        # Elevated canopies and roof pieces also shelter the terrain beneath them.
+        if any(word in actor.get_actor_label().lower() for word in ("roof","canopy","hangar","house","warehouse","facade","shell")):
+            roofs.append(bounds)
+        if center.z-extent.z<=origin.z+100*(height(x,y)+4):
+            foundations.append(bounds)
+    clear=Clearances(plan,foundations=foundations,roofs=roofs)
     cover=Cover(plan)
     mask=output/"T_CrossroadsBiomes.png"
     mask_size=1024
