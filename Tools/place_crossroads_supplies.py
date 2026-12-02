@@ -16,6 +16,7 @@ def place():
     crates = (
         ("CrossroadsStationSupplies", "Gas station supply crate", (3700, 5150, 52), (1.2, 0.8, 0.8), 24, 12, False),
         ("CrossroadsStationSidearm", "Gas station sidearm case", (4100, 5050, 39), (0.95, 0.65, 0.54), 0, 0, True),
+        ("CrossroadsStationGear", "Gear and clothing crate", (3970, 5050, 42), (0.85, 0.65, 0.6), 0, 0, False),
         ("CrossroadsStationTimber", "Timber cache by west pump", (2850, 2680, 41), (0.95, 0.7, 0.66), 12, 0, False),
         ("CrossroadsStationStone", "Stone cache by east wall", (4750, 4660, 34), (0.7, 0.7, 0.68), 0, 8, False),
     )
@@ -32,6 +33,9 @@ def place():
         crate.set_editor_property("timber_amount", timber)
         crate.set_editor_property("stone_amount", stone)
         crate.set_editor_property("contains_sidearm", sidearm)
+        if tag == "CrossroadsStationGear":
+            crate.set_editor_property("stock_all_gear", True)
+            crate.set_editor_property("loot_name", label.lower())
 
     survival_crates = (
         ("CrossroadsStationProvisions", "Gas station provisions", (3400, 5230, 52), 2, 3, 4),

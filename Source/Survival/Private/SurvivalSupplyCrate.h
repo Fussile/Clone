@@ -140,6 +140,9 @@ private:
     UPROPERTY(EditAnywhere, Category = "Scavenging")
     bool bContainsSidearm = false;
 
+    UPROPERTY(EditAnywhere, Category = "Scavenging")
+    bool bStockAllGear = false;
+
     UPROPERTY(EditAnywhere, Category = "Scavenging", meta = (ClampMin = "0"))
     int32 FoodAmount = 0;
 

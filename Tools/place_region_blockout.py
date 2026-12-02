@@ -1721,6 +1721,7 @@ def place():
             cache(key+"_provisions", "Station provisions", x+3, y+3, z+.2, food_amount=2, water_amount=3)
             if site["id"] == "south-services":
                 cache(key+"_sidearm", "Station sidearm case", x+2, y+2, z+.2, contains_sidearm=True)
+                cache(key+"_gear", "Gear and clothing crate", x+.7, y+2, z+.2, stock_all_gear=True)
                 cache(key+"_rifle", "Station rifle locker", x+4.8, y+2.4, z+.2,
                       contains_rifle=True, builder_guide_amount=1)
                 cache(key+"_building", "Station building materials", x-4.6, y+1.6, z+.2,

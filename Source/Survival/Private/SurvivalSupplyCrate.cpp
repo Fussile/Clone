@@ -199,6 +199,7 @@ bool ASurvivalSupplyCrate::IsStarterWeaponCase() const
 
 int32 ASurvivalSupplyCrate::GetSlotCapacity() const
 {
+    if (bStockAllGear) return UE_ARRAY_COUNT(SurvivalGear);
     if (IsStarterWeaponCase()) return MaxLootSlots;
     if (bDropped) return 4;
     if (LootProfile == ESurvivalLootProfile::Mailbox) return 4;
@@ -219,6 +220,17 @@ float ASurvivalSupplyCrate::GetSearchDuration() const
 void ASurvivalSupplyCrate::PopulateSlots(const FSurvivalLoot& Loot)
 {
     State.Slots.SetNum(GetSlotCapacity());
+    if (bStockAllGear)
+    {
+        static_assert(UE_ARRAY_COUNT(SurvivalGear) <= MaxLootSlots);
+        for (int32 Index = 0; Index < State.Slots.Num(); ++Index)
+        {
+            FSurvivalLootSlot& Slot = State.Slots[Index];
+            Slot.GearIndex = Index;
+            Slot.Count = 1;
+        }
+        return;
+    }
     int32 NextSlot = 0;
     if (IsStarterWeaponCase())
     {
