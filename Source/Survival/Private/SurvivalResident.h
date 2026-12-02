@@ -13,7 +13,7 @@ class ASurvivalResident : public ACharacter
     GENERATED_BODY()
 public:
     ASurvivalResident();
-    static ASurvivalResident* SpawnAt(UWorld& World, FVector At, int32 Look, int32 Stage, int32 SavedHealth);
+    static ASurvivalResident* SpawnAt(UWorld& World, FVector At, int32 Look, uint8 Outfit, int32 Stage, int32 SavedHealth);
     bool IsRaider() const { return Identity >= 6; }
     int32 HealthRemaining() const { return Health; }
     FString Description() const;
@@ -26,6 +26,8 @@ protected:
 private:
     UPROPERTY(Replicated)
     uint8 Identity = 0;
+    UPROPERTY(Replicated)
+    uint8 OutfitIndex = 0;
     UPROPERTY(Transient)
     TObjectPtr<UAnimSequence> Idle;
     UPROPERTY(Transient)

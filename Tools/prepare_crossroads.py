@@ -442,6 +442,9 @@ def import_rifle():
 
 
 def import_characters():
+    for model in ("Ellis","Mack","Kit","Pax","Ash","Rowan","Hood","Brick","Track"):
+        clips = ("Body","ResidentIdle","ResidentWalk") if model in ("Hood","Brick","Track") else ("Body","ResidentIdle")
+        import_skeletal_pack(f"{ART}/Residents/{model}", clips, SOURCE/"Residents"/(model+".glb"))
     for role, filename in (("Hound", "zombie_dog.glb"), ("Toxic", "toxic_zombie_2_idle.glb")):
         import_skeletal_pack(f"{ART}/Enemies/{role}", ("SK_"+role, role+"Loop"),
                              SOURCE / "Enemy" / filename, TOOLS.parent / "Saved" / "GeneratedArt" / f"{role}.glb",
@@ -494,7 +497,7 @@ def build_region(force_structures=False, force_biomes=False):
     revision = inputs["biome_input_revision"](TOOLS.parent)
     changed = not marker.is_file() or marker.read_text(encoding="ascii") != revision
     region = prepare_region(TOOLS, unreal.load_asset(f"{SURFACES}/M_Ground036"), import_asset, make_material,
-                          force_structures, force_biomes or changed)
+                          force_structures, force_biomes or changed or not (marker.parent/"regional-merged.r16").is_file())
     runpy.run_path(str(TOOLS / "faction_sites.py"))["place"](TOOLS)
     if changed:
         marker.write_text(revision,encoding="ascii")

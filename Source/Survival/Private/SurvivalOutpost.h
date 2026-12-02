@@ -4,6 +4,8 @@
 #include "SurvivalOutpost.generated.h"
 
 class ASurvivalResident;
+class UInstancedStaticMeshComponent;
+class UStaticMesh;
 
 UCLASS()
 class ASurvivalOutpost : public AActor
@@ -11,10 +13,13 @@ class ASurvivalOutpost : public AActor
     GENERATED_BODY()
 public:
     ASurvivalOutpost();
-    UPROPERTY(EditAnywhere, Category="Settlement", meta=(ClampMin="0", ClampMax="8"))
+    UPROPERTY(EditAnywhere, Category="Settlement", meta=(ClampMin="0", ClampMax="12"))
     int32 Profile = 0;
     UPROPERTY(EditAnywhere, Category="Settlement")
     bool bPatrol = false;
+    UFUNCTION(BlueprintCallable, Category="Settlement")
+    void ConfigurePerimeter(UStaticMesh* Barrier, UStaticMesh* RazorWire,
+        const TArray<FTransform>& Panels, const TArray<FTransform>& Crests);
     virtual void Tick(float DeltaSeconds) override;
 private:
     struct FSlot
@@ -23,5 +28,9 @@ private:
         int32 Health = INDEX_NONE;
         int32 Stage = 0;
     };
-    FSlot Slots[3];
+    FSlot Slots[18];
+    UPROPERTY(VisibleAnywhere, Category="Settlement")
+    TObjectPtr<UInstancedStaticMeshComponent> Walls;
+    UPROPERTY(VisibleAnywhere, Category="Settlement")
+    TObjectPtr<UInstancedStaticMeshComponent> Wire;
 };

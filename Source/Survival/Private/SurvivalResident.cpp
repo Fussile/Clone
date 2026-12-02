@@ -14,28 +14,29 @@
 #include "SurvivalCharacter.h"
 #include "SurvivalSupplyCrate.h"
 #include "SurvivalRound.h"
+#include "LandscapeProxy.h"
 
 namespace
 {
 struct FResidentLook
 {
     const TCHAR* Name;
-    const TCHAR* Coat;
-    const TCHAR* Hat;
     const TCHAR* Prop;
 };
 constexpr FResidentLook Looks[] = {
-    {TEXT("Ellis Reed | Seeds and provisions"), TEXT("free_shirt_sleeved"), nullptr, nullptr},
-    {TEXT("Mack Velez | Salvage mechanic"), TEXT("bomber_jacket"), TEXT("hard_hat"), nullptr},
-    {TEXT("Kit Vale | Field medic"), TEXT("polo_shirt"), nullptr, nullptr},
-    {TEXT("Pax Bell | Ferryman and outfitter"), TEXT("poncho"), nullptr, nullptr},
-    {TEXT("Ash Morse | Radio repair"), TEXT("fleece_jacket"), TEXT("miners_helmetsafety_helmet_with_light"), nullptr},
-    {TEXT("Rowan Pike | Leatherworker"), TEXT("game_res_us_army_jacket"), nullptr, nullptr},
-    {TEXT("Raider | Bolt rifle"), TEXT("bomber_jacket"), nullptr, TEXT("WoodenBolt")},
-    {TEXT("Raider | Pistol"), TEXT("fleece_jacket"), TEXT("motorcycle_helmet_full_face"), TEXT("Makarov/OpticSurface")},
-    {TEXT("Raider | Bow"), TEXT("poncho"), nullptr, TEXT("WoodenBow/FieldHands")},
-    {TEXT("Raider | Blade"), TEXT("game_res_us_army_jacket"), TEXT("hard_hat"), TEXT("Knife/FieldHands")},
+    {TEXT("Elisa Reed | Seeds and provisions"), nullptr},
+    {TEXT("Maja Velez | Salvage mechanic"), nullptr},
+    {TEXT("Katia Vale | Field medic"), nullptr},
+    {TEXT("Paz Bell | Ferry pilot and outfitter"), nullptr},
+    {TEXT("Asha Morse | Radio repair"), nullptr},
+    {TEXT("Rowan Pike | Leatherworker"), nullptr},
+    {TEXT("Raider | Bolt rifle"), TEXT("WoodenBolt")},
+    {TEXT("Raider | Pistol"), TEXT("Makarov/OpticSurface")},
+    {TEXT("Raider | Bow"), TEXT("WoodenBow/FieldHands")},
+    {TEXT("Raider | Blade"), TEXT("Knife/FieldHands")},
 };
+constexpr const TCHAR* Traders[] = {TEXT("Ellis"), TEXT("Mack"), TEXT("Kit"), TEXT("Pax"), TEXT("Ash"), TEXT("Rowan")};
+constexpr const TCHAR* Raiders[] = {TEXT("Hood"), TEXT("Brick"), TEXT("Track")};
 UStaticMesh* Gear(const TCHAR* Name)
 {
     return LoadObject<UStaticMesh>(nullptr,*FString::Printf(TEXT("/Game/Art/Equipment/%s/SM_%s.SM_%s"),Name,Name,Name));
@@ -55,7 +56,7 @@ ASurvivalResident::ASurvivalResident()
     bUseControllerRotationYaw = false;
 }
 
-ASurvivalResident* ASurvivalResident::SpawnAt(UWorld& World, FVector At, int32 Look, int32 Stage, int32 SavedHealth)
+ASurvivalResident* ASurvivalResident::SpawnAt(UWorld& World, FVector At, int32 Look, uint8 Outfit, int32 Stage, int32 SavedHealth)
 {
     if (Look < 0 || Look >= UE_ARRAY_COUNT(Looks)) return nullptr;
     // Retry neighbouring clear ground when a tree or a parked prop occupies a slot.
@@ -63,14 +64,15 @@ ASurvivalResident* ASurvivalResident::SpawnAt(UWorld& World, FVector At, int32 L
     {
         const FVector Base = At + Offset;
         FHitResult Ground;
-        if (!World.LineTraceSingleByChannel(Ground, Base+FVector(0,0,130), Base-FVector(0,0,180), ECC_WorldStatic)
-            || Ground.ImpactNormal.Z < .72 || Cast<APawn>(Ground.GetActor())) continue;
+        if (!World.LineTraceSingleByChannel(Ground, Base+FVector(0,0,450), Base-FVector(0,0,550), ECC_WorldStatic)
+            || Ground.ImpactNormal.Z < .72 || !Cast<ALandscapeProxy>(Ground.GetActor())) continue;
         const double HalfHeight = GetDefault<ASurvivalResident>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
         const FTransform Pose(FRotator(0, 90, 0), Ground.ImpactPoint + FVector(0,0,HalfHeight+2));
         auto* NPC = World.SpawnActorDeferred<ASurvivalResident>(StaticClass(), Pose, nullptr, nullptr,
             ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding);
         if (!NPC) continue;
         NPC->Identity = Look;
+        NPC->OutfitIndex = Outfit;
         NPC->Tier = FMath::Clamp(Stage,1,7);
         NPC->Health = SavedHealth > 0 ? SavedHealth : 115 + 6 * (NPC->Tier-1);
         NPC->FinishSpawning(Pose);
@@ -83,6 +85,7 @@ void ASurvivalResident::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME_CONDITION(ASurvivalResident, Identity, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(ASurvivalResident, OutfitIndex, COND_InitialOnly);
 }
 
 FString ASurvivalResident::Description() const { return Looks[Identity].Name; }
@@ -125,7 +128,9 @@ void ASurvivalResident::BeginPlay()
     Home = PatrolGoal = GetActorLocation();
     if (!IsRaider()) SetActorTickEnabled(false);
     if (GetNetMode() == NM_DedicatedServer) return;
-    auto* Body = LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Art/Crossroads/Player/SK_Survivor.SK_Survivor"));
+    const FString Model = IsRaider() ? Raiders[OutfitIndex % UE_ARRAY_COUNT(Raiders)] : Traders[Identity];
+    const FString Folder = TEXT("/Game/Art/Crossroads/Residents/") + Model + TEXT("/");
+    auto* Body = LoadObject<USkeletalMesh>(nullptr, *(Folder+TEXT("Body.Body")));
     if (!Body) return;
     GetMesh()->SetSkeletalMesh(Body);
     const auto Bounds = Body->GetBounds();
@@ -133,15 +138,20 @@ void ASurvivalResident::BeginPlay()
     GetMesh()->SetRelativeScale3D(FVector(Scale));
     GetMesh()->SetRelativeRotation(FRotator(0,-90,0));
     GetMesh()->SetRelativeLocation(FVector(0,0,-GetCapsuleComponent()->GetScaledCapsuleHalfHeight()-(Bounds.Origin.Z-Bounds.BoxExtent.Z)*Scale));
-    Idle = LoadObject<UAnimSequence>(nullptr,TEXT("/Game/Art/Crossroads/Player/SurvivorIdle.SurvivorIdle"));
-    Walk = LoadObject<UAnimSequence>(nullptr,TEXT("/Game/Art/Crossroads/Player/SurvivorWalk.SurvivorWalk"));
+    Idle = LoadObject<UAnimSequence>(nullptr,*(Folder+TEXT("ResidentIdle.ResidentIdle")));
+    if (IsRaider()) Walk = LoadObject<UAnimSequence>(nullptr,*(Folder+TEXT("ResidentWalk.ResidentWalk")));
     if (Idle) GetMesh()->PlayAnimation(Idle,true);
     GetMesh()->TickAnimation(0.f,false);
     GetMesh()->RefreshBoneTransforms();
     const auto& Style = Looks[Identity];
-    FitPart(Gear(Style.Coat),TEXT("Spine1"),{34,52,54},{0,0,3});
-    FitPart(Gear(Identity%2 ? TEXT("black_jeans") : TEXT("male_jeans")),TEXT("Hips"),{32,43,85},{0,0,-36});
-    if (Style.Hat) FitPart(Gear(Style.Hat),TEXT("Head"),{25,25,20},{0,0,16});
+    if (Identity == 4 || (IsRaider() && OutfitIndex == 5))
+        FitPart(Gear(TEXT("mich_helmet_v1_full_setup_black")),TEXT("Head"),{28,25,19},{0,0,16});
+    if (Identity == 1 || (IsRaider() && OutfitIndex%4 == 1))
+        FitPart(Gear(TEXT("modern_tactical_vest_plate_carrier")),TEXT("Spine1"),{35,47,43},{0,0,4});
+    else if (Identity == 4 || (IsRaider() && OutfitIndex%4 == 2))
+        FitPart(Gear(TEXT("body_armor_flak_jacket_remaster_pack")),TEXT("Spine1"),{35,47,43},{0,0,4});
+    if (Identity == 2 || Identity == 5 || (IsRaider() && OutfitIndex%4 != 1))
+        FitPart(Gear(TEXT("police_sam_browne_gun_belt")),TEXT("Hips"),{32,42,9},{0,0,2});
     if (Style.Prop)
     {
         const FString Path = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/World.World"),Style.Prop);

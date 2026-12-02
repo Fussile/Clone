@@ -14,7 +14,7 @@ PACK_FOLDERS = (SPRUCE[6:],FOLIAGE[6:],"KiteDemo","BlackAlder","MSPresets","STF"
 
 def biome_input_revision(project):
     digest = hashlib.sha256()
-    for name in ("fab_biomes.py", "regional_water.py", "river_surface.py", "regional_relief.py", "meadow_turf.py", "waterfall_art.py", "watershed.py", "place_biomes.py"):
+    for name in ("fab_biomes.py", "regional_water.py", "river_surface.py", "regional_relief.py", "faction_sites.py", "meadow_turf.py", "waterfall_art.py", "watershed.py", "place_biomes.py"):
         digest.update((project/"Tools"/name).read_bytes())
     digest.update((project/"Source/SurvivalWorldEditor/Private/CrossroadsWaterBake.cpp").read_bytes())
     for name in ("Source/SurvivalWorldEditor/Private/CrossroadsReliefBake.cpp", "Tools/biome_layout.py"):

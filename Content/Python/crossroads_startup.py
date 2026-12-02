@@ -26,7 +26,7 @@ def region_is_ready():
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     loaded = actors.get_all_level_actors()
     anchors = {str(tag) for actor in loaded if actor.get_class().get_name() == "SurvivalOutpost" for tag in actor.tags}
-    expected = {f"CrossroadsFaction_{i}_0" for i in range(9)} | {f"CrossroadsFaction_{i}_1" for i in range(6,9)}
+    expected = {f"CrossroadsFaction_{i}_0" for i in range(13)} | {f"CrossroadsFaction_{i}_1" for i in range(6,9)}
     return expected <= anchors and any(actor.actor_has_tag(unreal.Name(READY_TAG)) for actor in loaded)
 
 
@@ -87,6 +87,10 @@ def prepare_if_needed():
         "/Game/Art/Crossroads/Building/M_BuildPlan",
         "/Game/Art/Crossroads/Building/M_CrossroadsTimber",
     )
+    required += tuple(f"/Game/Art/Crossroads/Residents/{model}/{asset}"
+                      for model in ("Ellis","Mack","Kit","Pax","Ash","Rowan","Hood","Brick","Track")
+                      for asset in (("Body","ResidentIdle","ResidentWalk") if model in ("Hood","Brick","Track")
+                                    else ("Body","ResidentIdle")))
     required += tuple("/Game/Audio/Crossroads/" + wave.stem for wave in (project/"SourceArt/Crossroads/Audio").glob("*.wav")
                       if wave.stem != "SW_SidearmShot")
     required += ("/Game/Art/Crossroads/Weather/Snowpack", "/Game/Art/Crossroads/Weather/FoliageFrost")

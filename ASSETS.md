@@ -30,3 +30,21 @@ This repository is public. Commercial game use alone does not establish permissi
 ### Central Parish, door leaves and roof ladders
 
 The content branch supplies `World/eastern_orthodox_church_old.glb`, `World/door-pack-asset-key-pack-one-material.zip` and `World/roof_ladder_slightly_weathered.glb`. The parish uses the cropped upper church above an authored nave. The door variants use the pack's aged timber, glazed and service leaves, with centered bounds for the gameplay hinges. The reference hospital uses the City Sample NYG Triangle hero building.
+
+### Crossroads resident characters
+
+The nine animated resident GLBs in `SourceArt/Crossroads/Residents` use the [Microsoft Rocketbox avatar and animation library](https://github.com/microsoft/Microsoft-Rocketbox/tree/0943055db6ec570bcef9f2c8b41c9e5467c808f9). Copyright 2020 Microsoft, MIT. The shipped notice is in [Rocketbox-MIT.txt](Content/Credits/Rocketbox-MIT.txt). Retrieved December 2, 2026.
+
+| Game model | Original Rocketbox avatar |
+| --- | --- |
+| Ellis | Female_Adult_04 |
+| Mack | Female_Adult_13 |
+| Kit | Medical_Female_03 |
+| Pax | Fire_Female_03 |
+| Ash | Sports_Female_02 |
+| Rowan | Female_Adult_07 |
+| Hood | Male_Adult_07 |
+| Brick | Male_Adult_10 |
+| Track | Male_Adult_17 |
+
+The game models retain the original textured faces, hair, clothing and skin weights. Adaptations include fitted cloth wraps, standardized attachment joints, compressed material maps and in-place loops from the Rocketbox breathing and walking clips. Existing Crossroads equipment is attached in game.

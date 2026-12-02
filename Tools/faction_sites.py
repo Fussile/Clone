@@ -3,7 +3,7 @@ import json
 import math
 import sys
 
-# Profile ids are saved in the level. 0..5 are individual traders, 6..8 are gangs.
+# Stable site ids are also the keys used when updating previously saved maps.
 SITES = (
     (0, "farms", "Seed Exchange", False),
     (1, "car-lot", "Last Lift Garage", False),
@@ -12,10 +12,14 @@ SITES = (
     (4, "hill-town", "Hilltop Relay", False),
     (5, "lakehouse-southwest", "Needle and Hide", False),
     (6, "slaughterhouse", "Hide Yard", False),
-    (7, "north-industry", "Scrap Union Yard", False),
+    (7, "north-industry", "Breaker Yard", False),
     (8, "dry-town-east", "East Road Camp", False),
-    (6, "north-lowlands", "Hide Yard foragers", True),
-    (7, "north-apartments", "Scrap Union scavengers", True),
+    (9, "lakehouse-west", "Old Pump Camp", False),
+    (10, "south-ranch", "Drovers Camp", False),
+    (11, "west-factory", "Kiln Yard", False),
+    (12, "lakehouse-east", "Shore Freight Yard", False),
+    (6, "north-lowlands", "Lowland foragers", True),
+    (7, "north-apartments", "Apartment scavengers", True),
     (8, "hardware-east", "East Road lookouts", True),
 )
 HAZARDS = ("city-hospital", "city-police", "south-base", "south-depot",
@@ -35,6 +39,27 @@ DETAIL = (
 )
 
 
+def camp_extent(profile):
+    return (25, 20) if profile >= 11 else (14, 12)
+
+
+def site_extent(profile, patrol):
+    if profile < 6 or patrol:
+        return 10, 9
+    return camp_extent(profile)
+
+
+def perimeter(w, d):
+    """Return short panel runs with one traversable opening on the positive map-Y side."""
+    for fixed, start, end, along_x in ((-d,-w,w,True), (d,-w,-2.5,True), (d,2.5,w,True),
+                                       (-w,-d,d,False), (w,-d,d,False)):
+        count = math.ceil((end-start)/4)
+        length = (end-start)/count
+        for i in range(count):
+            at = start + (i+.5)*length
+            yield (at,fixed,length,along_x) if along_x else (fixed,at,length,along_x)
+
+
 def layouts(plan, height):
     from biome_layout import Clearances
     clear = Clearances(plan)
@@ -49,23 +74,26 @@ def layouts(plan, height):
     for profile, key, name, patrol in SITES:
         site = by_id[key]
         ox, oy = site["plot_xy_m"]
+        w, d = site_extent(profile, patrol)
+        xs = [w*i/float(math.ceil(w/4)) for i in range(-math.ceil(w/4),math.ceil(w/4)+1)]
+        ys = [d*i/float(math.ceil(d/4)) for i in range(-math.ceil(d/4),math.ceil(d/4)+1)]
         candidates = []
         for radius in range(30, 431, 10):
             for angle in range(0, 360, 15):
                 a = math.radians(angle)
                 x, y = ox+radius*math.cos(a), oy+radius*math.sin(a)
-                if not (15 < x < plan["size_m"][0]-15 and 15 < y < plan["size_m"][1]-15):
+                if not (w+2 < x < plan["size_m"][0]-w-2 and d+2 < y < plan["size_m"][1]-d-2):
                     continue
-                if any(abs(x-ex) < w+75 and abs(y-ey) < d+75 for ex, ey, w, d in exclusions):
+                if any(abs(x-ex) < ew+76+w and abs(y-ey) < ed+76+d for ex, ey, ew, ed in exclusions):
                     continue
                 if any(math.hypot(x-px,y-py) < (220 if (profile<6) != (prior<6) else 85)
                        for prior, _, px, py, _ in placed):
                     continue
-                if not all(clear.allows(x+dx,y+dy) for dx in (-10,-5,0,5,10) for dy in (-9,-4,0,4,9)):
+                if not all(clear.allows(x+dx,y+dy) for dx in xs for dy in ys):
                     continue
-                levels = [height(x+dx,y+dy) for dx in (-9,0,9) for dy in (-8,0,8)]
+                levels = [height(x+dx,y+dy) for dx in (-w,0,w) for dy in (-d,0,d)]
                 relief = max(levels)-min(levels)
-                if relief <= 1.8:
+                if relief <= (4.2 if w >= 20 else 1.8):
                     candidates.append((radius + 45*relief, x, y))
             if candidates and radius > min(candidates)[0]:
                 break
@@ -84,7 +112,7 @@ def place(tools):
     sys.path.insert(0, str(tools))
     try:
         from biome_layout import Surface
-        height = Surface(saved/"crossroads-height.r16", plan)
+        height = Surface(saved/"regional-merged.r16", plan)
         locations = layouts(plan, height)
     finally:
         sys.path.remove(str(tools))
@@ -114,6 +142,26 @@ def place(tools):
     outpost_class = unreal.load_class(None, "/Script/Survival.SurvivalOutpost")
     if not outpost_class:
         raise RuntimeError("Rebuild SurvivalEditor to place Crossroads settlements.")
+    mine_class = unreal.load_class(None, "/Script/Survival.SurvivalQuarantineMine")
+    def mesh_at(path):
+        mesh = unreal.load_asset(WORLD+path)
+        if not mesh:
+            raise RuntimeError("Missing settlement mesh "+path)
+        return mesh
+    wall = mesh_at("Communications/CheckpointWall/SM_CheckpointWall")
+    wire = mesh_at("Region/QuarantineWire/SM_QuarantineWire")
+    hazard = mesh_at("RegionDetail/QuarantineMine/SM_QuarantineMine")
+    def panel(mesh, pos, length, width, height_cm, along_x):
+        bounds = mesh.get_bounding_box()
+        size = bounds.max-bounds.min
+        wide_x = size.x >= size.y
+        sx,sy = (length/size.x,width/size.y) if wide_x else (width/size.x,length/size.y)
+        scale = unreal.Vector(sx,sy,height_cm/size.z)
+        rotation = unreal.Rotator(yaw=0 if wide_x == along_x else 90)
+        pivot = unreal.Vector((bounds.min.x+bounds.max.x)*.5,(bounds.min.y+bounds.max.y)*.5,bounds.min.z)
+        offset = unreal.MathLibrary.transform_location(unreal.Transform(unreal.Vector(),rotation,scale),pivot)
+        return unreal.Transform(pos-offset,rotation,scale)
+
     for profile, name, x, y, patrol in locations:
         key = f"{profile}_{int(patrol)}"
         marker = actor(outpost_class, key, name, point(x,y))
@@ -121,13 +169,37 @@ def place(tools):
         marker.set_editor_property("patrol", patrol)
         if patrol:
             continue
-        label = actor(unreal.TextRenderActor, key+"_sign", name+" sign", point(x,y-4.6)+unreal.Vector(0,0,222))
+        if profile >= 6:
+            w,d = camp_extent(profile)
+            base = point(x,y)
+            walls, crests = [], []
+            for dx,dy,length,along_x in perimeter(w,d):
+                at = point(x+dx,y+dy)-base-unreal.Vector(0,0,18)
+                walls.append(panel(wall,at,100*length+3,52,235,along_x))
+                crests.append(panel(wire,at+unreal.Vector(0,0,230),100*length,48,46,along_x))
+            marker.configure_perimeter(wall, wire, walls, crests)
+            spots = [(-w+4,0),(w-4,-d+3)]
+            if profile >= 11:
+                spots.append((-w+4,-d+4))
+            for i,(dx,dy) in enumerate(spots):
+                mine = actor(mine_class,key+"_mine_"+str(i),name+" - marked hazard",point(x+dx,y+dy))
+                comp = mine.get_component_by_class(unreal.StaticMeshComponent)
+                comp.set_static_mesh(hazard)
+                comp.set_relative_transform(panel(hazard,unreal.Vector(0,0,4),68,68,16,True))
+        sign_y = camp_extent(profile)[1]-1.4 if profile >= 6 else -4.6
+        sign_x = 6 if profile >= 6 else 0
+        label = actor(unreal.TextRenderActor, key+"_sign", name+" sign", point(x+sign_x,y+sign_y)+unreal.Vector(0,0,222))
         lettering = label.get_component_by_class(unreal.TextRenderComponent)
         lettering.set_text(name.upper())
         lettering.set_world_size(26)
         lettering.set_horizontal_alignment(unreal.HorizTextAligment.EHTA_CENTER)
         label.set_actor_rotation(unreal.Rotator(yaw=-90),False)
         props = [SHELTER, CRATE, DETAIL[profile]] if profile < 6 else [VAN, CRATE, SHELTER]
+        if profile >= 6:
+            # Put a staffed-looking booth at the open entrance; keep the passage and the roster pads clear.
+            props[2] = (SHELTER[0],6,camp_extent(profile)[1]-3,*SHELTER[3:])
+        if profile >= 11:
+            props += [(SHELTER[0],-17,-14,*SHELTER[3:]),(CRATE[0],17,-13,*CRATE[3:])]
         if profile in (1, 3):
             props.append(VAN)
         if profile == 6:

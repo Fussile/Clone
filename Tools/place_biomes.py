@@ -7,6 +7,7 @@ from pathlib import Path
 import unreal
 
 from fab_biomes import FOREST, alders, catalog, forest_meshes, grass_types, plant_banks, surface_maps
+from faction_sites import layouts as settlement_layouts, site_extent
 from regional_water import place_water
 from meadow_turf import build_turf
 from weather_art import climate_node
@@ -326,6 +327,10 @@ def place(plan, raw, output, source, import_asset, make_material):
             roofs.append(bounds)
         if center.z-extent.z<=origin.z+100*(height(x,y)+4):
             foundations.append(bounds)
+    for profile, _, x, y, patrol in settlement_layouts(plan, height):
+        if not patrol:
+            half_width, half_depth = site_extent(profile, patrol)
+            foundations.append((x, y, 2*half_width, 2*half_depth, 0))
     clear=Clearances(plan,foundations=foundations,roofs=roofs)
     cover=Cover(plan)
     mask=output/"T_CrossroadsBiomes.png"
