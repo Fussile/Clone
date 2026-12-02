@@ -11,6 +11,8 @@
 #include "SurvivalResident.h"
 #include "Kismet/GameplayStatics.h"
 #include "SurvivalWorldDoor.h"
+#include "SurvivalFieldTools.h"
+#include "SurvivalWorldState.h"
 
 namespace
 {
@@ -281,11 +283,28 @@ void ASurvivalCharacter::UsePrimitiveTool(I Tool)
     FHitResult Hit;
     const double Now = GetWorld()->GetTimeSeconds();
     if (Now < FieldReadyAt) return;
-    Acoustics->Action(ESurvivalSound::BowLoose);
+    if (Tool == I::Chainsaw)
+    {
+        if (SawPulses == 0)
+        {
+            if (GetItemCount(I::FuelCell) < 1)
+            {
+                bSawHeld = false;
+                FieldMessage(TEXT("Electric chainsaw needs a power cell."));
+                return;
+            }
+            ChangeItemCount(I::FuelCell, -1);
+            SawPulses = 100;
+        }
+        --SawPulses;
+    }
+    else Acoustics->Action(ESurvivalSound::BowLoose);
     ToolSwingStart = Now;
-    FieldReadyAt = Now + .85 * FearRecoveryScale();
+    FieldReadyAt = Now + (IsModernTool(Tool) ? FieldTool(Tool).Interval : .85) * FearRecoveryScale();
     if (FindWeaponHit(FieldReach, Hit) && HasReachTo(Hit.ImpactPoint, FieldReach))
         ServerPrimitiveHit(Hit.GetActor(), FVector_NetQuantize10(Hit.ImpactPoint), static_cast<uint8>(Tool));
+    else if (IsModernTool(Tool))
+        ServerPrimitiveHit(nullptr, FVector_NetQuantize10(FVector::ZeroVector), static_cast<uint8>(Tool));
 }
 
 void ASurvivalCharacter::ServerPrimitiveHit_Implementation(AActor* Target, FVector_NetQuantize10 Point, uint8 ToolId)
@@ -293,33 +312,62 @@ void ASurvivalCharacter::ServerPrimitiveHit_Implementation(AActor* Target, FVect
     const auto Tool = static_cast<I>(ToolId);
     FHitResult Hit;
     const double Now = GetWorld()->GetTimeSeconds();
-    if (!IsValid(Target) || HealthPoints <= 0 || Now < NextServerFieldAction ||
-        (Tool != I::None && Tool != I::StoneAxe && Tool != I::StoneSpear) ||
-        !ConfirmFieldContact(*this, Point, Hit) || Hit.GetActor() != Target) return;
-    if (IsTree(Hit) && Tool != I::StoneSpear)
+    if (HealthPoints <= 0 || Now < NextServerFieldAction) return;
+    if (IsModernTool(Tool))
     {
-        NextServerFieldAction = Now + (Tool == I::StoneAxe ? 1.5 : 3.);
+        if (VisibleFieldTool != ToolId) return;
+        NextServerFieldAction = Now + FieldTool(Tool).Interval * FearRecoveryScale();
+        MulticastToolSwing(ToolId);
+    }
+    if (!IsValid(Target) ||
+        (!IsModernTool(Tool) && Tool != I::None && Tool != I::StoneAxe && Tool != I::StoneSpear) ||
+        !ConfirmFieldContact(*this, Point, Hit) || Hit.GetActor() != Target) return;
+    const bool Modern = IsModernTool(Tool);
+    const float Damage = Modern ? FieldTool(Tool).Damage : Tool == I::StoneSpear ? 24.f : 18.f;
+    const double Interval = (Modern ? FieldTool(Tool).Interval : .85) * FearRecoveryScale();
+    const int32 Wood = Modern ? FieldTool(Tool).Timber : Tool == I::StoneAxe ? 4 : Tool == I::None ? 1 : 0;
+    if (Tool == I::Pick && Hit.Item != INDEX_NONE && Target->Tags.ContainsByPredicate([](FName Tag)
+        {
+            const FString Name = Tag.ToString();
+            return Name.StartsWith(TEXT("CrossroadsVegetation_")) &&
+                (Name.EndsWith(TEXT("_Boulder")) || Name.EndsWith(TEXT("_Stones")));
+        }))
+    {
+        NextServerFieldAction = Now + Interval;
+        ClientGather(0, 0, 3);
+        USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Metal, Point);
+    }
+    else if (Tool == I::Shovel && !Cast<APawn>(Target) && Hit.ImpactNormal.Z > .65 &&
+        GetWorld()->GetGameState<ASurvivalWorldState>() &&
+        GetWorld()->GetGameState<ASurvivalWorldState>()->ClearSnowAt(Hit.ImpactPoint, this))
+    {
+        NextServerFieldAction = Now + Interval;
         USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Chop, Point);
-        ClientGather(Tool == I::StoneAxe ? 4 : 1, 1);
+    }
+    else if (IsTree(Hit) && Wood > 0)
+    {
+        NextServerFieldAction = Now + (Modern ? Interval : Tool == I::StoneAxe ? 1.5 : 3.);
+        USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Chop, Point);
+        ClientGather(Wood, 1, 0);
     }
     else if (auto* Zombie = Cast<ASurvivalZombie>(Target); Zombie && Tool != I::None)
     {
-        NextServerFieldAction = Now + .85 * FearRecoveryScale();
+        NextServerFieldAction = Now + Interval;
         USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Fist, Point);
-        Zombie->HitByShot(this, Tool == I::StoneSpear ? 24 : 18);
+        Zombie->HitByShot(this, Damage);
     }
     else if (auto* NPC = Cast<ASurvivalResident>(Target); NPC && NPC->IsRaider() && Tool != I::None)
     {
-        NextServerFieldAction = Now + .85 * FearRecoveryScale();
-        UGameplayStatics::ApplyDamage(NPC,Tool == I::StoneSpear ? 24.f : 18.f,GetController(),this,nullptr);
+        NextServerFieldAction = Now + Interval;
+        UGameplayStatics::ApplyDamage(NPC,Damage,GetController(),this,nullptr);
     }
 }
 
-void ASurvivalCharacter::ClientGather_Implementation(int32 Timber, int32 Fiber)
+void ASurvivalCharacter::ClientGather_Implementation(int32 Timber, int32 Fiber, int32 Stone)
 {
-    for (const FSurvivalIngredient Resource : {FSurvivalIngredient{I::Timber, Timber}, FSurvivalIngredient{I::PlantFiber, Fiber}})
+    for (const FSurvivalIngredient Resource : {FSurvivalIngredient{I::Timber, Timber}, FSurvivalIngredient{I::PlantFiber, Fiber}, FSurvivalIngredient{I::Stone, Stone}})
     {
-        if (!HasRoomForExchange({}, Resource.Item, Resource.Count)) continue;
+        if (Resource.Count <= 0 || !HasRoomForExchange({}, Resource.Item, Resource.Count)) continue;
         ChangeItemCount(Resource.Item, Resource.Count);
         SyncPack();
         FieldMessage(FString::Printf(TEXT("+%d %s"), Resource.Count, SurvivalItemName(Resource.Item)));

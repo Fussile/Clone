@@ -460,9 +460,20 @@ def import_characters():
 
 
 def import_interface():
+    tools = ("Pick", "Hatchet", "FireAxe", "Shovel", "Chainsaw")
+    output = TOOLS.parent / "Saved" / "GeneratedArt" / "FieldTools"
+    runpy.run_path(str(TOOLS / "field_tool_grips.py"))["prepare"](SOURCE, output, tools)
+    for name in tools:
+        package = f"{ART}/FieldTools/{name}"
+        for mesh in (SOURCE / "FieldTools" / (name + ".glb"), output / name / "Held.glb"):
+            import_asset(mesh, package, unreal.StaticMesh, refresh_if_source_changed=True)
+    for row in ("ChainUpper", "ChainLower"):
+        import_asset(SOURCE / "FieldTools" / (row + ".glb"), ART + "/FieldTools/Chainsaw",
+                     unreal.StaticMesh, refresh_if_source_changed=True)
     import_inventory_icons()
     for icon in sorted((SOURCE / "Interface").glob("T_UI_*.png")):
-        import_asset(icon, ART + "/Interface", unreal.Texture2D)
+        import_asset(icon, ART + "/Interface", unreal.Texture2D,
+                     refresh_if_source_changed=icon.stem in ("T_UI_CrossroadsMap", "T_UI_ModernTools"))
     import_asset(SOURCE / "Interface" / "T_UI_GearAtlas.jpg", ART + "/Interface", unreal.Texture2D)
     if not os.environ.get("SURVIVAL_PREPARED_MARKER"):
         import_local_medicine_sheet()

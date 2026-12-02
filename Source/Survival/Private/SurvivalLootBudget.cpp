@@ -121,6 +121,8 @@ constexpr FItemValue Values[] = {
     {EItem::PannierRack, 24, 0}, {EItem::TouringGears, 40, 0},
     {EItem::ScooterBasket, 24, 0}, {EItem::RegenBrake, 40, 0},
     {EItem::RailReflex, 42, 0}, {EItem::HoloSight, 55, 0},
+    {EItem::Pick, 36, 0}, {EItem::Hatchet, 30, 0}, {EItem::FireAxe, 55, 0},
+    {EItem::Shovel, 25, 0}, {EItem::Chainsaw, 110, 0},
 };
 static_assert(UE_ARRAY_COUNT(Values) == static_cast<int32>(EItem::Count));
 static_assert([]{
@@ -149,6 +151,7 @@ constexpr FPoolEntry Food[] = {
     {EItem::Food, 45, 5}, {EItem::Water, 40, 5}, {EItem::Cloth, 8, 7}
 };
 constexpr FPoolEntry Building[] = {
+    {EItem::Pick, 3}, {EItem::Hatchet, 4}, {EItem::FireAxe, 2}, {EItem::Shovel, 4}, {EItem::Chainsaw, 1},
     {EItem::ScrapIron, 30, 8}, {EItem::TinScrap, 15, 4}, {EItem::MachineSpring, 9, 3},
     {EItem::Gear, 8, 2}, {EItem::SalvageTools, 5},
     {EItem::Timber, 2, 4}, {EItem::Stone, 1, 3}, {EItem::Plastic, 16, 6}, {EItem::Pot, 3}, {EItem::Cloth, 12, 15},

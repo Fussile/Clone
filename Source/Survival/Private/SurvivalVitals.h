@@ -22,7 +22,8 @@ enum class ESurvivalItem : uint8
     Forge, Campfire, Stove, Printer, Catalyst, Decanter,
     Chamber, Lathe, Sawmill, Mill, Bellows, Mold,
     Pot, Grill, Oven, PowerSupply, Filament, ToughFilament,
-    FuelCell, GrilledMeal, OvenMeal, ToolManual, ScienceManual, SteelManual, PannierRack, TouringGears, ScooterBasket, RegenBrake, RailReflex, HoloSight, Count
+    FuelCell, GrilledMeal, OvenMeal, ToolManual, ScienceManual, SteelManual, PannierRack, TouringGears, ScooterBasket, RegenBrake, RailReflex, HoloSight,
+    Pick, Hatchet, FireAxe, Shovel, Chainsaw, Count
 };
 
 constexpr float SurvivalWaterIllnessChance(ESurvivalItem Water)
@@ -30,14 +31,22 @@ constexpr float SurvivalWaterIllnessChance(ESurvivalItem Water)
     return Water == ESurvivalItem::RawWater ? .80f : Water == ESurvivalItem::StrainedWater ? .65f : 0.f;
 }
 
+constexpr bool IsModernTool(ESurvivalItem Item)
+{
+    return Item >= ESurvivalItem::Pick && Item <= ESurvivalItem::Chainsaw;
+}
+
 constexpr bool IsWorkshopItem(ESurvivalItem Item)
 {
-    return Item >= ESurvivalItem::IronOre && Item <= ESurvivalItem::RegenBrake;
+    return (Item >= ESurvivalItem::IronOre && Item <= ESurvivalItem::RegenBrake) || IsModernTool(Item);
 }
 
 constexpr int32 WorkshopIndex(ESurvivalItem Item)
 {
-    return static_cast<int32>(Item) - static_cast<int32>(ESurvivalItem::IronOre);
+    // The optics between the two ranges use separate attachment storage.
+    const int32 LegacyCount = static_cast<int32>(ESurvivalItem::RegenBrake) - static_cast<int32>(ESurvivalItem::IronOre) + 1;
+    return IsModernTool(Item) ? LegacyCount + static_cast<int32>(Item) - static_cast<int32>(ESurvivalItem::Pick)
+                              : static_cast<int32>(Item) - static_cast<int32>(ESurvivalItem::IronOre);
 }
 
 inline constexpr bool IsAttachmentItem(ESurvivalItem Item)
@@ -189,8 +198,8 @@ struct FSurvivalItems
 
     static_assert(FSurvivalWeaponAssembly::PartCount == 4);
     UPROPERTY()
-    int32 WorkshopStacks[54]{};
-    static_assert(WorkshopIndex(ESurvivalItem::RegenBrake) + 1 == UE_ARRAY_COUNT(WorkshopStacks));
+    int32 WorkshopStacks[59]{};
+    static_assert(WorkshopIndex(ESurvivalItem::Chainsaw) + 1 == UE_ARRAY_COUNT(WorkshopStacks));
     void Add(const FSurvivalItems& Other);
 };
 

@@ -233,6 +233,7 @@ public:
     bool IsHeadUnderwater() const { return bHeadUnderwater; }
     int32 GetOxygenPercent() const { return OxygenPercent; }
     int32 GetWetnessPercent() const { return WetnessPercent; }
+    int32 GetSawCharge() const { return SawPulses; }
     int32 GetHealthPoints() const { return HealthPoints; }
     int32 GetAmmo() const;
     int32 GetReserveAmmo() const { return Items.Rounds; }
@@ -336,6 +337,8 @@ private:
     void DrinkFieldWater(ESurvivalItem Quality);
     void PlaceKit(ESurvivalItem Item);
     void UsePrimitiveTool(ESurvivalItem Item);
+    void OpenRegionMap();
+    UFUNCTION()
     void RefreshPrimitiveTool();
     UPROPERTY()
     TObjectPtr<USceneComponent> PrimitiveToolRoot;
@@ -343,6 +346,20 @@ private:
     TObjectPtr<UStaticMeshComponent> PrimitiveHandle;
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> PrimitiveHead;
+    UPROPERTY(ReplicatedUsing=RefreshPrimitiveTool)
+    uint8 VisibleFieldTool = static_cast<uint8>(ESurvivalItem::None);
+    uint8 LastRequestedTool = static_cast<uint8>(ESurvivalItem::None);
+    UFUNCTION(Server, Reliable)
+    void ServerShowFieldTool(uint8 Item);
+    UFUNCTION(NetMulticast, Unreliable)
+    void MulticastToolSwing(uint8 Item);
+    bool bSawHeld = false;
+    int32 SawPulses = 0;
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> UpperChain;
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> LowerChain;
+    FVector ChainDirection = FVector::ForwardVector;
     double ToolSwingStart = -10.;
     void HammerUpgrade();
     int32 PendingMaterialCount = 1;
@@ -366,7 +383,7 @@ private:
     UFUNCTION(Server, Reliable)
     void ServerPrimitiveHit(AActor* Target, FVector_NetQuantize10 Point, uint8 ToolId);
     UFUNCTION(Client, Reliable)
-    void ClientGather(int32 Timber, int32 Fiber);
+    void ClientGather(int32 Timber, int32 Fiber, int32 Stone);
     double NextServerFieldAction = 0;
     double NextResidentRound = 0.;
     UFUNCTION(Server, Reliable)
@@ -497,7 +514,7 @@ private:
     bool bPlayingRun = false;
     int32 TriggerWeapon = INDEX_NONE;
     int32 BurstRemaining = 0;
-    void ReleaseTrigger() { TriggerWeapon = INDEX_NONE; BurstRemaining = 0; }
+    void ReleaseTrigger() { bSawHeld = false; TriggerWeapon = INDEX_NONE; BurstRemaining = 0; }
     void ReleaseAutomatic();
     void PressTrigger();
     void PrimaryAction();
