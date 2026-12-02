@@ -269,6 +269,8 @@ public:
 protected:
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
+    virtual void OnJumped_Implementation() override;
+    virtual void Landed(const FHitResult& Hit) override;
     virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 private:
@@ -310,6 +312,7 @@ private:
 
     void UpdateWaterState(float DeltaSeconds);
     void SwimVertical(float Value);
+    double NextSplash=0.;
     bool bWaterSwimming = false;
     TWeakObjectPtr<ASurvivalStation> OpenStation;
     ESurvivalItem PendingFieldItem = ESurvivalItem::None;

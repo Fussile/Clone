@@ -138,6 +138,7 @@ void ASurvivalGroundCover::Plant(FIntPoint Key, FTile& Tile, bool bDense)
         Comp->SetStaticMesh(Pair.Key);
         Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Comp->SetCanEverAffectNavigation(false);
+        if (Pair.Key!=Turf) Comp->SetCustomDepthStencilValue(222);
         Comp->SetCastShadow(Pair.Key == NearTurf.Get());
         Comp->SetEvaluateWorldPositionOffset(Pair.Key == Turf);
         Comp->SetCullDistances(7800, 9400);

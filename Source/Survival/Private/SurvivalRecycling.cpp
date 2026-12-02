@@ -1,4 +1,5 @@
 #include "SurvivalCharacter.h"
+#include "SurvivalAcoustics.h"
 #include "SurvivalGear.h"
 #include "SurvivalWeaponMods.h"
 
@@ -102,6 +103,7 @@ void ASurvivalCharacter::Recycle()
     if (--Cell.Count == 0) Cell = {};
     SetSelectedInventoryItem(ScrapItem::None);
     SyncPack();
+    Acoustics->Action(ESurvivalSound::Metal);
     FieldMessage(TEXT("Scrapped one item. Fractional recovery carries over."));
 }
 
@@ -125,5 +127,6 @@ void ASurvivalCharacter::ClientGearRecycled_Implementation(int32 Gear)
     bFieldRequestPending = false;
     SetSelectedInventoryItem(ScrapItem::None);
     SyncPack();
+    Acoustics->Action(ESurvivalSound::Cloth);
     FieldMessage(TEXT("Garment scrapped. Fractional recovery carries over."));
 }

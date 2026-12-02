@@ -1,5 +1,7 @@
 #include "SurvivalWorldState.h"
 #include "SurvivalSnowSurface.h"
+#include "SurvivalFacade.h"
+#include "SurvivalGroundCover.h"
 #include "WaterBodyActor.h"
 #include "WaterBodyComponent.h"
 #include "Engine/SkyLight.h"
@@ -19,6 +21,7 @@
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/HitResult.h"
 #include "Engine/TargetPoint.h"
 #include "Engine/World.h"
@@ -80,6 +83,16 @@ void ASurvivalWorldState::BeginPlay()
             if (FillSky.IsValid()) FillIntensity=FillSky->Intensity;
             break;
         }
+    if (auto* Frost=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Art/Crossroads/Weather/FoliageFrost.FoliageFrost")))
+    {
+        FrostVolume=GetWorld()->SpawnActor<APostProcessVolume>();
+        if (FrostVolume)
+        {
+            FrostVolume->bUnbound=true;
+            FrostVolume->bEnabled=false;
+            FrostVolume->Settings.WeightedBlendables.Array.Emplace(1.f,Frost);
+        }
+    }
     EclipseExposure=GetWorld()->SpawnActor<APostProcessVolume>();
     if (EclipseExposure)
     {
@@ -438,6 +451,10 @@ void ASurvivalWorldState::UpdatePrecipitation(float DeltaSeconds, const FVector&
     {
         if (WeatherMeshes.IsValidIndex(LastParticleKind)) WeatherMeshes[LastParticleKind]->SetVisibility(false);
         LastParticleKind = Kind;
+        bParticlesInitialized=false;
+        FRandomStream Seed(1723);
+        for (auto& P:Particles) P.Offset=FVector(Seed.FRandRange(-ParticleRadius,ParticleRadius),
+            Seed.FRandRange(-ParticleRadius,ParticleRadius),Seed.FRandRange(-180.,ParticleHeight-180.));
     }
     if (LastParticleKind == INDEX_NONE) return;
 
@@ -445,8 +462,7 @@ void ASurvivalWorldState::UpdatePrecipitation(float DeltaSeconds, const FVector&
     const FVector Dimensions[] = {{.021, .24, 1.}, {.044, .044, 1.}, {.018, .009, .009}};
     const FVector Flow = Drift[LastParticleKind] + WindVelocity;
 
-    const FVector Extent(ParticleRadius, ParticleRadius, ParticleHeight * .5);
-    const FVector Origin = Eye + FVector(0, 0, ParticleHeight * .5 - 180.);
+
     const auto Wrap = [](double Value, double HalfWidth)
     {
         const double Period = 2. * HalfWidth;
@@ -459,9 +475,13 @@ void ASurvivalWorldState::UpdatePrecipitation(float DeltaSeconds, const FVector&
     {
         FParticle& Particle = Particles[Index];
         const bool Snow = LastParticleKind == 1;
+        // Interleave the bands so a light flurry still spans the near and distant field.
+        const double Band = Snow ? (Index%5==0 ? 9. : Index%5==1 ? 3.5 : 1.) : 1.;
+        const FVector Extent(ParticleRadius*Band,ParticleRadius*Band,ParticleHeight*.5*Band);
+        const FVector Origin=Eye+FVector(0,0,(ParticleHeight*.5-180.)*Band);
         const FVector Flutter = Snow ? FVector(37.*FMath::Sin(Time*1.6+Index),29.*FMath::Cos(Time+Index),0) : FVector::ZeroVector;
-        const FVector Next = Particle.Offset + (bParticlesInitialized ? (Flow+Flutter) * (DeltaSeconds * Particle.Scale) - Origin
-            : FVector(0, 0, -(ParticleHeight * .5 - 180.)));
+        const FVector Next = bParticlesInitialized ? Particle.Offset+(Flow+Flutter)*(DeltaSeconds*Particle.Scale)-Origin
+            : (Particle.Offset-FVector(0,0,ParticleHeight*.5-180.))*Band;
         Particle.Offset = Origin + FVector(Wrap(Next.X, Extent.X), Wrap(Next.Y, Extent.Y), Wrap(Next.Z, Extent.Z));
         if (Index >= Active || FVector::DistSquared(Particle.Offset, Eye) <= FMath::Square(55.))
         {
@@ -472,7 +492,7 @@ void ASurvivalWorldState::UpdatePrecipitation(float DeltaSeconds, const FVector&
         const FQuat Rotation = Snow
             ? FRotationMatrix::MakeFromZ(TowardEye).ToQuat() * FQuat(FVector::UpVector, Time * .65 + Index)
             : FRotationMatrix::MakeFromYZ(Flow, TowardEye).ToQuat();
-        ParticleTransforms[Index] = FTransform(Rotation, Particle.Offset, Dimensions[LastParticleKind] * Particle.Scale);
+        ParticleTransforms[Index] = FTransform(Rotation, Particle.Offset, Dimensions[LastParticleKind] * (Particle.Scale*FMath::Sqrt(Band)));
     }
     bParticlesInitialized = true;
     auto* Instances = WeatherMeshes[LastParticleKind].Get();
@@ -506,6 +526,26 @@ void ASurvivalWorldState::Tick(float DeltaSeconds)
     FRotator View;
     Controller->GetPlayerViewPoint(Eye, View);
     const FVector Focus = Controller->GetPawn()->GetActorLocation();
+    const bool Frost=DepthCm>.15f;
+    if (FrostVolume && (Frost!=bFrostVisible || (Frost && GetWorld()->GetTimeSeconds()>=NextFrostScan)))
+    {
+        // Newly streamed forest cells register while travelling through the world.
+        auto SetFrost=[Frost](AActor* Actor)
+        {
+            TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Actor);
+            for (auto* Part:Parts)
+                if (Part->CustomDepthStencilValue==221 || Part->CustomDepthStencilValue==222)
+                    Part->SetRenderCustomDepth(Frost);
+        };
+        for (TActorIterator<ASurvivalFacade> It(GetWorld());It;++It) SetFrost(*It);
+        for (TActorIterator<ASurvivalGroundCover> It(GetWorld());It;++It) SetFrost(*It);
+        for (TActorIterator<AStaticMeshActor> It(GetWorld());It;++It)
+            if (It->ActorHasTag(TEXT("CrossroadsSnowPavement")))
+                It->GetStaticMeshComponent()->SetRenderCustomDepth(Frost);
+        bFrostVisible=Frost;
+        FrostVolume->bEnabled=Frost;
+        NextFrostScan=GetWorld()->GetTimeSeconds()+2.;
+    }
     SnowSurface->Update(Eye,*this);
     SkyUpdateTimer += DeltaSeconds;
     if (SkyUpdateTimer >= SkyUpdateInterval)

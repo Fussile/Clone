@@ -434,6 +434,16 @@ void ASurvivalCharacter::UpdateWaterState(float DeltaSeconds)
         }
     }
     const bool bInWater = Depth > 0.;
+    if (IsLocallyControlled() && bInWater!=bTouchingWater && GetWorld()->GetTimeSeconds()>=NextSplash)
+    {
+        Acoustics->Action(ESurvivalSound::Splash);
+        NextSplash=GetWorld()->GetTimeSeconds()+.55;
+    }
+    if (bWaterSwimming && IsLocallyControlled() && GetVelocity().SizeSquared()>FMath::Square(45.) && GetWorld()->GetTimeSeconds()>=NextSplash)
+    {
+        Acoustics->Action(ESurvivalSound::Swim);
+        NextSplash=GetWorld()->GetTimeSeconds()+.95;
+    }
     bTouchingWater = bInWater;
     bHeadUnderwater = Depth > HalfHeight * 2;
     // A lower exit threshold lets the swimmer hold their head above the surface.
@@ -517,6 +527,19 @@ void ASurvivalCharacter::MoveRight(float Value)
 {
     if (MountedBike) AddControllerYawInput(Value * GetWorld()->GetDeltaSeconds() * 70.f);
     else AddMovementInput(GetActorRightVector(), Value);
+}
+
+void ASurvivalCharacter::OnJumped_Implementation()
+{
+    Super::OnJumped_Implementation();
+    if (IsLocallyControlled()) Acoustics->Action(ESurvivalSound::Cloth);
+}
+
+void ASurvivalCharacter::Landed(const FHitResult& Hit)
+{
+    Super::Landed(Hit);
+    if (IsLocallyControlled())
+        Acoustics->Landing(Hit);
 }
 
 void ASurvivalCharacter::StartJump()
@@ -603,6 +626,7 @@ void ASurvivalCharacter::SetStance(EStance NewStance)
         }
         Movement->bWantsToCrouch = true;
     }
+    if (IsLocallyControlled() && Stance!=NewStance) Acoustics->Action(ESurvivalSound::Cloth);
     Stance = NewStance;
     UpdateMovementPresentation();
 }
@@ -816,6 +840,7 @@ void ASurvivalCharacter::ShowContainer(ASurvivalSupplyCrate& Crate, bool bOpenMe
         ServerCloseContainer_Implementation();
         return;
     }
+    if (bOpenMenu && !bViewingContainer) USurvivalAcoustics::WorldEvent(this, ESurvivalSound::LootOpen, Crate.GetActorLocation());
     ServerContainer = &Crate;
     bViewingContainer = true;
     ServerSeenLootRevision = Crate.GetLootRevision();
@@ -851,6 +876,7 @@ void ASurvivalCharacter::CloseContainer()
 
 void ASurvivalCharacter::ServerCloseContainer_Implementation()
 {
+    if (bViewingContainer && ServerContainer.IsValid()) USurvivalAcoustics::WorldEvent(this, ESurvivalSound::LootClose, ServerContainer->GetActorLocation());
     ServerContainer.Reset();
     bViewingContainer = false;
     ClientShowContainer(nullptr, TArray<FSurvivalLootSlot>{}, 0, false);
@@ -979,6 +1005,7 @@ void ASurvivalCharacter::ServerMoveContainerLoot_Implementation(ASurvivalSupplyC
 void ASurvivalCharacter::ClientReceiveLoot_Implementation(const TArray<FSurvivalLootSlot>& Taken,
     int32 PackTarget, bool bApplyAppraisal)
 {
+    if (!Taken.IsEmpty()) Acoustics->Action(ESurvivalSound::Gear);
     StoreInventoryLoot(Taken, PackTarget, bApplyAppraisal);
 }
 
@@ -1118,6 +1145,7 @@ void ASurvivalCharacter::ServerUseRoofLadder_Implementation(AActor* Ladder, FVec
         }
     }
     GetCharacterMovement()->StopMovementImmediately();
+    USurvivalAcoustics::WorldEvent(this,ESurvivalSound::Metal,Path[3]);
     SetActorLocation(Path[3], false, nullptr, ETeleportType::TeleportPhysics);
     ForceNetUpdate();
 }
@@ -1926,7 +1954,7 @@ void ASurvivalCharacter::PrimaryAction()
     SidearmAimedShotAt = bAimedShot ? Now : -1.;
     if (ViewmodelFire) PlaySidearmAnimation(ViewmodelFire.Get(), false);
     else PlaySidearmAnimation(ViewmodelIdle.Get(), true);
-    Acoustics->Shot(false, HasWeaponMod(ESurvivalItem::Sidearm, Suppressor));
+    Acoustics->Shot(FirearmIndex(ESurvivalItem::Sidearm, GetFirearmModel(Toolbelt[ActiveHotbarSlot].WeaponId)), HasWeaponMod(ESurvivalItem::Sidearm, Suppressor));
     AddControllerPitchInput((bAimedShot ? -0.38f : -0.65f) * WeaponRecoil(ESurvivalItem::Sidearm));
 }
 
@@ -1984,6 +2012,7 @@ void ASurvivalCharacter::UseFieldWeapon(ESurvivalItem Weapon)
         return;
     }
     FieldActionAt = Now;
+    Acoustics->Action(ESurvivalSound::BowLoose);
     FieldReadyAt = Now + (HasWeaponMod(Weapon, KnifeWrap) ? .56 : .7) * FearRecoveryScale();
     FHitResult Hit;
     if (!FindWeaponHit(175., Hit) || !HasReachTo(Hit.ImpactPoint, 175.)) return;
@@ -2006,6 +2035,7 @@ void ASurvivalCharacter::ShootFieldArrow(ESurvivalItem Weapon, double Charge)
         Weapon == ESurvivalItem::WoodenBow ? 29.f : 22.f) + .025f * GetWeaponAssembly(Weapon).GetQuality();
     const FVector Origin = FirstPersonCamera->GetComponentLocation() + GetAimCamera().GetForwardVector() * 26.;
     if (!FireRound(Origin, 7000., false, Damage * (.4f + .6f * Charge), 1800.f + 2900.f * Charge)) return;
+    Acoustics->Action(ESurvivalSound::BowLoose);
     ChangeItemCount(Ammo, -1);
     FieldActionAt = GetWorld()->GetTimeSeconds();
     FieldReadyAt = FieldActionAt + (bCrossbow ? (HasWeaponMod(Weapon, BowBinding) ? .92 : 1.2) * FearRecoveryScale() : .22);
@@ -2166,7 +2196,7 @@ void ASurvivalCharacter::FireRifle()
     RifleShotEndsAt = Now + (RifleFire ? RifleFire->GetPlayLength() : Interval > 0.f ? .16f : 1.f) / ClipRate;
     RifleReadyAt = Interval > 0.f ? Now + Interval : RifleShotEndsAt;
     AddControllerPitchInput((Interval > 0.f ? -.35f : -1.35f) * WeaponRecoil(ESurvivalItem::Rifle));
-    Acoustics->Shot(true, HasWeaponMod(ESurvivalItem::Rifle, Suppressor));
+    Acoustics->Shot(FirearmIndex(ESurvivalItem::Rifle, GetFirearmModel(Toolbelt[ActiveHotbarSlot].WeaponId)), HasWeaponMod(ESurvivalItem::Rifle, Suppressor));
 }
 
 void ASurvivalCharacter::ReloadRifle()
@@ -2398,6 +2428,7 @@ void ASurvivalCharacter::TakeSurvivalDamage(int32 Amount, bool bEnemyStrike)
     {
         FearState.Injure(FMath::Min(HealthPoints, Amount), CurrentStress());
         FearPercent = FMath::RoundToInt(FearState.Value);
+        if (bEnemyStrike || Amount>=4) USurvivalAcoustics::WorldEvent(this, ESurvivalSound::PlayerHurt, GetActorLocation());
         if (bEnemyStrike) LastEnemyStrike = GetWorld()->GetTimeSeconds();
     }
     HealthPoints = FMath::Max(0, HealthPoints - Amount);
@@ -2475,6 +2506,7 @@ void ASurvivalCharacter::SetInventoryOpen(bool bOpen)
     {
         return;
     }
+    if (IsLocallyControlled()) Acoustics->Action(ESurvivalSound::Cloth);
     bInventoryOpen = bOpen;
     if (!bOpen) OpenStation.Reset();
     InspectWeapon(ESurvivalItem::None);
@@ -2608,19 +2640,23 @@ void ASurvivalCharacter::UseItem(ESurvivalItem Item, int32 BeltSlot)
         break;
     case ESurvivalItem::ToolManual: case ESurvivalItem::ScienceManual: case ESurvivalItem::SteelManual:
         ChangeItemCount(Item, -1);
+        Acoustics->Action(ESurvivalSound::Cloth);
         Progression.ReadGuide(Item == ESurvivalItem::ToolManual ? ETraining::Workbench :
             Item == ESurvivalItem::ScienceManual ? ETraining::ChemistryStation : ETraining::Steelworking);
         break;
     case ESurvivalItem::GrilledMeal: case ESurvivalItem::OvenMeal:
+        Acoustics->Action(ESurvivalSound::Eat);
         ChangeItemCount(Item, -1);
         Vitals.Hunger = FMath::Min(FSurvivalVitals::Max, Vitals.Hunger + 54.f);
         break;
     case ESurvivalItem::Food:
+        Acoustics->Action(ESurvivalSound::Eat);
         --Items.Food;
         Progression.AwardPractice(ETraining::Nutrition, FMath::FloorToInt(FMath::Min(34.0f, FSurvivalVitals::Max - Vitals.Hunger)));
         Vitals.Hunger = FMath::Min(FSurvivalVitals::Max, Vitals.Hunger + 34.0f);
         break;
     case ESurvivalItem::EmptyBottle:
+        Acoustics->Action(ESurvivalSound::Splash);
         ChangeItemCount(Item, -1);
         SyncPack();
         ChangeItemCount(ESurvivalItem::RawWater, 1);
@@ -2651,6 +2687,7 @@ void ASurvivalCharacter::UseItem(ESurvivalItem Item, int32 BeltSlot)
     case ESurvivalItem::FieldDressing:
     {
         ChangeItemCount(Item, -1);
+        Acoustics->Action(ESurvivalSound::Cloth);
         const float BaseHeal = Item == ESurvivalItem::Bandage ? 30.0f : 55.0f;
         const int32 Healed = FMath::Min(100 - HealthPoints, FMath::RoundToInt(BaseHeal * Progression.Effect(ETraining::Medicine)));
         HealthPoints += Healed;
@@ -2658,14 +2695,17 @@ void ASurvivalCharacter::UseItem(ESurvivalItem Item, int32 BeltSlot)
         break;
     }
     case ESurvivalItem::BuilderGuide:
+        Acoustics->Action(ESurvivalSound::Cloth);
         --Items.BuilderGuides;
         Progression.ReadGuide(ETraining::Construction);
         break;
     case ESurvivalItem::ScavengerNotes:
+        Acoustics->Action(ESurvivalSound::Cloth);
         --Items.ScavengerNotes;
         Progression.ReadGuide(ETraining::LootAppraisal);
         break;
     case ESurvivalItem::DressingSchematic:
+        Acoustics->Action(ESurvivalSound::Cloth);
         --Items.DressingSchematics;
         Progression.ReadGuide(ETraining::FieldDressings);
         break;
@@ -3021,6 +3061,7 @@ void ASurvivalCharacter::ChooseHotbarSlot(int32 Slot)
         return;
     }
     const int32 PreviousWeaponId = Toolbelt[ActiveHotbarSlot].WeaponId;
+    if (Slot!=ActiveHotbarSlot && IsLocallyControlled()) Acoustics->Action(ESurvivalSound::Gear);
     ActiveHotbarSlot = Slot;
     CancelWeaponReloadOnSwitch(PreviousWeaponId);
     UpdateSidearmView();
@@ -3088,6 +3129,7 @@ void ASurvivalCharacter::CraftRecipe(int32 RecipeIndex, int32 Quantity)
         return;
     }
     const FSurvivalRecipe& Recipe = GetSurvivalRecipes()[RecipeIndex];
+    Acoustics->Action(ESurvivalSound::Build);
     for (const FSurvivalIngredient& Ingredient : Recipe.Ingredients)
     {
         ChangeItemCount(Ingredient.Item, -IngredientCost(Recipe, Ingredient, Quantity));
@@ -3389,6 +3431,7 @@ void ASurvivalCharacter::ServerSetGearEquipped_Implementation(int32 Index, bool 
         return FCString::Strcmp(SurvivalGear[Other].Slot, SurvivalGear[Index].Slot) == 0;
     });
     if (bEquip) WornGear.Add(Index);
+    USurvivalAcoustics::WorldEvent(this,ESurvivalSound::Cloth,GetActorLocation());
     RefreshGear();
     ForceNetUpdate();
 }
@@ -3595,6 +3638,7 @@ void ASurvivalCharacter::DropSelection()
     else *Loot.StackCount(Cell.Item) = Amount;
     if (Amount > 0 && ASurvivalSupplyCrate::Drop(*this, Loot))
     {
+        Acoustics->Action(ESurvivalSound::Gear);
         if (!IsAttachmentItem(Cell.Item)) ChangeItemCount(Cell.Item, -Amount);
         Pack[SelectedPackSlot] = {};
         SyncPack();

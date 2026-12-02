@@ -79,8 +79,10 @@ def build_turf(package):
         """
         climate=climate_node(mat)
         channels=unreal.MaterialProperty
-        color=expression(pigment+"return blade;",[("P",pos),("UV",uv)])
-        transmission=expression(pigment+"return tip*(.20+.55*UV.y);",[("P",pos),("UV",uv)])
+        frost="float frost=saturate(Climate.z*(.67+.31*UV.y)*(.90+.18*patch));"
+        inputs=[("P",pos),("UV",uv),("Climate",climate)]
+        color=expression(pigment+frost+"return lerp(blade,float3(.66,.73,.79),frost);",inputs)
+        transmission=expression(pigment+frost+"return lerp(tip,float3(.60,.67,.73),frost)*(.20+.55*UV.y);",inputs)
         wind=expression("""float w=sin(dot(P.xy,float2(.004,.002))-T*2.1)
                      +.32*sin(P.y*.016-T*3.7);
                   float2 gust=Climate.xy*(.80+.20*w);

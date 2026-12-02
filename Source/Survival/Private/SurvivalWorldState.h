@@ -42,6 +42,7 @@ class ASurvivalWorldState : public AGameStateBase
 public:
     ASurvivalWorldState();
     static constexpr int32 SnowCellCm=150;
+    float LocalWindSpeed() const { return WindVelocity.Size(); }
     float GetSnowDepth() const { return DepthCm; }
     float SnowAt(const FVector& Position) const;
     bool ClearSnowAt(const FVector& Ground, AActor* Ignore);
@@ -89,6 +90,9 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> SnowMaterial;
     TWeakObjectPtr<class USkyLightComponent> FillSky;
     UPROPERTY(Transient) TObjectPtr<class APostProcessVolume> EclipseExposure;
+    UPROPERTY(Transient) TObjectPtr<class APostProcessVolume> FrostVolume;
+    bool bFrostVisible=false;
+    double NextFrostScan=0.;
     float FillIntensity=1;
     float AccumulationTime=0;
     double TerrainBaseZ = 0.;

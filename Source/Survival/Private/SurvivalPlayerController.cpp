@@ -1,4 +1,5 @@
 #include "SurvivalPlayerController.h"
+#include "SurvivalAcoustics.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -89,6 +90,14 @@ void ASurvivalPlayerController::ShovelSnow()
     const bool Hit=GetWorld()->LineTraceSingleByChannel(Ground,Eye,Eye+Rotation.Vector()*400.,ECC_Visibility,
         FCollisionQueryParams(SCENE_QUERY_STAT(ShovelGround),true,GetPawn()));
     const bool Cleared=Hit && Ground.ImpactNormal.Z>.65 && State->ClearSnowAt(Ground.ImpactPoint,GetPawn());
+    if (Cleared) USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Chop, Ground.ImpactPoint);
     ClientMessage(Cleared ? TEXT("Cleared snow.") : TEXT("Aim at exposed snow within four metres."));
 #endif
+}
+
+void ASurvivalPlayerController::ClientSpatialSound_Implementation(uint8 Event,FVector_NetQuantize10 At,float Pitch)
+{
+    if (Event>=static_cast<uint8>(ESurvivalSound::Count) || !GetPawn()) return;
+    if (auto* Audio=GetPawn()->FindComponentByClass<USurvivalAcoustics>())
+        Audio->Listen(static_cast<ESurvivalSound>(Event),At,Pitch);
 }

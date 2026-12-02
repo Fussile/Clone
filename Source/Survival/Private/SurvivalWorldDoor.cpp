@@ -1,4 +1,5 @@
 #include "SurvivalWorldDoor.h"
+#include "SurvivalAcoustics.h"
 
 #include "CollisionQueryParams.h"
 #include "Components/BoxComponent.h"
@@ -181,6 +182,9 @@ bool ASurvivalWorldDoor::TryToggle(const FVector& UserLocation)
     }
     bSwingNegative = bNegative;
     bOpen = !bOpen;
+    const auto Sound=bRollUp ? (bOpen ? ESurvivalSound::ShutterOpen : ESurvivalSound::ShutterClose)
+        : (bOpen ? ESurvivalSound::DoorOpen : ESurvivalSound::DoorClose);
+    USurvivalAcoustics::WorldEvent(this,Sound,Leaf->GetComponentLocation());
     ApplyDoorState();
     ForceNetUpdate();
     return true;
@@ -194,6 +198,7 @@ void ASurvivalWorldDoor::TakeBreachDamage(int32 Amount)
         return;
     }
 
+    USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Build, Leaf->GetComponentLocation());
     Durability = FMath::Max(0, Durability - Amount);
     if (Durability == 0)
     {

@@ -45,6 +45,8 @@ private:
     FVector Home = FVector::ZeroVector;
     FVector LastKnownLocation = FVector::ZeroVector;
     double SearchUntil = -1.0;
+    double NextVoice = 0.;
+    double NextPain = 0.;
     double NextSenseTime = 0.0;
     double DetourSide = 1.0;
     UPROPERTY(Replicated)

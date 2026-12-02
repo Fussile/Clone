@@ -1,4 +1,5 @@
 #include "SurvivalBuildChunk.h"
+#include "SurvivalAcoustics.h"
 
 #include "CollisionQueryParams.h"
 #include "Net/UnrealNetwork.h"
@@ -165,6 +166,7 @@ bool ASurvivalBuildChunk::FinishPlan(int32 Index, int32 StructureId)
     {
         return false;
     }
+    USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Build, Plan->MeshOrigin());
     RemovePlan(Index);
     return true;
 }
@@ -265,6 +267,7 @@ bool ASurvivalBuildChunk::TryToggleDoor(const FHitResult& Hit, const FVector& Us
     }
     Piece.bSwingNegative = bNegative;
     Piece.bDoorOpen = !Piece.bDoorOpen;
+    USurvivalAcoustics::WorldEvent(this,Piece.bDoorOpen ? ESurvivalSound::DoorOpen : ESurvivalSound::DoorClose,Closed.GetLocation());
     Leaf->SetWorldTransform(DoorTransform(Piece.Placement, Piece.bDoorOpen ? SwingSign * 90.0 : 0.0));
     if (Piece.Tier != INDEX_NONE) PublishPlayerPieces();
     return true;
@@ -485,6 +488,7 @@ bool ASurvivalBuildChunk::RepairFinished(const FHitResult& Hit, FSurvivalMateria
     Inventory.Spend(Cost);
     Piece.Health = FMath::Min(Piece.MaxHealth, Piece.Health + RepairHealth);
     if (Piece.Tier != INDEX_NONE) PublishPlayerPieces();
+    USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Metal, Hit.ImpactPoint);
     return true;
 }
 
@@ -561,6 +565,7 @@ bool ASurvivalBuildChunk::Upgrade(const FHitResult& Hit, int32 ExpectedId, int32
     Piece.Health = Piece.MaxHealth = Next->HitPoints;
     RebuildSolids();
     PublishPlayerPieces();
+    USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Metal, Hit.ImpactPoint);
     return true;
 }
 

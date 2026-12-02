@@ -1,4 +1,5 @@
 #include "SurvivalCharacter.h"
+#include "SurvivalAcoustics.h"
 #include "SurvivalBicycle.h"
 #include "SurvivalPower.h"
 #include "Components/BoxComponent.h"
@@ -67,7 +68,9 @@ void ASurvivalCharacter::ServerPowerInteract_Implementation(ASurvivalPower* Devi
         && TraceBuildContact(Point,ElectricalReach,false,Hit) && Hit.GetActor()==Device;
     if (Action==AddFuel)
     {
-        ClientFieldResult(Allowed && Device->Refuel(),static_cast<uint8>(ESurvivalItem::None));
+        const bool Fueled=Allowed && Device->Refuel();
+        if (Fueled) USurvivalAcoustics::WorldEvent(this,ESurvivalSound::Splash,Point);
+        ClientFieldResult(Fueled,static_cast<uint8>(ESurvivalItem::None));
         return;
     }
     if (!Allowed) return;
@@ -75,7 +78,11 @@ void ASurvivalCharacter::ServerPowerInteract_Implementation(ASurvivalPower* Devi
     {
         if (IsValid(WireStart) && Action==UseDevice)
         {
-            if (WireStart->CanUse(GetPlayerState()) && WireStart->Connect(Device)) WireStart=nullptr;
+            if (WireStart->CanUse(GetPlayerState()) && WireStart->Connect(Device))
+            {
+                WireStart=nullptr;
+                USurvivalAcoustics::WorldEvent(this,ESurvivalSound::Switch,Point);
+            }
             else if (auto* PC=Cast<APlayerController>(Controller)) PC->ClientMessage(TEXT("Cable reaches up to 12 metres."));
         }
         else if (ScooterPouch[3]==0)
@@ -92,7 +99,11 @@ void ASurvivalCharacter::ServerPowerInteract_Implementation(ASurvivalPower* Devi
         if (WireStart==Device) WireStart=nullptr;
         Device->Destroy();
     }
-    else if (Action==UseDevice) WireStart=(WireStart==Device ? nullptr : Device);
+    else if (Action==UseDevice)
+    {
+        WireStart=(WireStart==Device ? nullptr : Device);
+        USurvivalAcoustics::WorldEvent(this,ESurvivalSound::Switch,Point);
+    }
     ForceNetUpdate();
 }
 void ASurvivalCharacter::PlaceElectrical()
@@ -121,6 +132,7 @@ void ASurvivalCharacter::ServerPlaceElectrical_Implementation(FVector_NetQuantiz
         FCollisionShape::MakeBox(Extent),FCollisionQueryParams(SCENE_QUERY_STAT(PlacePower),false,New)))
     { New->Destroy(); return; }
     New->SetActorLocation(Center);
+    USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Build, Center);
     if (Type==EPowerUnit::Battery) { ScooterPouch[3]=0; PouchCharge=0; }
     else { New->FuelSeconds=PackedFuel; PackedFuel=0; PowerKit=-1; }
     ForceNetUpdate(); New->ForceNetUpdate();

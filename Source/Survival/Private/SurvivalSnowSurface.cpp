@@ -1,12 +1,63 @@
 #include "SurvivalSnowSurface.h"
 #include "SurvivalWorldState.h"
 #include "ProceduralMeshComponent.h"
+#include "Engine/Texture2D.h"
+#include "EngineUtils.h"
+#include "LandscapeProxy.h"
 #include "Materials/MaterialInterface.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "Engine/World.h"
 
 namespace { constexpr int32 SnowTileSide=8, SnowCellSize=ASurvivalWorldState::SnowCellCm, SnowTileSpan=SnowTileSide*SnowCellSize, SnowTileRadius=3; }
+
+// A world-anchored repeating lookup. The shader samples it only inside the resident
+// grid, so a cleared cell can never repeat in the distance or follow the camera.
+void USurvivalSnowSurface::UpdateTerrainMask()
+{
+    constexpr int32 Resolution=128;
+    const double Now=GetWorld()->GetTimeSeconds();
+    if (Now<NextMaskUpdate) return;
+    NextMaskUpdate=Now+.18;
+    TArray<uint8> Data;
+    Data.Init(255,Resolution*Resolution);
+    for (const auto& Entry:Tiles)
+    {
+        if (Entry.Value.Exposure.Num()!=SnowTileSide*SnowTileSide) continue;
+        for (int32 Y=0;Y<SnowTileSide;++Y) for (int32 X=0;X<SnowTileSide;++X)
+        {
+            const int32 U=(Entry.Key.X*SnowTileSide+X)&(Resolution-1);
+            const int32 V=(Entry.Key.Y*SnowTileSide+Y)&(Resolution-1);
+            Data[V*Resolution+U]=Entry.Value.Exposure[Y*SnowTileSide+X];
+        }
+    }
+    if (!TerrainMask)
+    {
+        TerrainMask=UTexture2D::CreateTransient(Resolution,Resolution,PF_B8G8R8A8);
+        TerrainMask->Filter=TF_Nearest;
+        TerrainMask->SRGB=true;
+    }
+    if (PreviousMask!=Data)
+    {
+        auto& Mip=TerrainMask->GetPlatformData()->Mips[0];
+        auto* Pixels=static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+        for (int32 I=0;I<Data.Num();++I)
+        {
+            const float Value=Data[I]/255.f;
+            Pixels[I]=FLinearColor(Value,Value,Value,1.f).ToFColor(true);
+        }
+        Mip.BulkData.Unlock();
+        TerrainMask->UpdateResource();
+        PreviousMask=MoveTemp(Data);
+    }
+    if (Now>=NextLandscapeBind)
+    {
+        // Streaming proxies can arrive after winter starts.
+        NextLandscapeBind=Now+2.;
+        for (TActorIterator<ALandscapeProxy> It(GetWorld());It;++It)
+            It->SetLandscapeMaterialTextureParameterValue(TEXT("LocalSnowExposure"),TerrainMask);
+    }
+}
 
 void USurvivalSnowSurface::Invalidate(FIntPoint CellKey)
 {
@@ -50,10 +101,12 @@ void USurvivalSnowSurface::Update(const FVector& Eye,ASurvivalWorldState& Climat
         const double Score=(T && T->Refresh>=0.? 1000.+T->Refresh-Now:0.)+X*X+Y*Y;
         if (Score<Best) { Best=Score; Key=K; }
     }
+    UpdateTerrainMask();
     if (Best==1.e20) return;
     if (!Tiles.Contains(Key)) Tiles.Add(Key,{Free.Num()?Free.Pop():Next++,0.});
     FTile& Tile=Tiles.FindChecked(Key);
     Tile.Refresh=Now+2.;
+    Tile.Exposure.Init(0,SnowTileSide*SnowTileSide);
     // One tile per frame. A top-down trace finds only the surface exposed to the sky.
     TArray<FVector> V,N; TArray<int32> I; TArray<FVector2D> UV;
     TArray<FLinearColor> Colors; TArray<FProcMeshTangent> Tangents;
@@ -77,6 +130,10 @@ void USurvivalSnowSurface::Update(const FVector& Eye,ASurvivalWorldState& Climat
         for (auto* H:Corners)
             Valid &= H->bBlockingHit && H->ImpactNormal.Z>.65 && FMath::Abs(H->ImpactPoint.Z-Corners[0]->ImpactPoint.Z)<SnowCellSize*.85;
         if (!Valid) continue;
+        // Only the highest exposed terrain receives landscape snow. Roofs use the
+        // raised surface, leaving the ground below dry. Depth accounts for shoveling.
+        if (Cast<ALandscapeProxy>(Corners[0]->GetActor()))
+            Tile.Exposure[Y*SnowTileSide+X]=FMath::RoundToInt(255.*FMath::Clamp(Depth/Climate.GetSnowDepth(),0.f,1.f));
         const int32 Base=V.Num();
         for (auto* H:Corners)
         {

@@ -1,4 +1,5 @@
 #include "SurvivalRound.h"
+#include "SurvivalAcoustics.h"
 
 #include "CollisionQueryParams.h"
 #include "Components/SphereComponent.h"
@@ -114,6 +115,9 @@ void ASurvivalRound::HandleImpact(const FHitResult& Hit)
         bDamaged = UGameplayStatics::ApplyDamage(Object, ArrowDamage > 0.f ? ArrowDamage : bRifleRound ? RifleBaseDamage : 32.0f,
             GetInstigatorController(), this, nullptr) > 0.0f;
     }
+
+    if (Hit.bBlockingHit) USurvivalAcoustics::WorldEvent(this,bHitZombie ? ESurvivalSound::Fist :
+        ArrowDamage>0.f ? ESurvivalSound::Chop : ESurvivalSound::ImpactStone,Hit.ImpactPoint);
 
     if (bDamaged && Shooter)
     {

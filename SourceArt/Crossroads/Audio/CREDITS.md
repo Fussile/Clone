@@ -15,3 +15,5 @@ StepGrass1 and StepGrass2 are adaptations of Mito551's default_grass_footstep re
 - https://creativecommons.org/licenses/by-sa/3.0/
 - https://creativecommons.org/licenses/by/3.0/
 - https://creativecommons.org/publicdomain/zero/1.0/
+
+For additional effects and a consolidated copy of the recording credits distributed with the game, see Content/Credits/CrossroadsAudio.txt.

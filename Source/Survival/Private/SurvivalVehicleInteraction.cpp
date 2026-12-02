@@ -1,4 +1,5 @@
 #include "SurvivalCharacter.h"
+#include "SurvivalAcoustics.h"
 #include "SurvivalBicycle.h"
 #include "SurvivalPower.h"
 #include "Camera/CameraComponent.h"
@@ -221,6 +222,7 @@ void ASurvivalCharacter::ServerBikeAction_Implementation(ASurvivalBicycle* Bike,
 {
     if (Action==Dismount && MountedBike && MountedBike==Bike)
     {
+        USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Gear, Bike->GetActorLocation());
         Bike->Park();
         SetActorLocation(GetActorLocation()+GetActorRightVector()*75, true);
         MountedBike=nullptr; OnRep_MountedBike(); ForceNetUpdate(); return;
@@ -240,6 +242,7 @@ void ASurvivalCharacter::ServerBikeAction_Implementation(ASurvivalBicycle* Bike,
         SetStance(EStance::Standing);
         if (bIsCrouched) return;
         SetActorLocation(Bike->GetActorLocation()+FVector::UpVector*36,true);
+        USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Gear, Bike->GetActorLocation());
         Bike->Mount(*this); MountedBike=Bike; OnRep_MountedBike(); ForceNetUpdate();
     }
     if ((Action!=ExchangeBikePart && Action!=Remove) || Bike->Revision!=Revision) return;
@@ -247,6 +250,7 @@ void ASurvivalCharacter::ServerBikeAction_Implementation(ASurvivalBicycle* Bike,
     const bool bFromPouch=Slot==3 && (Action==Remove || Pouch[3]>0);
     if (Bike->Service(Slot,Action==Remove,Pouch))
     {
+        USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Metal, Bike->GetActorLocation());
         if (Bike->IsElectric() && Slot==3)
         {
             float& Other=bFromPouch ? PouchCharge : Bike->SpareCharge;

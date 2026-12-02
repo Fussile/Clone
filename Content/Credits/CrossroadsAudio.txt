@@ -1,0 +1,86 @@
+The project owner supplied the indoor .45 and 5.56 recordings and large-rifle reload. The open-air variants shorten the recorded reflections. Reload edits use noise reduction and split the recording into release, seating and action cues.
+
+RoomTone derives from cMilan's CC0 apartment recording, distributed by Barty-Bart/motion-graphics. Birds, Night and Rain derive from the CC0 recordings by resaural, felixblume and joedeshon distributed in euuuuuan/todak-public. The loops are trimmed, crossfaded, level adjusted and resampled.
+
+- https://freesound.org/people/cMilan/sounds/426767/
+- https://freesound.org/people/resaural/sounds/634511/
+- https://freesound.org/people/felixblume/sounds/479041/
+- https://freesound.org/people/joedeshon/sounds/430765/
+
+StepGrass1 and StepGrass2 are adaptations of Mito551's default_grass_footstep recordings in Minetest Game and are distributed under CC BY-SA 3.0. StepHard1 and StepHard2 are adaptations of Erdie's hard footsteps under CC BY 3.0. StepSnow1 and StepSnow2 are adaptations of Ryding's snow footsteps under CC0. These edits convert to mono PCM at 24 kHz and adjust the levels.
+
+- https://github.com/luanti-org/minetest_game/tree/master/mods/default
+- https://freesound.org/people/Erdie/sounds/41579/
+- https://freesound.org/people/Ryding/sounds/94337/
+- https://creativecommons.org/licenses/by-sa/3.0/
+- https://creativecommons.org/licenses/by/3.0/
+- https://creativecommons.org/publicdomain/zero/1.0/
+
+FIREARMS AND CREATURES
+The seven additional firearm pairs layer the supplied shots with edited Freedoom pistol,
+shotgun and double-shotgun impulses and the supplied mechanical latch recording.
+They are designed game sounds. Pistol and HK416 use the original project stems.
+Freedoom contributors provided the source creature performances, melee, switch,
+handling, pain and impact cues (dsposit1/2, dssgtsit, dssgtatk, dspopain, dspodth2,
+dsbgact, dspunch, dsdbload, dsswtchn, dsskeswg, dsplpain and dstink). The edits
+trim, normalize and resample the clips. https://github.com/freedoom/freedoom/tree/master/sounds
+
+ENVIRONMENT AND ACTIONS
+Wind and Gust are edited, crossfaded loops from Battle for Wesnoth. Wind uses
+Eastern Invasion's wind.ogg by hackerb9 and dalas. Gust uses Winds of Fate's
+gust.wav by Lukasz Wawrowski (inferno8). Both adaptations are CC BY-SA 4.0.
+https://github.com/wesnoth/wesnoth/blob/master/copyrights.csv
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Brook uses stream_brook, cher1101's CC0 field recording, via euuuuuan/todak-public.
+https://freesound.org/people/cher1101/sounds/671883/
+
+Minetest Game provided the following recordings. The edits trim, resample and
+adjust levels. Each adaptation retains its source license.
+https://github.com/luanti-org/minetest_game/tree/master/mods
+DoorOpen: CGEffex, modified by BlockMen (CC BY 3.0).
+DoorClose: bennstir (CC BY 3.0). ShutterOpen/Close: HazMatt (CC BY 3.0).
+Swim and Splash: AGFX (CC BY 3.0). Cloth: blukotek (CC0).
+Build and Chop: Mito551 (CC BY-SA 3.0). Metal: Iwan Gabovitch/qubodup (CC0).
+LootOpen and LootClose: sofar's chest mixes of recordings by Sevin7, Percy Duke,
+kingsamas, bulbastre and Yoyodaman234 (CC0 and CC BY 3.0).
+https://github.com/luanti-org/minetest_game/blob/master/mods/doors/README.md
+https://github.com/luanti-org/minetest_game/blob/master/mods/default/README.md
+
+Eat and Drink are mono 24 kHz edits of mcl_hunger_bite.1.ogg and
+survival_thirst_drink.ogg from the VoxeLibre mcl_hunger mod (Wuzzy, BlockMen
+and contributors). These adaptations are available under CC BY-SA 3.0.
+https://github.com/VoxeLibre/VoxeLibre/tree/master/mods/PLAYER/mcl_hunger
+https://github.com/VoxeLibre/VoxeLibre/blob/master/LEGAL.md
+
+FREEDOOM LICENSE
+Copyright © 2001-2024
+Contributors to the Freedoom project.  All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+  * Neither the name of the Freedoom project nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS
+IS” AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER
+OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+For a list of contributors to the Freedoom project, see the file
+CREDITS.

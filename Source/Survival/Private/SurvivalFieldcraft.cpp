@@ -1,4 +1,5 @@
 #include "SurvivalCharacter.h"
+#include "SurvivalAcoustics.h"
 
 #include "CollisionQueryParams.h"
 #include "Engine/World.h"
@@ -103,6 +104,7 @@ bool ASurvivalCharacter::FieldInteract()
                 }
                 return true;
             }
+            Acoustics->Action(ESurvivalSound::Switch);
             OpenStation = Station;
             StationContact = Hit.ImpactPoint;
             SetInventoryOpen(true);
@@ -128,6 +130,7 @@ bool ASurvivalCharacter::FieldInteract()
 
 void ASurvivalCharacter::DrinkFieldWater(I Quality)
 {
+    Acoustics->Action(ESurvivalSound::Drink);
     const bool bClean = Quality == I::Water;
     Vitals.Thirst = FMath::Min(FSurvivalVitals::Max, Vitals.Thirst + (bClean ? 42.f : 20.f));
     if (!bClean && FMath::FRand() < SurvivalWaterIllnessChance(Quality))
@@ -186,6 +189,7 @@ void ASurvivalCharacter::ServerChangeModule_Implementation(ASurvivalStation* Sta
 {
     const bool bOK = HealthPoints > 0 && CanReachStation(*this, Station, Point) &&
         Station->SetInstalled(static_cast<I>(ModuleId), bInstall);
+    if (bOK) USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Metal, Point);
     ClientFieldResult(bOK, bOK && !bInstall ? ModuleId : static_cast<uint8>(I::None));
 }
 
@@ -235,6 +239,7 @@ void ASurvivalCharacter::ServerPlaceKit_Implementation(uint8 ItemId, FVector_Net
             if (Placed) Placed->Initialize(Item);
         }
     }
+    if (Placed) USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Build, Placed->GetActorLocation());
     ClientFieldResult(Placed != nullptr, static_cast<uint8>(I::None));
 }
 
@@ -268,6 +273,7 @@ void ASurvivalCharacter::UsePrimitiveTool(I Tool)
     FHitResult Hit;
     const double Now = GetWorld()->GetTimeSeconds();
     if (Now < FieldReadyAt) return;
+    Acoustics->Action(ESurvivalSound::BowLoose);
     ToolSwingStart = Now;
     FieldReadyAt = Now + .85 * FearRecoveryScale();
     if (FindWeaponHit(FieldReach, Hit) && HasReachTo(Hit.ImpactPoint, FieldReach))
@@ -285,11 +291,13 @@ void ASurvivalCharacter::ServerPrimitiveHit_Implementation(AActor* Target, FVect
     if (IsTree(Hit) && Tool != I::StoneSpear)
     {
         NextServerFieldAction = Now + (Tool == I::StoneAxe ? 1.5 : 3.);
+        USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Chop, Point);
         ClientGather(Tool == I::StoneAxe ? 4 : 1, 1);
     }
     else if (auto* Zombie = Cast<ASurvivalZombie>(Target); Zombie && Tool != I::None)
     {
         NextServerFieldAction = Now + .85 * FearRecoveryScale();
+        USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Fist, Point);
         Zombie->HitByShot(this, Tool == I::StoneSpear ? 24 : 18);
     }
 }
@@ -345,7 +353,7 @@ void ASurvivalCharacter::ServerUseBuiltPiece_Implementation(ASurvivalBuildChunk*
         if (Piece && Piece->StructureId == Id && Piece->Tier != INDEX_NONE)
         {
             if (Action == 0) bOK = Chunk->TryToggleDoor(Hit, GetActorLocation());
-            if (Action == 1) bOK = Chunk->TryInstallDoor(Hit);
+            if (Action == 1 && (bOK = Chunk->TryInstallDoor(Hit))) USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Metal, Point);
             if (Action == 2)
             {
                 FSurvivalMaterials Reserved = Piece->RepairCost();

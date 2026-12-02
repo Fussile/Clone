@@ -1,4 +1,5 @@
 #include "SurvivalZombie.h"
+#include "SurvivalAcoustics.h"
 
 #include "Animation/AnimSequence.h"
 #include "CollisionQueryParams.h"
@@ -75,6 +76,7 @@ void ASurvivalZombie::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 void ASurvivalZombie::BeginPlay()
 {
     Super::BeginPlay();
+    NextVoice=GetWorld()->GetTimeSeconds()+FMath::FRandRange(2.f,10.f);
     Home = GetActorLocation();
     if (bIsRunner)
     {
@@ -229,6 +231,11 @@ bool ASurvivalZombie::IsPursuing(const ASurvivalCharacter& Player, double Now) c
 
 void ASurvivalZombie::RememberTarget(const ASurvivalCharacter& Target, double Now)
 {
+    if (Now>=SearchUntil && HasAuthority())
+    {
+        USurvivalAcoustics::WorldEvent(this,EnemyKind==EEncounterEnemy::Hound ? ESurvivalSound::HoundSnarl : ESurvivalSound::ZombieAlert,GetActorLocation());
+        NextVoice=Now+4.;
+    }
     PursuedPlayer = &Target;
     LastKnownLocation = Target.GetActorLocation();
     SearchUntil = Now + 8.0;
@@ -306,6 +313,14 @@ void ASurvivalZombie::Tick(float DeltaSeconds)
     }
     const double Now = GetWorld()->GetTimeSeconds();
     UpdatePerception(Now);
+    if (HasAuthority() && Now>=NextVoice)
+    {
+        const bool Alert=Now<SearchUntil;
+        NextVoice=Now+(Alert ? FMath::FRandRange(4.f,8.f) : FMath::FRandRange(8.f,17.f));
+        const auto Voice=EnemyKind==EEncounterEnemy::Hound ? ESurvivalSound::HoundSnarl :
+            (FMath::RandBool() ? ESurvivalSound::ZombieIdleA : ESurvivalSound::ZombieIdleB);
+        USurvivalAcoustics::WorldEvent(this,Voice,GetActorLocation(),bIsRunner ? 1.12f : .94f);
+    }
     if (AttackImpactTime >= 0.0 && Now >= AttackImpactTime)
     {
         AttackImpactTime = -1.0;
@@ -336,6 +351,7 @@ void ASurvivalZombie::Tick(float DeltaSeconds)
         GetCharacterMovement()->StopMovementImmediately();
         if (Now >= NextAttackTime)
         {
+            USurvivalAcoustics::WorldEvent(this,EnemyKind==EEncounterEnemy::Hound ? ESurvivalSound::HoundSnarl : ESurvivalSound::ZombieAttack,GetActorLocation());
             AttackDirection = Direction;
             NextAttackTime = Now + AttackInterval;
             if (AttackAnimation)
@@ -373,6 +389,12 @@ void ASurvivalZombie::HitByShot(ASurvivalCharacter* Shooter, int32 Damage)
         RememberTarget(*Shooter, GetWorld()->GetTimeSeconds());
     }
     Health -= Damage;
+    const double Now=GetWorld()->GetTimeSeconds();
+    if (Health<=0 || Now>=NextPain)
+    {
+        USurvivalAcoustics::WorldEvent(this,Health<=0 ? ESurvivalSound::ZombieFall : ESurvivalSound::ZombieHurt,GetActorLocation());
+        NextPain=Now+.65;
+    }
     if (Health <= 0)
     {
         Destroy();

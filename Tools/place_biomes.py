@@ -160,9 +160,10 @@ def ground_material(plan, mask_path, habitat_path, source, import_asset, west, n
         soil = lerp(soil,float3(.081,.126,.035)*(.64+.74*grain),.72*Turf);
         soil = lerp(soil,Rock,steep);
         float2 delta=abs(P.xy-Eye.xy);
-        float distanceBlend=smoothstep(3000.,3600.,max(delta.x,delta.y));
-        float cover=distanceBlend*(1-Zones.r)*saturate(Climate.z*(1.15-.90*steep)*(.64+.55*grain));
-        return lerp(soil,float3(.69,.78,.86)*(.88+.12*grain),cover);
+        float local=1.-smoothstep(3000.,3600.,max(delta.x,delta.y));
+        float exposure=lerp(1.-Zones.r, LocalSnow, local);
+        float cover=exposure*saturate(Climate.z*(1.20-.86*steep));
+        return lerp(soil,float3(.76,.82,.87)*(.96+.04*grain),cover);
     """
     normal_code="""
         float steep = saturate((Exposure*255-32)/223);
@@ -172,6 +173,12 @@ def ground_material(plan, mask_path, habitat_path, source, import_asset, west, n
         n = lerp(n,Rock,steep);
         return normalize(n);
     """
+    detail_mask=editing.create_material_expression(mat,unreal.MaterialExpressionTextureSampleParameter2D)
+    detail_mask.set_editor_property("parameter_name","LocalSnowExposure")
+    detail_mask.set_editor_property("texture",unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture"))
+    detail_uv=custom("return frac((floor(P.xy/150.)+.5)/128.);",vec.CMOT_FLOAT2,{"P":(basepos,"")},-740,-270)
+    connect(detail_uv,"",detail_mask,"UVs")
+    bindings["LocalSnow"]=(detail_mask,"R")
     bindings["Eye"]=(editing.create_material_expression(mat,unreal.MaterialExpressionCameraPositionWS),"")
     bindings["P"]=(basepos,"")
     bindings["Climate"]=(climate_node(mat),"")
@@ -281,6 +288,21 @@ def place(plan, raw, output, source, import_asset, make_material):
     foundations=[]
     for actor in existing:
         tags=[str(t) for t in actor.tags]
+        if isinstance(actor,unreal.StaticMeshActor) and any(t.startswith("Crossroads") for t in tags):
+            name=actor.get_actor_label().lower()
+            outdoor_surface=name in {"runway","terminal apron","runway turnoff","runway threshold and center markings"} or any(
+                t.startswith("CrossroadsPavement_") for t in tags) or any(
+                x in name for x in ("sidewalk","bridge deck","scavenging route","taxi lane","taxiway",
+                                    "runway pavement","runway surface","runway markings","runway asphalt",
+                                    "runway strip","turning apron","roof deck","roof slab","flat roof"))
+            if outdoor_surface:
+                component=actor.static_mesh_component
+                if component.get_editor_property("custom_depth_stencil_value") in (0,223):
+                    component.modify()
+                    component.set_custom_depth_stencil_value(223)
+                    if "CrossroadsSnowPavement" not in tags:
+                        actor.modify()
+                        actor.set_editor_property("tags",[*actor.tags,unreal.Name("CrossroadsSnowPavement")])
         if not any(t.startswith(("CrossroadsRegion_","CrossroadsInfill_","CrossroadsComms_","CrossroadsUtility_")) for t in tags):
             continue
         center,extent=actor.get_actor_bounds(False)
@@ -345,6 +367,7 @@ def place(plan, raw, output, source, import_asset, make_material):
         elif key:
             cells[key]=actor
     for terrain in landscapes:
+        terrain.set_editor_property("use_dynamic_material_instance",True)
         if terrain.get_editor_property("landscape_material")!=material:
             terrain.set_editor_property("landscape_material",material)
     unreal.SystemLibrary.execute_console_command(root,"grass.FlushCache")
@@ -434,6 +457,8 @@ def place(plan, raw, output, source, import_asset, make_material):
         else:
             if name in understory:
                 component.set_evaluate_world_position_offset(False)
+            if name in tree_heights or name in understory or name in {"Shrub","Fern","Weeds"}:
+                component.set_custom_depth_stencil_value(221 if name in tree_heights else 222)
             if name in tree_heights:
                 component.set_cast_shadow(True)
             distance=limits[name]*100
