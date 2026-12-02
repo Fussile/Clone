@@ -27,6 +27,9 @@ class USkeletalMeshComponent;
 class UMeshComponent;
 class UStaticMeshComponent;
 class USpotLightComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+struct FPostProcessSettings;
 class USpringArmComponent;
 
 UCLASS()
@@ -137,7 +140,19 @@ private:
     UPROPERTY()
     TArray<TObjectPtr<UStaticMeshComponent>> AttachmentMeshes;
     UPROPERTY()
-    TArray<TObjectPtr<USpotLightComponent>> AttachmentLights;
+    TArray<TObjectPtr<USceneComponent>> AttachmentEmitters;
+    TWeakObjectPtr<USceneComponent> InfraredFlood;
+    TWeakObjectPtr<USceneComponent> InfraredSpot;
+    TWeakObjectPtr<USpotLightComponent> WhiteLamp;
+    double NextLampUpdate = 0.;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> InfraredMaterial;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CameraSensor;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ScopeSensor;
+    bool bTriedInfraredMaterial = false;
+    bool HasNightVisionGear() const;
+    void UpdatePersonalLights();
+    void UpdateSensorView(FPostProcessSettings& Settings, TObjectPtr<UMaterialInstanceDynamic>& Sensor,
+                          bool bEnabled, bool bPhosphor, const FVector& Eye);
     TWeakObjectPtr<UMeshComponent> LensParent;
     FVector LocalLensCenter = FVector::ZeroVector;
     int32 HeldOptic = INDEX_NONE;

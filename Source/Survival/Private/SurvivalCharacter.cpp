@@ -307,6 +307,7 @@ void ASurvivalCharacter::Tick(float DeltaSeconds)
         UpdateSidearmAnimation();
     }
     UpdateWeaponAim(DeltaSeconds);
+    if (IsLocallyControlled()) UpdatePersonalLights();
     SyncPack();
 }
 
@@ -1696,10 +1697,6 @@ void ASurvivalCharacter::UpdateWeaponAim(float DeltaSeconds)
     const bool bVariable = HeldOptic == VariableScope;
     if (bVariable && ControllerPC && (PistolAlpha > .5f || RifleAlpha > .5f) && ControllerPC->WasInputKeyJustPressed(EKeys::Z))
         bHighOpticZoom = !bHighOpticZoom;
-    ScopeCapture->PostProcessSettings.bOverride_ColorSaturation = bThermal;
-    ScopeCapture->PostProcessSettings.ColorSaturation = FVector4(0,0,0,1);
-    ScopeCapture->PostProcessSettings.bOverride_ColorContrast = bThermal;
-    ScopeCapture->PostProcessSettings.ColorContrast = FVector4(1.3,1.3,1.3,1);
     FirstPersonCamera->SetFieldOfView(90.0f - (bVariable ? (bHighOpticZoom ? 65.f : 40.f) : 16.f) * PistolAlpha);
     if (bViewmodelReady && (AimBlend > 0.0f || PreviousAim > 0.0f))
     {
@@ -1809,6 +1806,10 @@ void ASurvivalCharacter::UpdateScopeCapture(float Blend, bool bVariable)
         }
     }
     ScopeCapture->SetWorldRotation(WeaponAimDirection().Rotation());
+    const bool bIRScope = HeldOptic == IRSight || HeldOptic == ThermalSight;
+    const bool bGoggles = HasNightVisionGear();
+    UpdateSensorView(ScopeCapture->PostProcessSettings, ScopeSensor, bIRScope || bGoggles,
+        bGoggles && !bIRScope, ScopeCapture->GetComponentLocation());
     ScopeCapture->CaptureSceneDeferred();
 }
 
@@ -1943,8 +1944,6 @@ void ASurvivalCharacter::UpdateFieldPresentation(ESurvivalItem Weapon, float Del
     const bool bAim = bPlayable && bAimHeld && !bThirdPerson && Weapon != ESurvivalItem::Knife;
     RifleADS = FMath::FInterpConstantTo(RifleADS, bAim ? 1.f : 0.f, DeltaSeconds, 6.f);
     AimBlend = 0.f;
-    ScopeCapture->PostProcessSettings.bOverride_ColorContrast = false;
-    ScopeCapture->PostProcessSettings.bOverride_ColorSaturation = false;
     const bool bVariable = HasWeaponMod(Weapon, VariableScope);
     if (const auto* PC = Cast<APlayerController>(Controller); bAim && bVariable && PC && PC->WasInputKeyJustPressed(EKeys::Z))
         bHighOpticZoom = !bHighOpticZoom;
@@ -3736,9 +3735,13 @@ float ASurvivalCharacter::WeaponRecoil(ESurvivalItem Weapon) const
 
 void ASurvivalCharacter::RefreshAttachments()
 {
-    for (USpotLightComponent* Light : AttachmentLights)
-        if (Light) Light->DestroyComponent();
-    AttachmentLights.Reset();
+    for (USceneComponent* Emitter : AttachmentEmitters)
+        if (Emitter) Emitter->DestroyComponent();
+    AttachmentEmitters.Reset();
+    WhiteLamp.Reset();
+    InfraredFlood.Reset();
+    InfraredSpot.Reset();
+    NextLampUpdate = 0.;
     for (UStaticMeshComponent* Part : AttachmentMeshes)
         if (Part) Part->DestroyComponent();
     AttachmentMeshes.Reset();
@@ -3975,7 +3978,7 @@ void ASurvivalCharacter::RefreshAttachments()
             const TCHAR* Art = nullptr;
             if (Index == Suppressor) Art = bRifle ? TEXT("SuppressorRifle") : TEXT("SuppressorPistol");
             else if (Index == MuzzleBrake) Art = TEXT("MuzzleBrake");
-            else if (Index == VariableScope) Art = TEXT("VariableWindow");
+            else if (Index == VariableScope) Art = TEXT("VariableEyepiece");
             else if (Index == RailReflex) Art = TEXT("RailReflex");
             else if (Index == HoloSight) Art = TEXT("HoloWindow");
             else if (Index == IRSight) Art = TEXT("InfraredWindow");
@@ -3989,27 +3992,42 @@ void ASurvivalCharacter::RefreshAttachments()
             const bool bLaser = Mod.Slot == EWeaponMount::Laser;
             if (bPreview || !IsLocallyControlled() || (!bLaser && Mod.Slot != EWeaponMount::Light)) continue;
             const bool bInfrared = Index == IRLaser || Index == IRIlluminator;
-            if (bInfrared && !WornGear.ContainsByPredicate([](int32 Gear) {
-                return Gear >= 0 && Gear < UE_ARRAY_COUNT(SurvivalGear) &&
-                    (FCString::Strcmp(SurvivalGear[Gear].Id, TEXT("nvg_phosphor")) == 0 ||
-                     FCString::Strcmp(SurvivalGear[Gear].Id, TEXT("quad_night_vision_goggle")) == 0 ||
-                     FCString::Strcmp(SurvivalGear[Gear].Id, TEXT("tactical_modern_helmet_w_nvgs")) == 0);
-            })) continue;
-            auto* Light = NewObject<USpotLightComponent>(this);
-            Light->SetupAttachment(Parent, FName(MountNames[static_cast<int32>(Mod.Slot)]));
-            const FTransform Offset=AttachmentOffset(GunModel,Index);
-            const FTransform Anchor=Parent->GetSocketTransform(FName(MountNames[static_cast<int32>(Mod.Slot)]));
-            Light->SetRelativeLocation(Anchor.InverseTransformVector(Anchor.GetRotation().RotateVector(Offset.GetTranslation()*Cm)));
-            Light->SetRelativeRotation(Offset.GetRotation());
-            Light->SetCastShadows(false);
-            Light->SetAttenuationRadius(bLaser ? 3500.f : 1800.f);
-            Light->SetInnerConeAngle(bLaser ? .2f : 10.f);
-            Light->SetOuterConeAngle(bLaser ? .4f : 24.f);
-            Light->SetIntensity(bLaser ? 12000.f : 6000.f);
-            Light->SetLightColor(Index == RedLaser ? FLinearColor::Red :
-                (bLaser || bInfrared) ? FLinearColor::Green : FLinearColor::White);
-            Light->RegisterComponent();
-            AttachmentLights.Add(Light);
+            USpotLightComponent* Light = bInfrared ? nullptr : NewObject<USpotLightComponent>(this);
+            USceneComponent* Emitter = Light ? static_cast<USceneComponent*>(Light) : NewObject<USceneComponent>(this);
+            const FName Socket(MountNames[static_cast<int32>(Mod.Slot)]);
+            const FTransform Rail = Parent->GetSocketTransform(Socket);
+            const FTransform Frame(Rail.GetRotation(), Rail.GetLocation());
+            // Start at the fitted housing's forward face. Donor mesh rotations fit the art to the rail.
+            const auto* Housing = AttachmentMeshes.Last().Get();
+            const FBox Bounds = Housing->GetStaticMesh()->GetBoundingBox().TransformBy(
+                Housing->GetComponentTransform().GetRelativeTransform(Frame));
+            FVector Exit = Bounds.GetCenter();
+            Exit.X = Bounds.Max.X + .5*Cm;
+            Emitter->SetupAttachment(Parent, Socket);
+            Emitter->SetRelativeLocation(Rail.InverseTransformPosition(Frame.TransformPosition(Exit)));
+            if (Light)
+            {
+                Light->SetCastShadows(!bLaser);
+                Light->SetAttenuationRadius(bLaser ? 3500.f : 3200.f);
+                Light->SetInnerConeAngle(bLaser ? .2f : 10.f);
+                Light->SetOuterConeAngle(bLaser ? .4f : 24.f);
+                if (bLaser)
+                {
+                    Light->SetIntensity(12000.f);
+                    Light->SetLightColor(Index == RedLaser ? FLinearColor::Red : FLinearColor::Green);
+                }
+                else
+                {
+                    Light->SetIntensityUnits(ELightUnits::Candelas);
+                    Light->SetInverseExposureBlend(0.f);
+                    Light->SetIntensity(2400.f);
+                    WhiteLamp = Light;
+                }
+            }
+            else if (bLaser) InfraredSpot = Emitter;
+            else InfraredFlood = Emitter;
+            Emitter->RegisterComponent();
+            AttachmentEmitters.Add(Emitter);
         }
 }
 

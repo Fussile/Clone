@@ -26,7 +26,17 @@ FTransform ASurvivalCharacter::AttachmentOffset(int32 Model,int32 Mod) const
     const FName Key = FitKey(Model, Mod);
     if (WeaponMods[Mod].Slot == EWeaponMount::Optic && Mod != FactoryScope)
     {
-        if (const auto* Fit = Saved.Find(FName(*(Key.ToString() + TEXT(".Window"))))) return *Fit;
+        if (Mod == VariableScope)
+        {
+            if (const auto* Fit = Saved.Find(FName(*(Key.ToString() + TEXT(".Eyepiece"))))) return *Fit;
+        }
+        if (const auto* Fit = Saved.Find(FName(*(Key.ToString() + TEXT(".Window")))))
+        {
+            if (Mod != VariableScope) return *Fit;
+            // The old socket faced the objective. Preserve the saved housing pose in the new socket frame.
+            const FQuat Flip(FVector::UpVector, PI);
+            return FTransform(Fit->GetRotation() * Flip, Fit->GetTranslation(), Fit->GetScale3D());
+        }
         // Legacy fits include a cardinal roll that compensated for the importer axis guess.
         if (const auto* Old = Saved.Find(Key))
         {
@@ -82,7 +92,8 @@ void ASurvivalCharacter::UpdateAttachmentFitting()
             if (WeaponMods[Pair.Key].Slot == EWeaponMount::Optic && Pair.Key != FactoryScope)
             {
                 Settings->Offsets.Remove(Key);
-                Key = FName(*(Key.ToString() + TEXT(".Window")));
+                if (Pair.Key == VariableScope) Settings->Offsets.Remove(FName(*(Key.ToString() + TEXT(".Window"))));
+                Key = FName(*(Key.ToString() + (Pair.Key == VariableScope ? TEXT(".Eyepiece") : TEXT(".Window"))));
             }
             if (Pair.Value.Equals(FTransform::Identity)) Settings->Offsets.Remove(Key);
             else Settings->Offsets.Add(Key,Pair.Value);

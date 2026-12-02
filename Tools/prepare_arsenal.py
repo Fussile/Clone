@@ -99,7 +99,7 @@ def prepare_accessories(source, folder, dest, generated, glb, import_asset):
         ("SuppressorPistol", "suppressors_10_pack.glb", "Ti-RANT45_1"),
         ("SuppressorRifle", "suppressors_10_pack.glb", "Socom_4"),
         ("MuzzleBrake", "free_weapon_accessories_pack.glb", "Compensator 1"),
-        ("VariableWindow", "lpvo_orion_scope.glb", "upper_02"),
+        ("VariableEyepiece", "lpvo_orion_scope.glb", "upper_02"),
         ("ReflexWindow", "free_weapon_accessories_pack.glb", "Sight 1"),
         ("RailReflex", "free_weapon_accessories_pack.glb", "Sight 2"),
         ("HoloWindow", "free_weapon_accessories_pack.glb", "Sight 3"),
@@ -322,6 +322,7 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
         attempt(name + " static mounts", mount_meshes, name, [geometry_dir(name) + "/World"])
         rigs = [f"SK_{name}Viewmodel"] if name in ("Sidearm", "Sniper") else ["Rig0"]
         attempt(name + " animated mounts", mount_meshes, name, [f"{rig_dir(name)}/{rig}" for rig in rigs])
+    attempt("infrared view", runpy.run_path(str(tools / "infrared_view.py"))["prepare"], dest)
     attempt("attachments", prepare_accessories, source, folder, dest, generated, glb, import_asset)
     if failures:
         raise RuntimeError("Incomplete arsenal preparation: " + "; ".join(failures))

@@ -8,7 +8,7 @@ WINDOWS = {
     "RailReflex": ((.499, .912, .733), .22),
     "HoloWindow": ((.502, .933, .765), .20),
     "InfraredWindow": ((.585, .000, .454), .177),
-    "VariableWindow": ((.503, .012, .539), .160),
+    "VariableEyepiece": ((.503, .973, .539), .218),
 }
 OPEN = {"ReflexWindow", "RailReflex", "HoloWindow"}
 
@@ -24,7 +24,8 @@ def mark_window(name, doc, binary, primitives):
         primitives[:] = [p for p in primitives if doc["materials"][p["material"]]["name"].lower() != "material"]
     # A masked guide triangle survives axis conversion, import scale and handedness.
     # The right-angle vertex is the center, its short leg points forward and its long leg up.
-    pts = [(x, y, z), (x, y + r*.35, z), (x, y, z+r)]
+    forward = -1 if name == "VariableEyepiece" else 1
+    pts = [(x, y, z), (x, y + forward*r*.35, z), (x, y, z+r)]
     binary.extend(bytes(-len(binary) % 4))
     view = len(doc["bufferViews"])
     doc["bufferViews"].append(dict(buffer=0, byteOffset=len(binary), byteLength=36, target=34962))

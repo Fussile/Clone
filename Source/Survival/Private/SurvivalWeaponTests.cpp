@@ -4,6 +4,7 @@
 #include "Animation/AnimSequence.h"
 #include "Engine/SkeletalMesh.h"
 #include "Misc/AutomationTest.h"
+#include "Materials/Material.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
 #include "SurvivalWeaponMods.h"
@@ -51,8 +52,15 @@ bool FSurvivalOpticWindows::RunTest(const FString& Parameters)
         && FirearmAccepts(0, ReflexSight) && FirearmAccepts(2, ReflexSight));
     TestTrue(TEXT("Holographic sight fits the HK416; pistols use compact optics"),
         FirearmAccepts(6, HoloSight) && !FirearmAccepts(0, HoloSight) && !FirearmAccepts(2, HoloSight));
+    TestTrue(TEXT("The HK416 can equip the IR sight and illuminator together"),
+        FirearmAccepts(6, IRSight) && FirearmAccepts(6, IRIlluminator)
+        && WeaponMods[IRSight].Slot != WeaponMods[IRIlluminator].Slot);
+    const auto* SensorMaterial = LoadObject<UMaterial>(nullptr,
+        TEXT("/Game/Art/Crossroads/Arsenal/M_InfraredView.M_InfraredView"));
+    if (TestNotNull(TEXT("Prepared infrared view material"), SensorMaterial))
+        TestTrue(TEXT("Infrared is a camera effect"), SensorMaterial->MaterialDomain == MD_PostProcess);
     for (const TCHAR* Name : {TEXT("ReflexWindow"), TEXT("RailReflex"), TEXT("HoloWindow"),
-                              TEXT("VariableWindow"), TEXT("InfraredWindow"), TEXT("ThermalSight")})
+                              TEXT("VariableEyepiece"), TEXT("InfraredWindow"), TEXT("ThermalSight")})
     {
         const FString Path = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s.%s"), Name, Name, Name);
         const auto* Optic = LoadObject<UStaticMesh>(nullptr, *Path);
