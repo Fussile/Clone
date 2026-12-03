@@ -16,6 +16,8 @@ class ASurvivalHUD : public AHUD
     GENERATED_BODY()
 
 public:
+    void OpenRegionMap(ASurvivalCharacter& Player);
+    void CloseRegionMap();
     void SetInventoryVisible(ASurvivalCharacter& Character, bool bVisible);
     void SetLootVisible(ASurvivalCharacter& Character, bool bVisible);
     UTexture2D* GetItemIcon(ESurvivalItem Item, int32 Model = INDEX_NONE) const;
@@ -49,6 +51,12 @@ private:
     UPROPERTY()
     TObjectPtr<UTexture2D> FieldAtlas;
 
+    UPROPERTY(Transient)
+    TObjectPtr<UTexture2D> RegionChart;
+    UPROPERTY(Transient)
+    TObjectPtr<UTexture2D> ModernToolsAtlas;
+    TSharedPtr<SWidget> MapRoot;
+    TWeakObjectPtr<ASurvivalCharacter> MapPlayer;
     TSharedPtr<SWidget> InventoryWidget;
     TSharedPtr<SWidget> LootWidget;
     TSharedPtr<SWidget> MenuRoot;

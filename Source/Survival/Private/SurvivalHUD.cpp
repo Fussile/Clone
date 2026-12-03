@@ -33,6 +33,8 @@ const FLinearColor Blocked(1.0f, 0.51f, 0.36f);
 void ASurvivalHUD::BeginPlay()
 {
     Super::BeginPlay();
+    RegionChart = LoadObject<UTexture2D>(nullptr,TEXT("/Game/Art/Crossroads/Interface/T_UI_CrossroadsMap.T_UI_CrossroadsMap"));
+    ModernToolsAtlas = LoadObject<UTexture2D>(nullptr,TEXT("/Game/Art/Crossroads/Interface/T_UI_ModernTools.T_UI_ModernTools"));
     FieldWorkshopAtlas = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Art/Crossroads/Interface/T_UI_FieldWorkshop.T_UI_FieldWorkshop"), nullptr, LOAD_NoWarn);
     WorkshopAtlas = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Art/Crossroads/Interface/T_UI_WorkshopItems.T_UI_WorkshopItems"), nullptr, LOAD_NoWarn);
     FieldAtlas = LoadObject<UTexture2D>(nullptr,TEXT("/Game/Art/Crossroads/Interface/T_UI_FieldWeapons.T_UI_FieldWeapons"));
@@ -56,6 +58,7 @@ void ASurvivalHUD::BeginPlay()
 
 UTexture2D* ASurvivalHUD::GetItemIcon(ESurvivalItem Item, int32 Model) const
 {
+    if (IsModernTool(Item)) return ModernToolsAtlas.Get();
     if (Item > ESurvivalItem::RawWater && IsWorkshopItem(Item)) return FieldWorkshopAtlas.Get();
     if (IsWorkshopItem(Item)) return WorkshopAtlas.Get();
     if (IsFieldWeapon(Item)) return FieldAtlas.Get();
@@ -71,6 +74,11 @@ UTexture2D* ASurvivalHUD::GetItemIcon(ESurvivalItem Item, int32 Model) const
 
 FBox2f ASurvivalHUD::GetItemIconUV(ESurvivalItem Item, int32 Model) const
 {
+    if (IsModernTool(Item))
+    {
+        const int32 Cell = static_cast<int32>(Item) - static_cast<int32>(ESurvivalItem::Pick);
+        return FBox2f(FVector2f(Cell*.2f,0),FVector2f((Cell+1)*.2f,1));
+    }
     if (Item > ESurvivalItem::RawWater && IsWorkshopItem(Item))
     {
         const int32 Cell = static_cast<int32>(Item) - static_cast<int32>(ESurvivalItem::StrainedWater);
@@ -174,6 +182,7 @@ void ASurvivalHUD::RemoveMenuRoot()
 
 void ASurvivalHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    CloseRegionMap();
     RemoveMenuRoot();
     if (PlayerOwner)
     {
@@ -317,6 +326,11 @@ void ASurvivalHUD::DrawHUD()
 {
     Super::DrawHUD();
     const ASurvivalCharacter* Character = PlayerOwner ? Cast<ASurvivalCharacter>(PlayerOwner->GetPawn()) : nullptr;
+    if (MapRoot)
+    {
+        if (Character && Character == MapPlayer.Get() && Character->GetHealthPoints() > 0) return;
+        CloseRegionMap();
+    }
     if (!Canvas || !Character)
     {
         return;
@@ -423,6 +437,13 @@ void ASurvivalHUD::DrawHUD()
         const bool bPistol = Character->HasSidearm() &&
             Character->GetHotbarItem(Character->GetActiveHotbarSlot()) == ESurvivalItem::Sidearm;
         const auto Held = Character->GetHotbarItem(Character->GetActiveHotbarSlot());
+        if (IsModernTool(Held))
+        {
+            const FString Hint = Held == ESurvivalItem::Chainsaw
+                ? FString::Printf(TEXT("Hold LMB  ·  Cut   |   Charge %d%%"), Character->GetSawCharge())
+                : FString(TEXT("LMB  ·  Use tool / strike"));
+            DrawText(Hint, FLinearColor::White, Right - 245.f, Canvas->SizeY - 50.f);
+        }
         if (IsFieldWeapon(Held))
         {
             const auto Ammo = Held == ESurvivalItem::Crossbow ? ESurvivalItem::Bolts : ESurvivalItem::Arrows;

@@ -63,8 +63,10 @@ constexpr FWorkshopItem WorkshopItems[] = {
     {TEXT("Pannier rack"), 1},
     {TEXT("Touring gears"), 1},
     {TEXT("Scooter basket"), 1}, {TEXT("Regenerative brake kit"), 1},
+    {TEXT("Pick"), 1}, {TEXT("Composite hatchet"), 1}, {TEXT("Fire axe"), 1},
+    {TEXT("Shovel"), 1}, {TEXT("Electric chainsaw"), 1},
 };
-static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::RegenBrake) + 1);
+static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::Chainsaw) + 1);
 }
 
 const TCHAR* SurvivalItemName(ESurvivalItem Item)
@@ -250,6 +252,16 @@ TConstArrayView<FSurvivalRecipe> GetSurvivalRecipes()
             {{Item::Timber, 2}, {Item::Stone, 2}, {Item::PlantFiber, 2}}},
         {Item::StoneAxe, TEXT("Fieldcraft"), TEXT("Harvest more timber from tree trunks."),
             {{Item::Timber, 2}, {Item::Stone, 3}, {Item::PlantFiber, 2}}},
+        {Item::Pick, TEXT("Fieldcraft"), TEXT("Break stone from exposed boulders."),
+            {{Item::IronIngot, 3}, {Item::Plastic, 2}}},
+        {Item::Hatchet, TEXT("Fieldcraft"), TEXT("A compact composite-handled chopping tool."),
+            {{Item::IronIngot, 2}, {Item::Plastic, 3}}},
+        {Item::FireAxe, TEXT("Fieldcraft"), TEXT("A long rescue axe with a fiberglass handle."),
+            {{Item::Steel, 4}, {Item::Plastic, 4}}},
+        {Item::Shovel, TEXT("Fieldcraft"), TEXT("Clear exposed snow with the steel spade."),
+            {{Item::ScrapIron, 5}, {Item::Plastic, 2}}},
+        {Item::Chainsaw, TEXT("Fieldcraft"), TEXT("Hold primary action to cut. Each power cell supplies 100 cutting pulses."),
+            {{Item::Steel, 5}, {Item::Gear, 3}, {Item::Plastic, 4}, {Item::FuelCell, 1}}},
         {Item::StoneSpear, TEXT("Fieldcraft"), TEXT("A close-range field weapon."),
             {{Item::Timber, 3}, {Item::Stone, 2}, {Item::PlantFiber, 2}}},
         {Item::Bedroll, TEXT("Fieldcraft"), TEXT("Place on level ground and interact to rest."),

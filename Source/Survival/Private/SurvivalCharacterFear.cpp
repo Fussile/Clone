@@ -134,7 +134,7 @@ FRotator ASurvivalCharacter::WeaponSway() const
     const auto Held = GetHotbarItem(ActiveHotbarSlot);
     const float Scale = SurvivalFear::Handling(FearPercent);
     if (Scale <= 0.f || HealthPoints <= 0 || bBuildMode || bInventoryOpen || FitModel != INDEX_NONE ||
-        (!IsWeaponItem(Held) && Held != ESurvivalItem::StoneSpear && Held != ESurvivalItem::StoneAxe))
+        (!IsWeaponItem(Held) && !IsModernTool(Held) && Held != ESurvivalItem::StoneSpear && Held != ESurvivalItem::StoneAxe))
         return FRotator::ZeroRotator;
     const double T = GetWorld()->GetTimeSeconds();
     double ReloadDip = 0.;

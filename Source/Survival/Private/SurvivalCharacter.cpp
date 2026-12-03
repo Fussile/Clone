@@ -45,6 +45,7 @@
 #include "SurvivalAcoustics.h"
 #include "SurvivalLootBudget.h"
 #include "SurvivalHUD.h"
+#include "SurvivalFieldTools.h"
 #include "SurvivalRound.h"
 #include "SurvivalSidearm.h"
 #include "SurvivalSupplyCrate.h"
@@ -136,6 +137,16 @@ ASurvivalCharacter::ASurvivalCharacter()
         ToolPart->SetHiddenInGame(true);
         ToolPart->SetVisibility(false);
         ToolPart->SetCanEverAffectNavigation(false);
+    }
+
+    UpperChain = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("UpperChain"));
+    LowerChain = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LowerChain"));
+    for (auto* Row : {UpperChain.Get(), LowerChain.Get()})
+    {
+        Row->SetupAttachment(PrimitiveHandle);
+        Row->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Row->SetCanEverAffectNavigation(false);
+        Row->SetVisibility(false);
     }
 
     SidearmViewmodel = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SidearmViewmodel"));
@@ -276,6 +287,14 @@ void ASurvivalCharacter::Tick(float DeltaSeconds)
     }
     if (HasAuthority() && (bSearchingContainer || bViewingContainer))
         UpdateContainerSearch(DeltaSeconds);
+    if (bSawHeld)
+    {
+        if (GetHotbarItem(ActiveHotbarSlot) != ESurvivalItem::Chainsaw || HealthPoints <= 0 ||
+            bBuildMode || bInventoryOpen || HasOpenContainer() || MountedBike)
+            bSawHeld = false;
+        else
+            UsePrimitiveTool(ESurvivalItem::Chainsaw);
+    }
     if (TriggerWeapon != INDEX_NONE)
     {
         const bool bRifle = IsRifleSelected();
@@ -295,8 +314,22 @@ void ASurvivalCharacter::Tick(float DeltaSeconds)
         UpdateWaterState(DeltaSeconds);
     if (PrimitiveHandle->IsVisible())
     {
-        const double Phase = FMath::Clamp((GetWorld()->GetTimeSeconds() - ToolSwingStart) / .35, 0., 1.);
-        PrimitiveToolRoot->SetRelativeRotation(FRotator(-28. + 32.*FMath::Sin(PI * Phase), 0., -12.));
+        const auto Held = IsLocallyControlled() ? GetHotbarItem(ActiveHotbarSlot) : static_cast<ESurvivalItem>(VisibleFieldTool);
+        const bool Modern = IsModernTool(Held);
+        const double Duration = Modern ? FieldTool(Held).Interval : .35;
+        const double Phase = FMath::Clamp((GetWorld()->GetTimeSeconds() - ToolSwingStart) / Duration, 0., 1.);
+        const double Stroke = Held == ESurvivalItem::Chainsaw ? FMath::Sin(6.*PI*Phase) * FMath::Sin(PI*Phase) :
+            FMath::Sin(PI*Phase) * (Modern ? -FMath::Cos(PI*Phase)*2. : 1.);
+        const FRotator Arc = Modern ? FieldTool(Held).Stroke : FRotator(32,0,0);
+        const FRotator Rest = Held == ESurvivalItem::Chainsaw ? FRotator(0,0,0) : FRotator(-28,0,-12);
+        PrimitiveToolRoot->SetRelativeRotation(Rest + Arc * Stroke);
+        if (Held == ESurvivalItem::Chainsaw)
+        {
+            // Each row moves one tooth pitch per cycle, in opposite directions.
+            const double Travel = Phase < 1. ? 1.7 * FMath::Frac(Phase*4.) : 0.;
+            UpperChain->SetRelativeLocation(ChainDirection*Travel);
+            LowerChain->SetRelativeLocation(-ChainDirection*Travel);
+        }
     }
     UpdateVitals(DeltaSeconds);
     UpdateFear(DeltaSeconds);
@@ -382,6 +415,7 @@ void ASurvivalCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
     PlayerInputComponent->BindAction(TEXT("Interact"), IE_Pressed, this, &ASurvivalCharacter::Interact);
     PlayerInputComponent->BindAction(TEXT("Interact"), IE_Released, this, &ASurvivalCharacter::ReleaseInteract);
     PlayerInputComponent->BindAction(TEXT("CloseLoot"), IE_Pressed, this, &ASurvivalCharacter::CloseContainer);
+    PlayerInputComponent->BindAction(TEXT("RegionMap"), IE_Pressed, this, &ASurvivalCharacter::OpenRegionMap);
     PlayerInputComponent->BindAction(TEXT("Inventory"), IE_Pressed, this, &ASurvivalCharacter::ToggleInventory);
     PlayerInputComponent->BindAction(TEXT("HotbarOne"), IE_Pressed, this, &ASurvivalCharacter::HotbarOne);
     PlayerInputComponent->BindAction(TEXT("HotbarTwo"), IE_Pressed, this, &ASurvivalCharacter::HotbarTwo);
@@ -1872,6 +1906,8 @@ void ASurvivalCharacter::PressTrigger()
     if (MountedBike) return;
     if (TriggerWeapon != INDEX_NONE) return;
     const bool bAutomaticRifle = IsRifleSelected() && ActiveAutomaticInterval() > 0.f;
+    bSawHeld = GetHotbarItem(ActiveHotbarSlot) == ESurvivalItem::Chainsaw &&
+        HealthPoints > 0 && !bBuildMode && !bInventoryOpen && !HasOpenContainer();
     const int32 Before = GetAmmo();
     PrimaryAction();
     if (bAutomaticRifle)
@@ -1913,7 +1949,7 @@ void ASurvivalCharacter::PrimaryAction()
         return;
     }
     const auto Weapon = GetHotbarItem(ActiveHotbarSlot);
-    if (Weapon == ESurvivalItem::StoneSpear || Weapon == ESurvivalItem::StoneAxe)
+    if (IsModernTool(Weapon) || Weapon == ESurvivalItem::StoneSpear || Weapon == ESurvivalItem::StoneAxe)
     {
         UsePrimitiveTool(Weapon);
         return;
@@ -3114,6 +3150,7 @@ void ASurvivalCharacter::ChooseHotbarSlot(int32 Slot)
         return;
     }
     const int32 PreviousWeaponId = Toolbelt[ActiveHotbarSlot].WeaponId;
+    if (Slot != ActiveHotbarSlot) bSawHeld = false;
     if (Slot!=ActiveHotbarSlot && IsLocallyControlled()) Acoustics->Action(ESurvivalSound::Gear);
     ActiveHotbarSlot = Slot;
     CancelWeaponReloadOnSwitch(PreviousWeaponId);
@@ -3462,6 +3499,7 @@ void ASurvivalCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
     DOREPLIFETIME(ASurvivalCharacter, MountedBike);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, OwnedGear, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, LootGameStage, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ASurvivalCharacter, VisibleFieldTool, COND_SkipOwner);
     DOREPLIFETIME(ASurvivalCharacter, WornGear);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, FearPercent, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, OxygenPercent, COND_OwnerOnly);
@@ -3647,7 +3685,7 @@ void ASurvivalCharacter::RotateCharacterPortrait(float Degrees)
 
 bool ASurvivalCharacter::CanQuickSlot(ESurvivalItem Item)
 {
-    return IsWeaponItem(Item) || ASurvivalStation::IsKit(Item) || Item == ESurvivalItem::Hammer
+    return IsWeaponItem(Item) || IsModernTool(Item) || ASurvivalStation::IsKit(Item) || Item == ESurvivalItem::Hammer
         || Item == ESurvivalItem::StoneAxe || Item == ESurvivalItem::StoneSpear || Item == ESurvivalItem::StrainedWater
         || Item == ESurvivalItem::RawWater || Item == ESurvivalItem::GrilledMeal || Item == ESurvivalItem::OvenMeal || Item == ESurvivalItem::Food
         || Item == ESurvivalItem::Water || Item == ESurvivalItem::EmptyBottle
@@ -4171,19 +4209,61 @@ void ASurvivalCharacter::ServerActOnPlan_Implementation(ASurvivalBuildChunk* Chu
     if (bFinish) ClientFieldResult(bOK, static_cast<uint8>(ESurvivalItem::None));
 }
 
+void ASurvivalCharacter::OpenRegionMap()
+{
+    if (HealthPoints <= 0 || bInventoryOpen || HasOpenContainer() || BikeWidget.IsValid()) return;
+    if (auto* PC = Cast<APlayerController>(GetController()))
+        if (auto* HUD = Cast<ASurvivalHUD>(PC->GetHUD()))
+        {
+            ReleaseTrigger();
+            FieldDrawAt = -1;
+            ReleaseAim();
+            StopSprint();
+            HUD->OpenRegionMap(*this);
+        }
+}
+
+void ASurvivalCharacter::ServerShowFieldTool_Implementation(uint8 Item)
+{
+    if (!IsModernTool(static_cast<ESurvivalItem>(Item)) && Item != static_cast<uint8>(ESurvivalItem::None)) return;
+    VisibleFieldTool = Item;
+    if (!IsLocallyControlled()) RefreshPrimitiveTool();
+    ForceNetUpdate();
+}
+
+void ASurvivalCharacter::MulticastToolSwing_Implementation(uint8 Item)
+{
+    if (!IsLocallyControlled() && VisibleFieldTool == Item)
+        ToolSwingStart = GetWorld()->GetTimeSeconds();
+}
+
 void ASurvivalCharacter::RefreshPrimitiveTool()
 {
-    const auto Item = GetHotbarItem(ActiveHotbarSlot);
-    const bool bTool = Item == ESurvivalItem::Hammer || Item == ESurvivalItem::StoneAxe || Item == ESurvivalItem::StoneSpear;
+    const bool Local = IsLocallyControlled();
+    const auto Item = Local ? GetHotbarItem(ActiveHotbarSlot) : static_cast<ESurvivalItem>(VisibleFieldTool);
+    const uint8 Show = static_cast<uint8>(IsModernTool(Item) && !bInventoryOpen && !bBuildMode && !MountedBike && HealthPoints > 0
+        ? Item : ESurvivalItem::None);
+    if (Local && LastRequestedTool != Show)
+    {
+        LastRequestedTool = Show;
+        ServerShowFieldTool(Show);
+    }
+    PrimitiveHandle->SetOnlyOwnerSee(!IsModernTool(Item));
+    const bool bTool = IsModernTool(Item) || Item == ESurvivalItem::Hammer || Item == ESurvivalItem::StoneAxe || Item == ESurvivalItem::StoneSpear;
     const bool bShow = !MountedBike && bTool && !bInventoryOpen && !bBuildMode && HealthPoints > 0;
+    const bool bShowChain = bShow && Item == ESurvivalItem::Chainsaw;
+    UpperChain->SetVisibility(bShowChain);
+    LowerChain->SetVisibility(bShowChain);
+    PrimitiveHandle->SetRelativeRotation(FRotator::ZeroRotator);
     PrimitiveHandle->SetVisibility(bShow);
     PrimitiveHandle->SetHiddenInGame(!bShow);
-    PrimitiveHead->SetHiddenInGame(!bShow);
+    PrimitiveHead->SetVisibility(bShow && !IsModernTool(Item));
+    PrimitiveHead->SetHiddenInGame(!bShow || IsModernTool(Item));
     if (!bShow) return;
     const bool bSpear = Item == ESurvivalItem::StoneSpear;
     const bool bHammer = Item == ESurvivalItem::Hammer;
     const FName Hand(TEXT("RightHand"));
-    if (bThirdPerson && GetMesh()->DoesSocketExist(Hand))
+    if ((!Local || bThirdPerson) && GetMesh()->DoesSocketExist(Hand))
     {
         PrimitiveToolRoot->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, Hand);
     }
@@ -4191,6 +4271,26 @@ void ASurvivalCharacter::RefreshPrimitiveTool()
     {
         PrimitiveToolRoot->AttachToComponent(WeaponSwayRoot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
         PrimitiveToolRoot->SetRelativeLocation(FVector(39,20,-13));
+    }
+    if (IsModernTool(Item))
+    {
+        const TCHAR* Name = FieldTool(Item).Mesh;
+        if (bShowChain)
+        {
+            UpperChain->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Crossroads/FieldTools/Chainsaw/ChainUpper.ChainUpper")));
+            LowerChain->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Crossroads/FieldTools/Chainsaw/ChainLower.ChainLower")));
+            if (const auto* Teeth = UpperChain->GetStaticMesh())
+            {
+                ChainDirection = Teeth->GetBounds().Origin.GetSafeNormal2D();
+                PrimitiveHandle->SetRelativeRotation(FRotator(0, -18. - ChainDirection.Rotation().Yaw, 0));
+            }
+        }
+        const TCHAR* Asset = Local && !bThirdPerson ? TEXT("Held") : Name;
+        const FString Path = FString::Printf(TEXT("/Game/Art/Crossroads/FieldTools/%s/%s.%s"), Name, Asset, Asset);
+        PrimitiveHandle->EmptyOverrideMaterials();
+        PrimitiveHandle->SetRelativeScale3D(FVector::OneVector);
+        PrimitiveHandle->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *Path));
+        return;
     }
     PrimitiveHandle->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
     PrimitiveHead->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, bSpear ? TEXT("/Engine/BasicShapes/Cone.Cone") :

@@ -87,6 +87,12 @@ def prepare_if_needed():
         "/Game/Art/Crossroads/Building/M_BuildPlan",
         "/Game/Art/Crossroads/Building/M_CrossroadsTimber",
     )
+    required += tuple(f"/Game/Art/Crossroads/FieldTools/{name}/{asset}"
+                      for name in ("Pick", "Hatchet", "FireAxe", "Shovel", "Chainsaw") for asset in (name,"Held"))
+    required += ("/Game/Art/Crossroads/FieldTools/Chainsaw/ChainUpper",
+                 "/Game/Art/Crossroads/FieldTools/Chainsaw/ChainLower",
+                 "/Game/Art/Crossroads/Interface/T_UI_CrossroadsMap",
+                 "/Game/Art/Crossroads/Interface/T_UI_ModernTools")
     required += tuple(f"/Game/Art/Crossroads/Residents/{model}/{asset}"
                       for model in ("Ellis","Mack","Kit","Pax","Ash","Rowan","Hood","Brick","Track")
                       for asset in (("Body","ResidentIdle","ResidentWalk") if model in ("Hood","Brick","Track")
