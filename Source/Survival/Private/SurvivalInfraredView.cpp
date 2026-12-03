@@ -55,6 +55,20 @@ void ASurvivalCharacter::UpdateSensorView(FPostProcessSettings& Settings, TObjec
 
 void ASurvivalCharacter::UpdatePersonalLights()
 {
+    if (AimFocusMaterial)
+    {
+        const float Aim = bThirdPerson || bInventoryOpen || bBuildMode || HealthPoints <= 0 ? 0.f :
+            (IsSidearmSelected() ? AimBlend : RifleADS);
+        auto& Passes = FirstPersonCamera->PostProcessSettings.WeightedBlendables.Array;
+        const int32 Pass = Passes.IndexOfByPredicate([this](const FWeightedBlendable& Entry)
+            { return Entry.Object.Get() == AimFocusMaterial.Get(); });
+        if (Aim > .001f)
+        {
+            if (Pass == INDEX_NONE) Passes.Emplace(1.f, AimFocusMaterial.Get());
+            AimFocusMaterial->SetScalarParameterValue(TEXT("Aim"), Aim);
+        }
+        else if (Pass != INDEX_NONE) Passes.RemoveAt(Pass);
+    }
     const bool bGoggles = HealthPoints > 0 && HasNightVisionGear();
     UpdateSensorView(FirstPersonCamera->PostProcessSettings, CameraSensor, bGoggles && !bThirdPerson,
         true, FirstPersonCamera->GetComponentLocation());
@@ -68,6 +82,6 @@ void ASurvivalCharacter::UpdatePersonalLights()
         const auto* Climate = GetWorld()->GetGameState<ASurvivalWorldState>();
         const double Sun = Climate ? Climate->SolarExposure(GetActorLocation()) : 0.;
         const double Day = FMath::SmoothStep(.02, .45, Sun);
-        WhiteLamp->SetIntensity(static_cast<float>(FMath::Lerp(4200., 1100., Day)));
+        WhiteLamp->SetIntensity(static_cast<float>(FMath::Lerp(2100., 550., Day)));
     }
 }

@@ -217,6 +217,11 @@ ASurvivalCharacter::ASurvivalCharacter()
 void ASurvivalCharacter::BeginPlay()
 {
     Super::BeginPlay();
+    if (GetNetMode() != NM_DedicatedServer)
+    {
+        if (auto* Focus = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Art/Crossroads/Arsenal/M_AimFocus.M_AimFocus")))
+            AimFocusMaterial = UMaterialInstanceDynamic::Create(Focus, this);
+    }
     RifleViewmodel->AddTickPrerequisiteActor(this);
     RifleViewmodel->RegisterOnBoneTransformsFinalizedDelegate(
         FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ASurvivalCharacter::ApplySniperClearance));
@@ -229,6 +234,8 @@ void ASurvivalCharacter::BeginPlay()
 
     USkeletalMeshComponent* Body = GetMesh();
     Body->SetSkeletalMesh(SurvivorMesh);
+    // The equipment portrait and follower meshes also need the owner's current bone transforms.
+    Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
     const FBoxSphereBounds Bounds = SurvivorMesh->GetBounds();
     const double Scale = 175.0 / FMath::Max(1.0, 2.0 * Bounds.BoxExtent.Z);
     BodyMeshBottom = (Bounds.Origin.Z - Bounds.BoxExtent.Z) * Scale;
@@ -691,7 +698,7 @@ void ASurvivalCharacter::ToggleView()
     FirstPersonCamera->SetActive(!bThirdPerson);
     ThirdPersonCamera->SetActive(bThirdPerson);
     GetMesh()->SetOwnerNoSee(!bThirdPerson);
-    for (UStaticMeshComponent* Part : GearMeshes) Part->SetOwnerNoSee(!bThirdPerson);
+    for (USkeletalMeshComponent* Part : GearMeshes) Part->SetOwnerNoSee(!bThirdPerson);
     UpdateSidearmView();
 }
 
@@ -3531,41 +3538,24 @@ void ASurvivalCharacter::RefreshGear()
 {
     RefreshViewmodelGear(SidearmViewmodel);
     RefreshViewmodelGear(RifleViewmodel);
-    for (UStaticMeshComponent* Part : GearMeshes)
+    for (USkeletalMeshComponent* Part : GearMeshes)
         if (Part) Part->DestroyComponent();
     GearMeshes.Reset();
-    struct FFit { const TCHAR* Slot; const TCHAR* Bone; FVector Size; FVector Offset; };
-    static const FFit Fits[] = {
-        {TEXT("Helmet"), TEXT("Head"), {25,25,20}, {0,0,16}},
-        {TEXT("Face"), TEXT("Head"), {16,21,20}, {7,0,7}},
-        {TEXT("Eyes"), TEXT("Head"), {12,22,9}, {9,0,12}},
-        {TEXT("Torso"), TEXT("Spine1"), {34,52,54}, {0,0,3}},
-        {TEXT("Body"), TEXT("Hips"), {38,54,130}, {0,0,-10}},
-        {TEXT("Vest"), TEXT("Spine1"), {35,47,43}, {0,0,4}},
-        {TEXT("Legs"), TEXT("Hips"), {32,43,85}, {0,0,-36}},
-        {TEXT("Belt"), TEXT("Hips"), {32,42,9}, {0,0,2}},
-        {TEXT("Hands"), TEXT("RightHand"), {14,12,18}, {0,0,0}}
-    };
     for (int32 Index : WornGear)
     {
         if (Index < 0 || Index >= UE_ARRAY_COUNT(SurvivalGear)) continue;
         const auto& Gear = SurvivalGear[Index];
-        const FFit* Fit = Algo::FindByPredicate(Fits, [&Gear](const FFit& F){ return FCString::Strcmp(F.Slot, Gear.Slot) == 0; });
-        if (!Fit) continue;
         const TCHAR* MeshId = Gear.MeshOverride ? Gear.MeshOverride : Gear.Id;
-        FString Path = FString::Printf(TEXT("/Game/Art/Equipment/%s/SM_%s.SM_%s"), MeshId, MeshId, MeshId);
-        UStaticMesh* GearMesh = LoadObject<UStaticMesh>(nullptr, *Path);
-        if (!GearMesh) continue;
-        UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
-        Part->SetStaticMesh(GearMesh);
+        const FString Path = FString::Printf(TEXT("/Game/Art/Equipment/%s/Worn/SK_%s.SK_%s"), MeshId, MeshId, MeshId);
+        USkeletalMesh* Garment = LoadObject<USkeletalMesh>(nullptr, *Path);
+        if (!Garment) continue;
+        auto* Part = NewObject<USkeletalMeshComponent>(this);
+        Part->SetupAttachment(GetMesh());
+        Part->SetSkeletalMesh(Garment);
         Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Part->SetCanEverAffectNavigation(false);
+        Part->SetLeaderPoseComponent(GetMesh());
         Part->RegisterComponent();
-        const FVector Scale = Fit->Size / (GearMesh->GetBounds().BoxExtent * 2).ComponentMax(FVector(0.01));
-        const FQuat Rotation = GetActorQuat();
-        Part->SetWorldTransform(FTransform(Rotation, GetMesh()->GetSocketLocation(Fit->Bone)
-            + Rotation.RotateVector(Fit->Offset - GearMesh->GetBounds().Origin * Scale), Scale));
-        Part->AttachToComponent(GetMesh(), FAttachmentTransformRules::KeepWorldTransform, Fit->Bone);
         Part->SetOwnerNoSee(!bThirdPerson && !bCharacterPortrait);
         GearMeshes.Add(Part);
     }
@@ -3635,7 +3625,7 @@ void ASurvivalCharacter::ShowWeaponPortrait(bool bWeapon, bool bCharacter)
     const bool bCapture = bInventoryOpen && (bWeapon || bCharacterPortrait);
     PortraitCapture->bCaptureEveryFrame = bCapture;
     GetMesh()->SetOwnerNoSee(!bThirdPerson && !bCharacterPortrait);
-    for (UStaticMeshComponent* Part : GearMeshes) Part->SetOwnerNoSee(!bThirdPerson && !bCharacterPortrait);
+    for (USkeletalMeshComponent* Part : GearMeshes) Part->SetOwnerNoSee(!bThirdPerson && !bCharacterPortrait);
     InspectionWeapon->SetVisibility(bInventoryOpen && bWeapon);
     if (!bCapture) { RefreshAttachments(); return; }
     if (!PortraitTexture)
@@ -3663,7 +3653,7 @@ void ASurvivalCharacter::ShowWeaponPortrait(bool bWeapon, bool bCharacter)
     else if (bCharacterPortrait)
     {
         PortraitCapture->ShowOnlyComponent(GetMesh());
-        for (UStaticMeshComponent* Part : GearMeshes) PortraitCapture->ShowOnlyComponent(Part);
+        for (USkeletalMeshComponent* Part : GearMeshes) PortraitCapture->ShowOnlyComponent(Part);
     }
     FVector Direction = (GetActorForwardVector() + .24 * GetActorRightVector()).GetSafeNormal();
     if (bCharacterPortrait) Direction = Direction.RotateAngleAxis(CharacterPortraitYaw, FVector::UpVector);
@@ -4155,7 +4145,7 @@ void ASurvivalCharacter::RefreshAttachments()
                 {
                     Light->SetIntensityUnits(ELightUnits::Candelas);
                     Light->SetInverseExposureBlend(0.f);
-                    Light->SetIntensity(2400.f);
+                    Light->SetIntensity(1200.f);
                     WhiteLamp = Light;
                 }
             }

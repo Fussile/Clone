@@ -123,7 +123,7 @@ def prepare_if_needed():
         f"/Game/Art/Crossroads/Interface/{icon.stem}"
         for icon in (project / "SourceArt" / "Crossroads" / "Interface").glob("T_UI_*.png")
     )
-    required += ("/Game/Art/Crossroads/Arsenal/M_InfraredView",)
+    required += ("/Game/Art/Crossroads/Arsenal/M_InfraredView", "/Game/Art/Crossroads/Arsenal/M_AimFocus")
     required += tuple(f"/Game/Art/Crossroads/Arsenal/{name}/{name}" for name in
                       ("ReflexWindow", "InfraredWindow", "VariableEyepiece", "RailReflex", "HoloWindow", "ThermalSight"))
     required += ("/Game/Art/Crossroads/Interface/T_UI_GearAtlas", "/Game/Art/Crossroads/Arsenal/M_RemovedPart")

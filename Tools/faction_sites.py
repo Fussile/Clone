@@ -185,7 +185,7 @@ def place(tools):
                 mine = actor(mine_class,key+"_mine_"+str(i),name+" - marked hazard",point(x+dx,y+dy))
                 comp = mine.get_component_by_class(unreal.StaticMeshComponent)
                 comp.set_static_mesh(hazard)
-                comp.set_relative_transform(panel(hazard,unreal.Vector(0,0,4),68,68,16,True))
+                comp.set_relative_transform(panel(hazard,unreal.Vector(0,0,4),68,68,16,True), False, True)
         sign_y = camp_extent(profile)[1]-1.4 if profile >= 6 else -4.6
         sign_x = 6 if profile >= 6 else 0
         label = actor(unreal.TextRenderActor, key+"_sign", name+" sign", point(x+sign_x,y+sign_y)+unreal.Vector(0,0,222))

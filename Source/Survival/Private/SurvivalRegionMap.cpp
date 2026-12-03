@@ -6,6 +6,7 @@
 #include "EngineUtils.h"
 #include "Rendering/DrawElements.h"
 #include "SurvivalGroundCover.h"
+#include "SurvivalOutpost.h"
 #include "SurvivalCharacter.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
@@ -31,6 +32,12 @@ public:
         Map.SetResourceObject(Args._Texture);
         Map.DrawAs = ESlateBrushDrawType::Image;
         Close = Args._OnClose;
+        for (TActorIterator<ASurvivalOutpost> It(Args._Player->GetWorld()); It; ++It)
+        {
+            if (It->bPatrol) continue;
+            const FVector Offset = It->GetActorLocation() - Region->GetActorLocation();
+            Sites.Emplace(FVector2D(Offset.X / Region->ExtentCm.X, Offset.Y / Region->ExtentCm.Y), It->Profile < 6);
+        }
         ForceVolatile(true);
     }
 
@@ -94,8 +101,19 @@ public:
         Map.SetUVRegion(FBox2f(FVector2f(Min), FVector2f(Min+2.*Half)));
         FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(FVector2f(Size,Size),
             FSlateLayoutTransform(FVector2f(Start))), &Map);
+        for (const auto& Site : Sites)
+        {
+            const FVector2D At = (Site.Key - Min) * Zoom;
+            const FVector2f P(Start + At * Size);
+            if (At.GetMin()*Size < 6. || (1.-At.GetMax())*Size < 6.) continue;
+            const TArray<FVector2f> Mark = Site.Value ?
+                TArray<FVector2f>{P+FVector2f(0,-5),P+FVector2f(5,0),P+FVector2f(0,5),P-FVector2f(5,0),P-FVector2f(0,5)} :
+                TArray<FVector2f>{P-FVector2f(0,5),P+FVector2f(5,4),P+FVector2f(-5,4),P-FVector2f(0,5)};
+            FSlateDrawElement::MakeLines(Out, Layer+1, G.ToPaintGeometry(), Mark, ESlateDrawEffect::None,
+                Site.Value ? FLinearColor(.25,1,.48) : FLinearColor(1,.3,.12), true, 2);
+        }
         const FVector2D UV = (PlayerUV()-Min)*Zoom;
-        if (UV.X<0 || UV.Y<0 || UV.X>1 || UV.Y>1) return Layer;
+        if (UV.X<0 || UV.Y<0 || UV.X>1 || UV.Y>1) return Layer+1;
         const FVector2D P = Start + UV*Size;
         const double Yaw = FMath::DegreesToRadians(Player->GetControlRotation().Yaw);
         const FVector2D Forward(FMath::Cos(Yaw),FMath::Sin(Yaw)), Right(-Forward.Y,Forward.X);
@@ -122,6 +140,7 @@ private:
     TWeakObjectPtr<ASurvivalGroundCover> Region;
     TWeakObjectPtr<ASurvivalCharacter> Player;
     FSimpleDelegate Close;
+    TArray<TPair<FVector2D, bool>> Sites;
     mutable FSlateBrush Map;
     FVector2D Last = FVector2D::ZeroVector, Pan = FVector2D(.5,.5);
     double Zoom = 1.;
@@ -148,7 +167,7 @@ void ASurvivalHUD::OpenRegionMap(ASurvivalCharacter& Player)
         [SNew(SVerticalBox)
             + SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(TEXT("CROSSROADS   /   NORTH UP")))]
             + SVerticalBox::Slot().FillHeight(1)[Map]
-            + SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(TEXT("Wheel  Zoom     Drag  Pan     Home  Follow player     M / Esc  Close")))]];
+            + SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(TEXT("◇  Trader     △  Bandit post     |     Wheel  Zoom     Drag  Pan     Home  Follow player     M / Esc  Close")))]];
     Local->ViewportClient->AddViewportWidgetForPlayer(Local,MapRoot.ToSharedRef(),20);
     FInputModeUIOnly Mode;
     Mode.SetWidgetToFocus(Map);

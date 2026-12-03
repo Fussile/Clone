@@ -148,6 +148,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> InfraredMaterial;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CameraSensor;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ScopeSensor;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> AimFocusMaterial;
     bool bTriedInfraredMaterial = false;
     bool HasNightVisionGear() const;
     void UpdatePersonalLights();
@@ -211,7 +212,7 @@ private:
     UFUNCTION()
     void RefreshGear();
     UPROPERTY()
-    TArray<TObjectPtr<UStaticMeshComponent>> GearMeshes;
+    TArray<TObjectPtr<USkeletalMeshComponent>> GearMeshes;
     UPROPERTY()
     TObjectPtr<USceneCaptureComponent2D> PortraitCapture;
     UPROPERTY()

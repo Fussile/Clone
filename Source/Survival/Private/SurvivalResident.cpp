@@ -133,16 +133,35 @@ void ASurvivalResident::BeginPlay()
     auto* Body = LoadObject<USkeletalMesh>(nullptr, *(Folder+TEXT("Body.Body")));
     if (!Body) return;
     GetMesh()->SetSkeletalMesh(Body);
-    const auto Bounds = Body->GetBounds();
-    const double Scale = (172.+(Identity%4)*2.)/FMath::Max(1.,2.*Bounds.BoxExtent.Z);
-    GetMesh()->SetRelativeScale3D(FVector(Scale));
     GetMesh()->SetRelativeRotation(FRotator(0,-90,0));
-    GetMesh()->SetRelativeLocation(FVector(0,0,-GetCapsuleComponent()->GetScaledCapsuleHalfHeight()-(Bounds.Origin.Z-Bounds.BoxExtent.Z)*Scale));
     Idle = LoadObject<UAnimSequence>(nullptr,*(Folder+TEXT("ResidentIdle.ResidentIdle")));
     if (IsRaider()) Walk = LoadObject<UAnimSequence>(nullptr,*(Folder+TEXT("ResidentWalk.ResidentWalk")));
     if (Idle) GetMesh()->PlayAnimation(Idle,true);
     GetMesh()->TickAnimation(0.f,false);
     GetMesh()->RefreshBoneTransforms();
+    // Some imports store centimetre joints under a scaled root. Measure the evaluated pose.
+    const auto Bounds = Body->GetBounds();
+    double Bottom = Bounds.Origin.Z - Bounds.BoxExtent.Z;
+    double Height = Bounds.BoxExtent.Z * 2.;
+    if (GetMesh()->GetBoneIndex(TEXT("Head")) != INDEX_NONE)
+    {
+        const double Head = GetMesh()->GetSocketTransform(TEXT("Head"), RTS_Component).GetLocation().Z;
+        double Foot = Head;
+        for (int32 Index = 0; Index < GetMesh()->GetNumBones(); ++Index)
+        {
+            const FName Bone = GetMesh()->GetBoneName(Index);
+            if (Bone.ToString().Contains(TEXT("Foot")) || Bone.ToString().Contains(TEXT("Toe")))
+                Foot = FMath::Min(Foot, GetMesh()->GetSocketTransform(Bone, RTS_Component).GetLocation().Z);
+        }
+        if (Head > Foot + UE_SMALL_NUMBER)
+        {
+            Height = (Head - Foot) / .90;
+            Bottom = Foot - .015 * Height;
+        }
+    }
+    const double Scale = (172. + (Identity % 4) * 2.) / FMath::Max(UE_DOUBLE_SMALL_NUMBER, Height);
+    GetMesh()->SetRelativeScale3D(FVector(Scale));
+    GetMesh()->SetRelativeLocation(FVector(0,0,-GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() - Bottom * Scale));
     const auto& Style = Looks[Identity];
     if (Identity == 4 || (IsRaider() && OutfitIndex == 5))
         FitPart(Gear(TEXT("mich_helmet_v1_full_setup_black")),TEXT("Head"),{28,25,19},{0,0,16});

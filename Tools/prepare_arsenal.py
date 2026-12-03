@@ -322,6 +322,7 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
         attempt(name + " static mounts", mount_meshes, name, [geometry_dir(name) + "/World"])
         rigs = [f"SK_{name}Viewmodel"] if name in ("Sidearm", "Sniper") else ["Rig0"]
         attempt(name + " animated mounts", mount_meshes, name, [f"{rig_dir(name)}/{rig}" for rig in rigs])
+    attempt("ADS focus", runpy.run_path(str(tools / "aim_focus.py"))["prepare"], dest)
     attempt("infrared view", runpy.run_path(str(tools / "infrared_view.py"))["prepare"], dest)
     attempt("attachments", prepare_accessories, source, folder, dest, generated, glb, import_asset)
     if failures:
