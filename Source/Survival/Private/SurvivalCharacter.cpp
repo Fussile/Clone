@@ -4279,7 +4279,7 @@ void ASurvivalCharacter::RefreshPrimitiveTool()
         {
             UpperChain->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Crossroads/FieldTools/Chainsaw/ChainUpper.ChainUpper")));
             LowerChain->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Crossroads/FieldTools/Chainsaw/ChainLower.ChainLower")));
-            if (const auto* Teeth = UpperChain->GetStaticMesh())
+            if (const UStaticMesh* Teeth = UpperChain->GetStaticMesh())
             {
                 ChainDirection = Teeth->GetBounds().Origin.GetSafeNormal2D();
                 PrimitiveHandle->SetRelativeRotation(FRotator(0, -18. - ChainDirection.Rotation().Yaw, 0));
