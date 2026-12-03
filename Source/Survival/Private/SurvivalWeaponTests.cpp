@@ -20,9 +20,9 @@ bool FSurvivalHeldFirearmActions::RunTest(const FString& Parameters)
         const bool bAutomatic = Model == TEXT("AK12") || Model == TEXT("HK416") ||
             Model == TEXT("MP7") || Model == TEXT("Scorpion");
         TestEqual(Model + TEXT(" default automatic fire"), Weapon.AutomaticInterval > 0.f, bAutomatic);
-        if (!bAutomatic && Model != TEXT("Python357")) continue;
+        if (!bAutomatic && Model != TEXT("Python357") && Model != TEXT("DesertEagle") && Model != TEXT("PumpShotgun")) continue;
 
-        const FString Folder = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/"), Weapon.Asset, bAutomatic ? TEXT("SightActions") : TEXT("Actions"));
+        const FString Folder = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/"), Weapon.Asset, bAutomatic ? TEXT("SightActions") : TEXT("ServiceActions"));
         const auto* Rig = LoadObject<USkeletalMesh>(nullptr, *(Folder + TEXT("Rig0.Rig0")));
         if (!TestNotNull(Model + TEXT(" held rig"), Rig)) continue;
         TSet<const UAnimSequence*> Distinct;
@@ -55,6 +55,13 @@ bool FSurvivalOpticWindows::RunTest(const FString& Parameters)
     TestTrue(TEXT("The HK416 can equip the IR sight and illuminator together"),
         FirearmAccepts(6, IRSight) && FirearmAccepts(6, IRIlluminator)
         && WeaponMods[IRSight].Slot != WeaponMods[IRIlluminator].Slot);
+    for (int32 Model = 0; Model < UE_ARRAY_COUNT(Arsenal); ++Model)
+    {
+        TestEqual(FString::Printf(TEXT("Foregrip compatibility for model %d"), Model),
+            FirearmAccepts(Model, Foregrip), Model == PumpShotgunModel || (Model >= 5 && Model <= 8));
+        TestEqual(TEXT("Tube extension only fits the pump"), FirearmAccepts(Model, ExtendedTube), Model == PumpShotgunModel);
+        TestEqual(TEXT("Action kit only fits the pump"), FirearmAccepts(Model, PumpActionKit), Model == PumpShotgunModel);
+    }
     const auto* SensorMaterial = LoadObject<UMaterial>(nullptr,
         TEXT("/Game/Art/Crossroads/Arsenal/M_InfraredView.M_InfraredView"));
     if (TestNotNull(TEXT("Prepared infrared view material"), SensorMaterial))

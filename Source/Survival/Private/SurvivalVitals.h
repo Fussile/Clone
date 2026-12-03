@@ -23,7 +23,7 @@ enum class ESurvivalItem : uint8
     Chamber, Lathe, Sawmill, Mill, Bellows, Mold,
     Pot, Grill, Oven, PowerSupply, Filament, ToughFilament,
     FuelCell, GrilledMeal, OvenMeal, ToolManual, ScienceManual, SteelManual, PannierRack, TouringGears, ScooterBasket, RegenBrake, RailReflex, HoloSight,
-    Pick, Hatchet, FireAxe, Shovel, Chainsaw, Count
+    Pick, Hatchet, FireAxe, Shovel, Chainsaw, Fasteners, CopperWire, BindingTape, MagnumRounds, Shells, Foregrip, ExtendedTube, PumpActionKit, Count
 };
 
 constexpr float SurvivalWaterIllnessChance(ESurvivalItem Water)
@@ -38,20 +38,20 @@ constexpr bool IsModernTool(ESurvivalItem Item)
 
 constexpr bool IsWorkshopItem(ESurvivalItem Item)
 {
-    return (Item >= ESurvivalItem::IronOre && Item <= ESurvivalItem::RegenBrake) || IsModernTool(Item);
+    return (Item >= ESurvivalItem::IronOre && Item <= ESurvivalItem::RegenBrake) || (Item >= ESurvivalItem::Pick && Item <= ESurvivalItem::Shells);
 }
 
 constexpr int32 WorkshopIndex(ESurvivalItem Item)
 {
     // The optics between the two ranges use separate attachment storage.
     const int32 LegacyCount = static_cast<int32>(ESurvivalItem::RegenBrake) - static_cast<int32>(ESurvivalItem::IronOre) + 1;
-    return IsModernTool(Item) ? LegacyCount + static_cast<int32>(Item) - static_cast<int32>(ESurvivalItem::Pick)
+    return Item >= ESurvivalItem::Pick ? LegacyCount + static_cast<int32>(Item) - static_cast<int32>(ESurvivalItem::Pick)
                               : static_cast<int32>(Item) - static_cast<int32>(ESurvivalItem::IronOre);
 }
 
 inline constexpr bool IsAttachmentItem(ESurvivalItem Item)
 {
-    return Item == ESurvivalItem::RailReflex || Item == ESurvivalItem::HoloSight
+    return (Item >= ESurvivalItem::Foregrip && Item <= ESurvivalItem::PumpActionKit) || Item == ESurvivalItem::RailReflex || Item == ESurvivalItem::HoloSight
         || (Item >= ESurvivalItem::GripWrap && Item <= ESurvivalItem::AutoTrigger)
         || (Item >= ESurvivalItem::BowBinding && Item <= ESurvivalItem::KnifeBalance);
 }
@@ -198,8 +198,8 @@ struct FSurvivalItems
 
     static_assert(FSurvivalWeaponAssembly::PartCount == 4);
     UPROPERTY()
-    int32 WorkshopStacks[59]{};
-    static_assert(WorkshopIndex(ESurvivalItem::Chainsaw) + 1 == UE_ARRAY_COUNT(WorkshopStacks));
+    int32 WorkshopStacks[64]{};
+    static_assert(WorkshopIndex(ESurvivalItem::Shells) + 1 == UE_ARRAY_COUNT(WorkshopStacks));
     void Add(const FSurvivalItems& Other);
 };
 

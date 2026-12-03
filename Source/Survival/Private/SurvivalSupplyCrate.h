@@ -76,7 +76,7 @@ struct FSurvivalLootSlot
     int32 Firearm = INDEX_NONE;
 
     UPROPERTY()
-    uint32 InstalledMods = 0;
+    uint64 InstalledMods = 0;
 
     ESurvivalItem Item() const { return static_cast<ESurvivalItem>(ItemId); }
     bool IsEmpty() const { return Count <= 0; }
@@ -97,7 +97,7 @@ class ASurvivalSupplyCrate : public AActor
 public:
     ASurvivalSupplyCrate();
 
-    static constexpr int32 MaxLootSlots = 58;
+    static constexpr int32 MaxLootSlots = 64;
     static constexpr int32 ChestSlots = 16;
     const TArray<FSurvivalLootSlot>& GetSlots() const { return State.Slots; }
     int32 GetLootRevision() const { return LootRevision; }

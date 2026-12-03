@@ -48,6 +48,10 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UTexture2D> FirearmAtlas;
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UTexture2D>> ServiceIcons;
+    UPROPERTY(Transient)
+    TObjectPtr<UTexture2D> ServiceItemsAtlas;
     UPROPERTY()
     TObjectPtr<UTexture2D> FieldAtlas;
 

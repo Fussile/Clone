@@ -14,7 +14,7 @@ FName FitKey(int32 Model,int32 Mod)
 #if WITH_EDITOR
 bool HasArt(int32 Model,int32 Mod)
 {
-    return FirearmAccepts(Model,Mod) && Mod!=BurstTrigger && Mod!=AutoTrigger && (Mod<BowBinding || Mod==RailReflex || Mod==HoloSight);
+    return FirearmAccepts(Model,Mod) && Mod!=BurstTrigger && Mod!=AutoTrigger && (Mod<BowBinding || Mod==RailReflex || Mod==HoloSight || Mod==Foregrip || Mod==ExtendedTube);
 }
 #endif
 }
@@ -62,7 +62,7 @@ void ASurvivalCharacter::ToggleAttachmentFitting()
         if (Model<0 || Model>=UE_ARRAY_COUNT(Arsenal) || IsFieldWeapon(Arsenal[Model].Family) ||
             bInventoryOpen || HasOpenContainer() || MountedBike || bBuildMode || HealthPoints<=0) return;
         FitModel=Model;
-        FitMod=GripWrap;
+        FitMod=Model == PumpShotgunModel ? Foregrip : GripWrap;
         for (int32 I=0; I<WeaponModCount; ++I)
             if (HasArt(Model,I) && HasWeaponMod(Arsenal[Model].Family,I)) { FitMod=I; break; }
         FitStatus.Reset();

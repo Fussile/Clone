@@ -41,6 +41,12 @@ void ASurvivalHUD::BeginPlay()
     FirearmAtlas = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Art/Crossroads/Interface/T_UI_Firearms.T_UI_Firearms"));
     ItemAtlas = LoadObject<UTexture2D>(nullptr,
         TEXT("/Game/Art/Crossroads/Interface/T_UI_ItemAtlas.T_UI_ItemAtlas"), nullptr, LOAD_NoWarn);
+    ServiceItemsAtlas = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Art/Crossroads/Interface/T_UI_ServiceItems.T_UI_ServiceItems"));
+    for (int32 Model : {3, DesertEagleModel, PumpShotgunModel})
+    {
+        const FString Path = FString::Printf(TEXT("/Game/Art/Crossroads/Interface/T_UI_%s.T_UI_%s"), Arsenal[Model].Asset, Arsenal[Model].Asset);
+        ServiceIcons.Add(Model, LoadObject<UTexture2D>(nullptr, *Path));
+    }
     static const TCHAR* Names[] = {
         TEXT("Sidearm"), TEXT("Food"), TEXT("Water"), TEXT("Bandage"), TEXT("Timber"),
         TEXT("Stone"), TEXT("Cloth"), TEXT("Rounds"), TEXT("TimberDoor"),
@@ -58,6 +64,8 @@ void ASurvivalHUD::BeginPlay()
 
 UTexture2D* ASurvivalHUD::GetItemIcon(ESurvivalItem Item, int32 Model) const
 {
+    if (Item >= ESurvivalItem::Fasteners && Item < ESurvivalItem::Count) return ServiceItemsAtlas.Get();
+    if (const auto* Icon = ServiceIcons.Find(Model)) return Icon->Get();
     if (IsModernTool(Item)) return ModernToolsAtlas.Get();
     if (Item > ESurvivalItem::RawWater && IsWorkshopItem(Item)) return FieldWorkshopAtlas.Get();
     if (IsWorkshopItem(Item)) return WorkshopAtlas.Get();
@@ -74,6 +82,13 @@ UTexture2D* ASurvivalHUD::GetItemIcon(ESurvivalItem Item, int32 Model) const
 
 FBox2f ASurvivalHUD::GetItemIconUV(ESurvivalItem Item, int32 Model) const
 {
+    if (Item >= ESurvivalItem::Fasteners && Item < ESurvivalItem::Count)
+    {
+        const int32 Cell = static_cast<int32>(Item) - static_cast<int32>(ESurvivalItem::Fasteners);
+        const FVector2f Start((Cell % 4) * .25f, (Cell / 4) * .5f);
+        return FBox2f(Start, Start + FVector2f(.25f,.5f));
+    }
+    if (ServiceIcons.Contains(Model)) return FBox2f(FVector2f(0,0), FVector2f(1,1));
     if (IsModernTool(Item))
     {
         const int32 Cell = static_cast<int32>(Item) - static_cast<int32>(ESurvivalItem::Pick);
@@ -502,18 +517,16 @@ void ASurvivalHUD::DrawHUD()
     const FSurvivalMaterials Inventory = Character->GetInventory();
     const FSurvivalMaterials PlannedCost = Character->GetPlannedCost();
     const bool bHasPlans = !PlannedCost.IsEmpty();
-    const float PanelHeight = bHasPlans ? 92.0f : 52.0f;
+    const float PanelHeight = bHasPlans ? 74.0f : 24.0f;
     const float PanelY = Canvas->SizeY - PanelHeight - 100.0f;
-    DrawRect(Panel, 20.0f, PanelY, 322.0f, PanelHeight);
-    DrawText(FString::Printf(TEXT("Inventory   %d timber / %d stone"), Inventory.Timber, Inventory.Stone),
-        FLinearColor::White, 32.0f, PanelY + 10.0f);
     if (bHasPlans)
     {
+        DrawRect(Panel, 20.f, PanelY, 322.f, PanelHeight);
         const FSurvivalMaterials Shortage = PlannedCost.MissingFrom(Inventory);
-        DrawText(FString::Printf(TEXT("Plans require   %s"), *PlannedCost.ToText()), Cyan, 32.0f, PanelY + 30.0f);
+        DrawText(FString::Printf(TEXT("Plans require   %s"), *PlannedCost.ToText()), Cyan, 32.0f, PanelY + 5.0f);
         const FString Status = Shortage.IsEmpty() ? TEXT("Materials ready")
             : FString::Printf(TEXT("Still needed   %s"), *Shortage.ToText());
-        DrawText(Status, Shortage.IsEmpty() ? Muted : Blocked, 32.0f, PanelY + 50.0f);
+        DrawText(Status, Shortage.IsEmpty() ? Muted : Blocked, 32.0f, PanelY + 25.0f);
     }
     FString Controls=TEXT("[B] Build   [I] Inventory   [V] View");
 #if WITH_EDITOR

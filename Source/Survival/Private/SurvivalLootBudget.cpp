@@ -123,6 +123,9 @@ constexpr FItemValue Values[] = {
     {EItem::RailReflex, 42, 0}, {EItem::HoloSight, 55, 0},
     {EItem::Pick, 36, 0}, {EItem::Hatchet, 30, 0}, {EItem::FireAxe, 55, 0},
     {EItem::Shovel, 25, 0}, {EItem::Chainsaw, 110, 0},
+    {EItem::Fasteners, 3, 0}, {EItem::CopperWire, 5, 0}, {EItem::BindingTape, 4, 0},
+    {EItem::MagnumRounds, 4, 0}, {EItem::Shells, 4, 0}, {EItem::Foregrip, 25, 0},
+    {EItem::ExtendedTube, 32, 0}, {EItem::PumpActionKit, 38, 0},
 };
 static_assert(UE_ARRAY_COUNT(Values) == static_cast<int32>(EItem::Count));
 static_assert([]{
@@ -151,6 +154,7 @@ constexpr FPoolEntry Food[] = {
     {EItem::Food, 45, 5}, {EItem::Water, 40, 5}, {EItem::Cloth, 8, 7}
 };
 constexpr FPoolEntry Building[] = {
+    {EItem::Fasteners, 12, 5}, {EItem::CopperWire, 7, 3}, {EItem::BindingTape, 9, 3},
     {EItem::Pick, 3}, {EItem::Hatchet, 4}, {EItem::FireAxe, 2}, {EItem::Shovel, 4}, {EItem::Chainsaw, 1},
     {EItem::ScrapIron, 30, 8}, {EItem::TinScrap, 15, 4}, {EItem::MachineSpring, 9, 3},
     {EItem::Gear, 8, 2}, {EItem::SalvageTools, 5},
@@ -180,17 +184,20 @@ constexpr FPoolEntry Mailbox[] = {
     {EItem::Cloth, 12, 15}
 };
 constexpr FPoolEntry Security[] = {
+    {EItem::MagnumRounds, 8, 7}, {EItem::Shells, 10, 6}, {EItem::Foregrip, 3}, {EItem::ExtendedTube, 2}, {EItem::PumpActionKit, 2},
     {EItem::Sidearm, 19}, {EItem::Rounds, 27, 28}, {EItem::RifleRounds, 9, 14},
     {EItem::SidearmFrame, 11}, {EItem::SidearmBarrel, 10}, {EItem::SidearmSlide, 9},
     {EItem::SidearmGrip, 9}, {EItem::Bandage, 21, 4}, {EItem::Cloth, 9, 12}, {EItem::None, 8}
 };
 constexpr FPoolEntry Police[] = {
+    {EItem::MagnumRounds, 7, 6}, {EItem::Shells, 12, 6}, {EItem::Foregrip, 3}, {EItem::ExtendedTube, 2}, {EItem::PumpActionKit, 2},
     {EItem::ReflexSight, 7}, {EItem::RailReflex, 3},
     {EItem::Sidearm, 115}, {EItem::Rounds, 23, 38}, {EItem::RifleRounds, 5, 12},
     {EItem::SidearmFrame, 10}, {EItem::SidearmBarrel, 9}, {EItem::SidearmSlide, 8},
     {EItem::SidearmGrip, 8}, {EItem::Bandage, 12, 4}, {EItem::Cloth, 8, 15}, {EItem::None, 8}
 };
 constexpr FPoolEntry Armory[] = {
+    {EItem::MagnumRounds, 7, 6}, {EItem::Shells, 12, 6}, {EItem::Foregrip, 3}, {EItem::ExtendedTube, 2}, {EItem::PumpActionKit, 2},
     {EItem::RailReflex, 5}, {EItem::HoloSight, 4},
     {EItem::Rifle, 85}, {EItem::Sidearm, 62}, {EItem::Rounds, 20, 50}, {EItem::RifleRounds, 25, 55},
     {EItem::RifleReceiver, 13}, {EItem::RifleBarrel, 12}, {EItem::RifleStock, 10}, {EItem::RifleMagazine, 10},
@@ -279,7 +286,7 @@ int32 SurvivalLootBudget::GetUnitValue(const FSurvivalLootSlot& Slot)
     const int32 Quality = FMath::Clamp(Slot.Quality, 1, FSurvivalWeaponAssembly::MaxQuality);
     int32 Price = Value.BaseValue + (Value.QualitySteps > 0 ? (Quality - 1) / Value.QualitySteps : 0);
     for (int32 Mod = 0; Slot.InstalledMods && Mod < WeaponModCount; ++Mod)
-        if (Mod != FactoryScope && (Slot.InstalledMods & (1u << Mod)))
+        if (Mod != FactoryScope && (Slot.InstalledMods & (1ull << Mod)))
             Price += Values[static_cast<int32>(AttachmentItem(Mod))].BaseValue;
     return Price;
 }
@@ -432,7 +439,7 @@ TArray<FSurvivalLootSlot> SurvivalLootBudget::Roll(ESurvivalLootProfile Profile,
     for (auto& Weapon : Result)
     {
         if (Weapon.Firearm == INDEX_NONE) continue;
-        if (Weapon.Firearm == 1) Weapon.InstalledMods = 1u << FactoryScope;
+        if (Weapon.Firearm == 1) Weapon.InstalledMods = 1ull << FactoryScope;
         for (auto& Accessory : Result)
         {
             if (!IsAttachmentItem(Accessory.Item()) || Accessory.IsEmpty()) continue;
@@ -440,10 +447,10 @@ TArray<FSurvivalLootSlot> SurvivalLootBudget::Roll(ESurvivalLootProfile Profile,
             if (!FirearmAccepts(Weapon.Firearm, Mod) || Weapon.Quality < RequiredMountQuality(Weapon.Item(), static_cast<int32>(WeaponMods[Mod].Slot))) continue;
             bool Occupied = false;
             for (int32 Installed = 0; Installed < WeaponModCount; ++Installed)
-                if ((Weapon.InstalledMods & (1u << Installed)) && WeaponMods[Installed].Slot == WeaponMods[Mod].Slot) Occupied = true;
+                if ((Weapon.InstalledMods & (1ull << Installed)) && WeaponMods[Installed].Slot == WeaponMods[Mod].Slot) Occupied = true;
             if (!Occupied && Random.FRand() < .5f)
             {
-                Weapon.InstalledMods |= 1u << Mod;
+                Weapon.InstalledMods |= 1ull << Mod;
                 Accessory.Count = 0;
             }
         }

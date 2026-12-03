@@ -48,20 +48,25 @@ inline const FWeaponModDefinition WeaponMods[] = {
     {TEXT("Knife balance weight"), {}, 1.f, EWeaponMount::Balance},
     {TEXT("Low-profile reflex sight"), {5.5,3,3}, 1.f, EWeaponMount::Optic},
     {TEXT("Holographic sight"), {9,5,5}, 1.f, EWeaponMount::Optic},
+    {TEXT("Foregrip"), {4,3,10}, .85f, EWeaponMount::Underbarrel},
+    {TEXT("Extended tube"), {18,3,3}, 1.f, EWeaponMount::Magazine},
+    {TEXT("Faster pump action"), {5,2,2}, 1.f, EWeaponMount::Action},
 };
 enum EWeaponModIndex { GripWrap, BarrelWeight, IRSight, VariableScope, GreenLaser, RedLaser, IRLaser,
     Bipod, Suppressor, MuzzleBrake, ExtendedMagazine, QuickMagazine, Sling, FasterBolt, Flashlight, IRIlluminator,
-    LightStock, CloseQuartersStock, HeavyStock, ThermalSight, FactoryScope, ReflexSight, BurstTrigger, AutoTrigger, BowBinding, BowSight, KnifeWrap, KnifeBalance, RailReflex, HoloSight, WeaponModCount };
-static_assert(WeaponModCount == UE_ARRAY_COUNT(WeaponMods) && WeaponModCount <= 32);
+    LightStock, CloseQuartersStock, HeavyStock, ThermalSight, FactoryScope, ReflexSight, BurstTrigger, AutoTrigger, BowBinding, BowSight, KnifeWrap, KnifeBalance, RailReflex, HoloSight, Foregrip, ExtendedTube, PumpActionKit, WeaponModCount };
+static_assert(WeaponModCount == UE_ARRAY_COUNT(WeaponMods) && WeaponModCount <= 64);
 
 inline constexpr ESurvivalItem AttachmentItem(int32 Mod)
 {
+    if (Mod >= Foregrip) return static_cast<ESurvivalItem>(static_cast<int32>(ESurvivalItem::Foregrip) + Mod - Foregrip);
     if (Mod == RailReflex) return ESurvivalItem::RailReflex;
     if (Mod == HoloSight) return ESurvivalItem::HoloSight;
     return static_cast<ESurvivalItem>(static_cast<int32>(ESurvivalItem::GripWrap) + Mod + (Mod >= BowBinding ? 1 : 0));
 }
 inline constexpr int32 AttachmentIndex(ESurvivalItem Item)
 {
+    if (Item >= ESurvivalItem::Foregrip && Item <= ESurvivalItem::PumpActionKit) return Foregrip + static_cast<int32>(Item) - static_cast<int32>(ESurvivalItem::Foregrip);
     if (Item == ESurvivalItem::RailReflex) return RailReflex;
     if (Item == ESurvivalItem::HoloSight) return HoloSight;
     return static_cast<int32>(Item) - static_cast<int32>(ESurvivalItem::GripWrap)
@@ -88,6 +93,11 @@ inline bool FirearmAccepts(int32 Model, int32 Mod)
         default: return false;
         }
     }
+    if (Model == PumpShotgunModel)
+        return Mod == Foregrip || Mod == ExtendedTube || Mod == PumpActionKit || Mod == Sling ||
+            WeaponMods[Mod].Slot == EWeaponMount::Laser || WeaponMods[Mod].Slot == EWeaponMount::Light ||
+            WeaponMods[Mod].Slot == EWeaponMount::Stock || Mod == HoloSight || Mod == RailReflex || Mod == ReflexSight;
+    if (Mod == Foregrip) return Model >= 5 && Model <= 8;
     if (Mod == HoloSight)
         return Family == ESurvivalItem::Rifle && Model != 4;
     if (Mod == ReflexSight || Mod == RailReflex) return Model != 3 && Model != 4;

@@ -234,7 +234,7 @@ void ASurvivalSupplyCrate::PopulateSlots(const FSurvivalLoot& Loot)
     int32 NextSlot = 0;
     if (IsStarterWeaponCase())
     {
-        static_assert(UE_ARRAY_COUNT(Arsenal) + WeaponModCount + 4 + 9 <= MaxLootSlots);
+        static_assert(UE_ARRAY_COUNT(Arsenal) + WeaponModCount + 6 + 9 <= MaxLootSlots);
         for (int32 Model = 0; Model < UE_ARRAY_COUNT(Arsenal); ++Model)
         {
             auto& Entry = State.Slots[NextSlot++];
@@ -242,7 +242,7 @@ void ASurvivalSupplyCrate::PopulateSlots(const FSurvivalLoot& Loot)
             Entry.Count = 1;
             Entry.Quality = FSurvivalWeaponAssembly::MaxQuality;
             Entry.Firearm = Model;
-            Entry.InstalledMods = Model == 1 ? (1u << FactoryScope) : 0;
+            Entry.InstalledMods = Model == 1 ? (1ull << FactoryScope) : 0;
         }
         for (int32 Mod = 0; Mod < WeaponModCount; ++Mod)
         {
@@ -250,7 +250,7 @@ void ASurvivalSupplyCrate::PopulateSlots(const FSurvivalLoot& Loot)
             Entry.ItemId = static_cast<uint8>(AttachmentItem(Mod));
             Entry.Count = 1;
         }
-        for (const auto Ammo : {ESurvivalItem::Rounds, ESurvivalItem::RifleRounds, ESurvivalItem::Arrows, ESurvivalItem::Bolts})
+        for (const auto Ammo : {ESurvivalItem::Rounds, ESurvivalItem::RifleRounds, ESurvivalItem::Arrows, ESurvivalItem::Bolts, ESurvivalItem::MagnumRounds, ESurvivalItem::Shells})
         {
             auto& Entry = State.Slots[NextSlot++];
             Entry.ItemId = static_cast<uint8>(Ammo);

@@ -1,4 +1,5 @@
 """Prepare source-branch firearm rigs and wearable weapon meshes in the editor."""
+import lzma
 import runpy
 import zipfile
 from pathlib import Path
@@ -14,8 +15,10 @@ RIGS = {
     "HK416": ("HK_416_A7_FPS_ANIMATION.usdz", {}),
     "MP7": ("MP7A1_Animations.usdz", {}),
     "Scorpion": ("Scorpion__First_Person_Animations_2026_Remake.usdz", {}),
-    "Python357": ("revolver_animated.usdz", {}),
 }
+
+
+SERVICE_MODELS = ("Python357", "DesertEagle", "PumpShotgun")
 
 
 WORLD = {"Makarov": "makarov_pm_fps_animations.glb", "ScrapRifle": "scrap_sniper.glb"}
@@ -47,7 +50,7 @@ def import_rig(source, directory, clips):
     animations = sorted((obj for obj in objects.values() if isinstance(obj, unreal.AnimSequence)), key=lambda obj: obj.get_path_name())
     if directory.endswith("/Unified") and (len(rigs) != 1 or len(animations) != 1):
         raise RuntimeError(f"Expected one combined rig and take in {directory}, found {len(rigs)} and {len(animations)}")
-    if directory.endswith(("/Actions","/SightActions")) and (len(rigs) != 1 or len(animations) != len(clips)):
+    if directory.endswith(("/Actions","/SightActions","/ServiceActions")) and (len(rigs) != 1 or len(animations) != len(clips)):
         raise RuntimeError(f"Expected one held rig and {len(clips)} actions in {directory}")
     if not rigs:
         raise RuntimeError(f"No skeletal mesh imported from {source.name}")
@@ -127,6 +130,8 @@ def prepare_accessories(source, folder, dest, generated, glb, import_asset):
         mesh = import_asset(path, dest + "/" + name, unreal.StaticMesh)
         if name in windows["WINDOWS"]:
             prepare_window(mesh, assets)
+    for name in ("Foregrip", "ExtendedTube"):
+        import_asset(source / "ServiceFirearms" / (name + ".glb"), dest + "/" + name, unreal.StaticMesh)
     for name in ("Bipod", "Flashlight", "Stock"):
         options = unreal.FbxImportUI()
         options.import_as_skeletal = False
@@ -186,7 +191,7 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
             mesh = assets.load_asset(path)
             if assets.get_metadata_tag(mesh, "CrossroadsMountBake") == "1":
                 return
-            if unreal.CrossroadsWorldBake.prepare_weapon_mounts(mesh, name in ("Sidearm", "Makarov", "Python357")):
+            if unreal.CrossroadsWorldBake.prepare_weapon_mounts(mesh, name in ("Sidearm", "Makarov", "Python357", "DesertEagle")):
                 assets.set_metadata_tag(mesh, "CrossroadsMountBake", "1")
                 if not assets.save_loaded_asset(mesh):
                     raise RuntimeError(f"Could not save mount sockets on {path}")
@@ -204,16 +209,16 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
          "SK_SniperViewmodel.glb", "SM_CrossroadsSniper.glb", ()),
     )
 
-    portable = {"AK12", "HK416", "MP7", "Scorpion", "Python357"}
+    portable = {"AK12", "HK416", "MP7", "Scorpion"}
     unpack = runpy.run_path(str(tools / "unpack_firearm.py"))["unpack"]
 
     def rig_dir(name):
-        if name in portable and name != "Python357":
+        if name in SERVICE_MODELS:
+            return f"{dest}/{name}/ServiceActions"
+        if name in portable:
             return f"{dest}/{name}/SightActions"
         if name == "ScrapRifle":
             return f"{dest}/{name}/CombinedArms"
-        if name in portable:
-            return f"{dest}/{name}/Actions"
         if name in ("Sidearm", "Makarov"):
             return f"{dest}/{name}/OpticArms"
         if name == "Sniper":
@@ -282,7 +287,9 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
         import_rig(rig, directory, clips)
 
     def geometry_dir(name):
-        suffix = "SightSurface" if name in ("AK12","HK416","MP7","Scorpion","ScrapRifle") else "UnifiedSurface" if name in portable else "OpticSurface" if name in ("Makarov","Sidearm") else "Assembly/Geometry"
+        if name in SERVICE_MODELS:
+            return f"{dest}/{name}/ServiceSurface"
+        suffix = "SightSurface" if name in ("AK12","HK416","MP7","Scorpion","ScrapRifle") else "OpticSurface" if name in ("Makarov","Sidearm") else "Assembly/Geometry"
         return f"{dest}/{name}/{suffix}"
 
     def prepare_world(name):
@@ -312,12 +319,43 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
         mesh_tools["flatten"](glb, prop, output)
         import_asset(output, geometry, unreal.StaticMesh)
 
+    def prepare_service_model(name):
+        directory = rig_dir(name)
+        geometry = geometry_dir(name)
+        clips = {role: "Game" + role for role in ("Idle", "Walk", "Fire", "Reload")}
+        if assets.does_asset_exist(geometry + "/World") and all(
+                assets.does_asset_exist(f"{directory}/{alias}") for alias in ("Rig0", "Presentation0", *clips)):
+            return
+        output = generated / name
+        output.mkdir(exist_ok=True)
+        held = output / "Held.glb"
+        held.write_bytes(lzma.decompress((source / "ServiceFirearms" / (name + ".xz")).read_bytes()))
+        import_rig(held, directory, clips)
+        if not assets.does_asset_exist(geometry + "/World"):
+            model, binary = glb["read_glb"](held)
+            parts = []
+            for primitive in model["meshes"][0]["primitives"]:
+                label = model["materials"][primitive["material"]]["name"]
+                if label.startswith("GunPart") and "LoadingShell" not in label:
+                    primitive["attributes"].pop("JOINTS_0")
+                    primitive["attributes"].pop("WEIGHTS_0")
+                    parts.append(primitive)
+            model.pop("skins")
+            model.pop("animations")
+            model.update(nodes=[{"name": "World", "mesh": 0}], scenes=[{"nodes": [0]}],
+                         meshes=[{"name": "World", "primitives": parts}])
+            world = output / "World.glb"
+            glb["write_glb"](world, model, binary)
+            import_asset(world, geometry, unreal.StaticMesh)
+
+    for name in SERVICE_MODELS:
+        attempt(name, prepare_service_model, name)
     for base in bases:
         attempt(base[0], prepare_base, *base)
     for name, (filename, clips) in RIGS.items():
         attempt(name + " world geometry", prepare_world, name)
         attempt(name + " animation", prepare_rig, name, filename, clips)
-    for name in [base[0] for base in bases] + list(RIGS):
+    for name in [base[0] for base in bases] + list(RIGS) + list(SERVICE_MODELS):
         directory = f"{dest}/{name}"
         attempt(name + " static mounts", mount_meshes, name, [geometry_dir(name) + "/World"])
         rigs = [f"SK_{name}Viewmodel"] if name in ("Sidearm", "Sniper") else ["Rig0"]

@@ -65,8 +65,10 @@ constexpr FWorkshopItem WorkshopItems[] = {
     {TEXT("Scooter basket"), 1}, {TEXT("Regenerative brake kit"), 1},
     {TEXT("Pick"), 1}, {TEXT("Composite hatchet"), 1}, {TEXT("Fire axe"), 1},
     {TEXT("Shovel"), 1}, {TEXT("Electric chainsaw"), 1},
+    {TEXT("Fasteners"), 100}, {TEXT("Copper wire"), 100}, {TEXT("Binding tape"), 50},
+    {TEXT(".50 AE cartridges"), 50}, {TEXT("12-gauge slugs"), 40},
 };
-static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::Chainsaw) + 1);
+static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::Shells) + 1);
 }
 
 const TCHAR* SurvivalItemName(ESurvivalItem Item)
@@ -216,7 +218,7 @@ TConstArrayView<FSurvivalRecipe> GetSurvivalRecipes()
         {ESurvivalItem::FieldDressing, TEXT("Medical"), TEXT("A heavy dressing for treating deeper injuries."),
             {{ESurvivalItem::Bandage, 1}, {ESurvivalItem::Cloth, 2}}, ETraining::FieldDressings},
         {Item::SalvageTools, TEXT("Tools"), TEXT("Work reclaimed metal and assemble mechanisms. Carrying the roll also restores 50% more structural health per repair."),
-            {{Item::ScrapIron, 3}, {Item::Timber, 2}, {Item::Cloth, 2}}},
+            {{Item::ScrapIron, 3}, {Item::Timber, 2}, {Item::BindingTape, 1}}},
         {Item::FieldCrucible, TEXT("Tools"), TEXT("Install in a forge to refine ore."),
             {{Item::Stone, 8}, {Item::ScrapIron, 3}, {Item::Cloth, 1}}, ETraining::Count, Item::SalvageTools},
         {Item::IronIngot, TEXT("Metals"), TEXT("Refine the iron-bearing host rock found around geodes."),
@@ -225,6 +227,9 @@ TConstArrayView<FSurvivalRecipe> GetSurvivalRecipes()
             {{Item::CopperOre, 2}, {Item::Timber, 1}}, ETraining::Count, Item::None, Item::Forge, Item::FieldCrucible},
         {Item::BronzeIngot, TEXT("Metals"), TEXT("Cast a bronze blank for a pump housing."),
             {{Item::CopperIngot, 1}, {Item::TinScrap, 1}, {Item::Timber, 1}}, ETraining::Count, Item::None, Item::Forge, Item::FieldCrucible},
+        {Item::Fasteners, TEXT("Components"), TEXT("Hardware for assembling workshop equipment."), {{Item::ScrapIron, 1}}},
+        {Item::CopperWire, TEXT("Components"), TEXT("Wire for electrical assemblies."), {{Item::CopperIngot, 1}}},
+        {Item::BindingTape, TEXT("Components"), TEXT("Reinforced binding for handles and joints."), {{Item::Cloth, 2}, {Item::Plastic, 1}}},
         {Item::MachineSpring, TEXT("Components"), TEXT("Rework scrap into a replacement machine spring."),
             {{Item::ScrapIron, 2}}, ETraining::Workbench, Item::None, Item::MachineBench, Item::Lathe},
         {Item::Gear, TEXT("Components"), TEXT("Shape an iron gear for a hand-driven mechanism."),
@@ -291,7 +296,7 @@ TConstArrayView<FSurvivalRecipe> GetSurvivalRecipes()
         {Item::Chamber, TEXT("Expansions"), TEXT("Install at the chemistry set."),
             {{Item::ScrapIron, 5}, {Item::CopperIngot, 1}}},
         {Item::Lathe, TEXT("Expansions"), TEXT("Install at the machining bench."),
-            {{Item::ScrapIron, 6}, {Item::Timber, 3}}},
+            {{Item::ScrapIron, 4}, {Item::Timber, 3}, {Item::Fasteners, 2}}},
         {Item::Sawmill, TEXT("Expansions"), TEXT("Install at the machining bench."),
             {{Item::ScrapIron, 5}, {Item::Timber, 4}}},
         {Item::Mill, TEXT("Expansions"), TEXT("Install at the machining bench."),
@@ -305,7 +310,7 @@ TConstArrayView<FSurvivalRecipe> GetSurvivalRecipes()
         {Item::Oven, TEXT("Expansions"), TEXT("Install at the electric stove."),
             {{Item::ScrapIron, 6}, {Item::TinScrap, 3}}},
         {Item::PowerSupply, TEXT("Expansions"), TEXT("Install at an electric stove or 3D printer to cut batch power consumption."),
-            {{Item::CopperIngot, 2}, {Item::ScrapIron, 3}}},
+            {{Item::CopperIngot, 1}, {Item::CopperWire, 2}, {Item::ScrapIron, 3}}},
         {Item::Steel, TEXT("Metals"), TEXT("Refine forged steel for the last construction tier."),
             {{Item::IronIngot, 3}, {Item::Timber, 2}}, ETraining::Steelworking, Item::None, Item::Forge, Item::FieldCrucible},
         {Item::Filament, TEXT("Components"), TEXT("Make a spool of standard printer filament."),

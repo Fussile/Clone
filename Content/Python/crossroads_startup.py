@@ -125,21 +125,21 @@ def prepare_if_needed():
     )
     required += ("/Game/Art/Crossroads/Arsenal/M_InfraredView", "/Game/Art/Crossroads/Arsenal/M_AimFocus")
     required += tuple(f"/Game/Art/Crossroads/Arsenal/{name}/{name}" for name in
-                      ("ReflexWindow", "InfraredWindow", "VariableEyepiece", "RailReflex", "HoloWindow", "ThermalSight"))
+                      ("ReflexWindow", "InfraredWindow", "VariableEyepiece", "RailReflex", "HoloWindow", "ThermalSight", "Foregrip", "ExtendedTube"))
     required += ("/Game/Art/Crossroads/Interface/T_UI_GearAtlas", "/Game/Art/Crossroads/Arsenal/M_RemovedPart")
     for model in ("PrimitiveBow", "WoodenBow", "CompoundBow", "Crossbow", "Knife"):
         required += tuple(f"/Game/Art/Crossroads/Arsenal/{model}/FieldHands/{asset}" for asset in ("World", "Rig0", "Presentation0"))
-    for model in ("Sidearm", "Sniper", "AK12", "HK416", "MP7", "Scorpion", "Python357", "Makarov", "ScrapRifle"):
+    for model in ("Sidearm", "Sniper", "AK12", "HK416", "MP7", "Scorpion", "Python357", "Makarov", "ScrapRifle", "DesertEagle", "PumpShotgun"):
         directory = f"/Game/Art/Crossroads/Arsenal/{model}"
         rig, idle = {"Sidearm": ("SK_SidearmViewmodel", "ViewmodelIdle"),
                      "Sniper": ("SK_SniperViewmodel", "SniperHold")}.get(model, ("Rig0", "Presentation0"))
-        portable = model in ("AK12", "HK416", "MP7", "Scorpion", "Python357")
+        portable = model in ("AK12", "HK416", "MP7", "Scorpion", "Python357", "DesertEagle", "PumpShotgun")
         if model in ("AK12","HK416","MP7","Scorpion"):
             geometry,rigs = "SightSurface","SightActions"
         elif model == "ScrapRifle":
             geometry,rigs = "SightSurface","CombinedArms"
-        elif model == "Python357":
-            geometry,rigs = "UnifiedSurface","Actions"
+        elif model in ("Python357", "DesertEagle", "PumpShotgun"):
+            geometry,rigs = "ServiceSurface","ServiceActions"
         elif model in ("Makarov","Sidearm"):
             geometry,rigs = "OpticSurface","OpticArms"
         else:

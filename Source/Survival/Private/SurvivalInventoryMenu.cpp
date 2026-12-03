@@ -595,7 +595,14 @@ public:
                 static const TCHAR* Names[] = {TEXT("Optic"), TEXT("Muzzle"), TEXT("Laser"), TEXT("Magazine"),
                     TEXT("Light"), TEXT("Underbarrel"), TEXT("Sling"), TEXT("Action"), TEXT("Stock"), TEXT("Bowstring"), TEXT("Handle"), TEXT("Balance")};
                 const int32 Installed = Player.IsValid() ? Player->InstalledOnMount(Mount) : INDEX_NONE;
-                return FText::FromString(FString::Printf(TEXT("%s  ·  %s  ·  Q%d"), Names[Mount],
+                const TCHAR* Label = Names[Mount];
+                if (Player.IsValid() && Player->SupportsAttachment(ExtendedTube))
+                {
+                    if (Mount == static_cast<int32>(EWeaponMount::Magazine)) Label = TEXT("Tube");
+                    if (Mount == static_cast<int32>(EWeaponMount::Underbarrel)) Label = TEXT("Foregrip");
+                    if (Mount == static_cast<int32>(EWeaponMount::Action)) Label = TEXT("Pump action");
+                }
+                return FText::FromString(FString::Printf(TEXT("%s  ·  %s  ·  Q%d"), Label,
                     Installed == INDEX_NONE ? TEXT("Empty") : WeaponMods[Installed].Name, RequiredMountQuality(Player.IsValid() ? Player->InspectedWeapon : ESurvivalItem::None, Mount)));
             })
             .OnClicked_Lambda([this]{ if (Player.IsValid()) Player->RemoveAttachment(Mount); return FReply::Handled(); })];

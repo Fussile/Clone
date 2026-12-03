@@ -1,5 +1,6 @@
 #include "SurvivalAcoustics.h"
 #include "SurvivalWorldState.h"
+#include "SurvivalArsenal.h"
 #include "SurvivalPlayerController.h"
 #include "WaterBodyRiverActor.h"
 #include "CollisionQueryParams.h"
@@ -17,7 +18,7 @@ namespace
     constexpr uint8 ShotBase=16, ActionBase=64;
     // Arsenal model order. The supplied .45 and 5.56 recordings anchor the sidearm and HK416.
     constexpr const TCHAR* GunStems[]={TEXT("Pistol"),TEXT("Sniper"),TEXT("Makarov"),TEXT("Python"),TEXT("ScrapRifle"),
-        TEXT("AK12"),TEXT("Rifle"),TEXT("MP7"),TEXT("Scorpion")};
+        TEXT("AK12"),TEXT("Rifle"),TEXT("MP7"),TEXT("Scorpion"),TEXT("DesertEagle"),TEXT("PumpShotgun")};
     const FName EventStems[]={
 #define SURVIVAL_SOUND(Name, Stem) TEXT(#Stem),
 #include "SurvivalSoundEvents.inl"
@@ -123,6 +124,9 @@ void USurvivalAcoustics::MulticastCue_Implementation(uint8 Id,float Gain)
 }
 void USurvivalAcoustics::Shot(int32 Model,bool Suppressed)
 {
+    if (Model < 0 || Model >= UE_ARRAY_COUNT(Arsenal) || IsFieldWeapon(Arsenal[Model].Family)) return;
+    // The five field weapons between the automatic and service guns have their own cues.
+    if (Model >= DesertEagleModel) Model -= DesertEagleModel - 9;
     if (Model>=0 && Model<UE_ARRAY_COUNT(GunStems)) Cue(ShotBase+Model,Suppressed?.25f:1.f);
 }
 

@@ -129,7 +129,7 @@ private:
         ESurvivalItem Item;
         FSurvivalWeaponAssembly Assembly;
         int32 Ammo = 0;
-        uint32 Mods = 0;
+        uint64 Mods = 0;
         int32 Firearm = INDEX_NONE;
     };
     TArray<FWeaponInstance> WeaponItems;
@@ -237,7 +237,7 @@ public:
     int32 GetSawCharge() const { return SawPulses; }
     int32 GetHealthPoints() const { return HealthPoints; }
     int32 GetAmmo() const;
-    int32 GetReserveAmmo() const { return Items.Rounds; }
+    int32 GetReserveAmmo() const;
     bool IsReloading() const { return ReloadCompleteAt >= 0.0; }
     bool IsAimingSidearm() const;
     bool IsAimingRifle() const;
@@ -261,7 +261,7 @@ public:
     bool IsRifleSelected() const { return GetHotbarItem(ActiveHotbarSlot) == ESurvivalItem::Rifle; }
     bool HasRifle() const { return bHasRifle; }
     int32 GetRifleAmmo() const;
-    int32 GetRifleReserve() const { return Items.RifleRounds; }
+    int32 GetRifleReserve() const;
     bool IsRifleReloading() const { return RifleReloadAt >= 0.0; }
     bool ShowHitMarker() const;
     void NotifyFieldHit(bool bHitZombie, bool bBlade);

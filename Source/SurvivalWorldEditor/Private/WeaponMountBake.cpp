@@ -22,6 +22,7 @@ int32 PartNumber(FName ImportedName, const UMaterialInterface* Material, bool bS
     if (!Label.Contains(TEXT("GunPart")) && Material) Label = Material->GetName();
     // The scrap rifle has a raised sling in its Other material. Its arc crosses the optic station.
     if (bScrapRifle && Label.Contains(TEXT("_Other"))) return INDEX_NONE;
+    if (Label.Contains(TEXT("LoadingShell"))) return INDEX_NONE;
     const int32 Prefix = Label.Find(TEXT("GunPart"));
     return Prefix != INDEX_NONE && Label.Len() > Prefix + 7 ? Label[Prefix + 7] - '0' : INDEX_NONE;
 }
@@ -65,6 +66,7 @@ bool UCrossroadsWorldBake::PrepareWeaponMounts(UObject* WeaponMesh, bool bPistol
     TArray<FGunTriangle> Triangles;
     FBox Sections[] = {FBox(ForceInit), FBox(ForceInit), FBox(ForceInit), FBox(ForceInit)};
     FBox Entire(ForceInit);
+    const bool bPump = WeaponMesh->GetPathName().Contains(TEXT("/PumpShotgun/"));
     const bool bScrapRifle = WeaponMesh->GetPathName().Contains(TEXT("/ScrapRifle/"));
     for (const FPolygonGroupID Group : Description->PolygonGroups().GetElementIDs())
     {
@@ -128,7 +130,7 @@ bool UCrossroadsWorldBake::PrepareWeaponMounts(UObject* WeaponMesh, bool bPistol
         if (FVector::DotProduct(Forward, Nose - Back) < 0) Forward *= -1;
         Up = MajorAxis(Entire.GetSize() * (FVector::OneVector - Forward.GetAbs()));
         const FVector Lower = !bPistol && Sections[3].IsValid ? Sections[3].GetCenter() : Back;
-        const FVector Upper = bPistol || !Sections[1].IsValid ? Nose : Sections[1].GetCenter();
+        const FVector Upper = bPistol || bPump || !Sections[1].IsValid ? Nose : Sections[1].GetCenter();
         if (FVector::DotProduct(Up, Upper - Lower) < 0) Up *= -1;
     }
     if (FVector::CrossProduct(Forward.GetSafeNormal(), Up.GetSafeNormal()).IsNearlyZero()) return false;
@@ -148,7 +150,7 @@ bool UCrossroadsWorldBake::PrepareWeaponMounts(UObject* WeaponMesh, bool bPistol
         {TEXT("MountRear"), .006, EFace::Middle}, {TEXT("MountMuzzle"), .994, EFace::Middle},
         {TEXT("MountOptic"), bPistol ? .24 : .46, EFace::Top}, {TEXT("MountLaser"), .73, EFace::Right},
         {TEXT("MountLight"), .77, EFace::Left}, {TEXT("MountUnderbarrel"), .69, EFace::Bottom},
-        {TEXT("MountMagazine"), bPistol ? .22 : .52, EFace::Bottom}, {TEXT("MountSling"), .27, EFace::Left},
+        {TEXT("MountMagazine"), bPump ? .96 : bPistol ? .22 : .52, EFace::Bottom}, {TEXT("MountSling"), .27, EFace::Left},
         {TEXT("MountAction"), .45, EFace::Right}, {TEXT("MountStock"), .12, EFace::Middle},
     };
     TArray<FTransform> Fits;
@@ -158,6 +160,18 @@ bool UCrossroadsWorldBake::PrepareWeaponMounts(UObject* WeaponMesh, bool bPistol
         FBox Section = Slice(Triangles, X, FCString::Strcmp(Mount.Name, TEXT("MountMagazine")) == 0);
         if (!Section.IsValid) return false;
         FVector Point = Section.GetCenter();
+        if (bPump && FCString::Strcmp(Mount.Name, TEXT("MountMagazine")) == 0)
+        {
+            // Use the terminal cross section of the lower tube.
+            TArray<FGunTriangle> Tube;
+            for (const auto& T : Triangles) if (T.Section == 3) Tube.Add(T);
+            const FBox TubeEnd = Slice(Tube, X, true);
+            if (TubeEnd.IsValid)
+            {
+                Fits.Add(FTransform(Frame, Frame.RotateVector(TubeEnd.GetCenter())).GetRelativeTransform(Parent));
+                continue;
+            }
+        }
         if (Mount.Face == EFace::Top) Point.Z = Section.Max.Z;
         if (Mount.Face == EFace::Bottom) Point.Z = Section.Min.Z;
         if (Mount.Face == EFace::Left) Point.Y = Section.Min.Y;
@@ -188,10 +202,20 @@ bool UCrossroadsWorldBake::PrepareWeaponMounts(UObject* WeaponMesh, bool bPistol
             auto* Socket = Existing ? Existing->Get() : NewObject<USkeletalMeshSocket>(Skinned);
             if (!Existing) Sockets.Add(Socket);
             Socket->SocketName = Name;
+            FTransform LocalFit = Fit;
             Socket->BoneName = Bone;
-            Socket->RelativeLocation = Fit.GetLocation();
-            Socket->RelativeRotation = Fit.Rotator();
-            Socket->RelativeScale = Fit.GetScale3D();
+            if (bPump && Name == FName(TEXT("MountUnderbarrel")))
+            {
+                const int32 Pump = Skinned->GetRefSkeleton().FindBoneIndex(TEXT("Pump_061"));
+                if (Pump != INDEX_NONE)
+                {
+                    Socket->BoneName = Skinned->GetRefSkeleton().GetBoneName(Pump);
+                    LocalFit = (Fit * Parent).GetRelativeTransform(FTransform(Skinned->GetComposedRefPoseMatrix(Pump)));
+                }
+            }
+            Socket->RelativeLocation = LocalFit.GetLocation();
+            Socket->RelativeRotation = LocalFit.Rotator();
+            Socket->RelativeScale = LocalFit.GetScale3D();
         }
     }
     WeaponMesh->PostEditChange();

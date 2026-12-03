@@ -25,7 +25,19 @@ inline constexpr FSurvivalFirearm Arsenal[] = {
     {ESurvivalItem::CompoundBow, TEXT("CompoundBow"), TEXT("Compound bow"), 0},
     {ESurvivalItem::Crossbow, TEXT("Crossbow"), TEXT("Crossbow"), 0},
     {ESurvivalItem::Knife, TEXT("Knife"), TEXT("Field knife"), 0},
+    {ESurvivalItem::Sidearm, TEXT("DesertEagle"), TEXT("Desert Eagle .50 AE"), 7},
+    {ESurvivalItem::Rifle, TEXT("PumpShotgun"), TEXT("Pump shotgun"), 5},
 };
+
+inline constexpr int32 DesertEagleModel = 14;
+inline constexpr int32 PumpShotgunModel = 15;
+
+inline constexpr ESurvivalItem FirearmAmmo(ESurvivalItem Family, int32 Model)
+{
+    if (Model == DesertEagleModel) return ESurvivalItem::MagnumRounds;
+    if (Model == PumpShotgunModel) return ESurvivalItem::Shells;
+    return Family == ESurvivalItem::Sidearm ? ESurvivalItem::Rounds : ESurvivalItem::RifleRounds;
+}
 
 inline int32 FirearmIndex(ESurvivalItem Family, int32 Index)
 {
