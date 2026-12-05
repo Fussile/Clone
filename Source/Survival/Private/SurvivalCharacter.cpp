@@ -104,6 +104,7 @@ const FName ViewmodelGripBone(TEXT("PBody_058"));
 
 ASurvivalCharacter::ASurvivalCharacter()
 {
+    FleetPouch.Init(0,4*ASurvivalBicycle::PartCount);
     ScooterPouch.Init(0, ASurvivalBicycle::PartCount);
     CarriedBikeParts.Init(0, ASurvivalBicycle::PartCount);
     Pack.SetNum(PackSize);
@@ -491,7 +492,7 @@ void ASurvivalCharacter::UpdateWaterState(float DeltaSeconds)
     // A lower exit threshold lets the swimmer hold their head above the surface.
     const bool bShouldSwim = Depth > HalfHeight * (bWaterSwimming ? .85 : 1.35);
     UCharacterMovementComponent* Movement = GetCharacterMovement();
-    if (bShouldSwim && Movement->MovementMode != MOVE_Flying)
+    if (!MountedBike && bShouldSwim && Movement->MovementMode != MOVE_Flying)
     {
         Movement->MaxFlySpeed = 225.0f;
         Movement->BrakingDecelerationFlying = 520.0f;
@@ -501,7 +502,7 @@ void ASurvivalCharacter::UpdateWaterState(float DeltaSeconds)
     {
         Movement->SetMovementMode(MOVE_Falling);
     }
-    if (bShouldSwim)
+    if (!MountedBike && bShouldSwim)
     {
         // A weak current carries an idle swimmer, while input can still overcome it.
         const FVector Current = FVector(Flow.X, Flow.Y, 0.).GetClampedToMaxSize(80.);
@@ -557,17 +558,19 @@ void ASurvivalCharacter::ClientReceiveSurvivalDamage_Implementation(int32 Amount
 
 void ASurvivalCharacter::SwimVertical(float Value)
 {
+    if (MountedBike) { DriveLift=Value; return; }
     if (bWaterSwimming && !bInventoryOpen) AddMovementInput(FVector::UpVector, Value);
 }
 
 void ASurvivalCharacter::MoveForward(float Value)
 {
+    if (MountedBike) { DriveThrottle=Value; return; }
     AddMovementInput(bWaterSwimming ? GetControlRotation().Vector() : GetActorForwardVector(), Value);
 }
 
 void ASurvivalCharacter::MoveRight(float Value)
 {
-    if (MountedBike) AddControllerYawInput(Value * GetWorld()->GetDeltaSeconds() * 70.f);
+    if (MountedBike) DriveTurn=Value;
     else AddMovementInput(GetActorRightVector(), Value);
 }
 
@@ -586,8 +589,7 @@ void ASurvivalCharacter::Landed(const FHitResult& Hit)
 
 void ASurvivalCharacter::StartJump()
 {
-    if (MountedBike && MountedBike->IsElectric()) { ServerScooterBrake(true); return; }
-    if (MountedBike) return;
+    if (MountedBike) { bDriveBrake=!MountedBike->IsAircraft(); return; }
     if (!bWaterSwimming && !bIsCrouched && !bInventoryOpen)
     {
         Jump();
@@ -2572,7 +2574,7 @@ void ASurvivalCharacter::UpdateVitals(float DeltaSeconds)
         Vitals.Thirst = FMath::Max(0.f, Vitals.Thirst - SickTime * .52f);
         Vitals.Hunger = FMath::Max(0.f, Vitals.Hunger - SickTime * .18f);
     }
-    const bool bSprintAllowed = !bWaterSwimming && bSprintHeld && Stance == EStance::Standing && Vitals.CanSprint()
+    const bool bSprintAllowed = !MountedBike && !bWaterSwimming && bSprintHeld && Stance == EStance::Standing && Vitals.CanSprint()
         && !IsAimingSidearm() && !IsAimingRifle() && !bInventoryOpen;
     const bool bSprinting = bSprintAllowed && GetVelocity().SizeSquared2D() > FMath::Square(20.0);
     const auto* State = GetWorld()->GetGameState<ASurvivalWorldState>();
@@ -2593,7 +2595,7 @@ void ASurvivalCharacter::UpdateVitals(float DeltaSeconds)
         Progression.AwardXP(Practices * 10);
     }
     const float NormalSpeed = bSprintAllowed && Vitals.CanSprint() ? SprintSpeed : WalkSpeed;
-    GetCharacterMovement()->MaxWalkSpeed = MountedBike ? MountedBike->RidingSpeed() : bDevSpeedActive ? DevWalkSpeed : NormalSpeed;
+    GetCharacterMovement()->MaxWalkSpeed = bDevSpeedActive ? DevWalkSpeed : NormalSpeed;
     if (Damage > 0)
     {
         TakeSurvivalDamage(Damage);
@@ -3512,6 +3514,7 @@ void ASurvivalCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, bHordeWarning, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, NightHordeCount, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ASurvivalCharacter, FleetPouch, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, ScooterPouch, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, PouchCharge, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, PowerKit, COND_OwnerOnly);

@@ -64,6 +64,9 @@ void ASurvivalHUD::BeginPlay()
 
 UTexture2D* ASurvivalHUD::GetItemIcon(ESurvivalItem Item, int32 Model) const
 {
+    if (Item==ESurvivalItem::Benzine) Item=ESurvivalItem::FuelCell;
+    if (Item==ESurvivalItem::PedalAssist) Item=ESurvivalItem::TouringGears;
+    if (Item==ESurvivalItem::ElectricDrive) Item=ESurvivalItem::RegenBrake;
     if (Item >= ESurvivalItem::Fasteners && Item < ESurvivalItem::Count) return ServiceItemsAtlas.Get();
     if (const auto* Icon = ServiceIcons.Find(Model)) return Icon->Get();
     if (IsModernTool(Item)) return ModernToolsAtlas.Get();
@@ -82,6 +85,9 @@ UTexture2D* ASurvivalHUD::GetItemIcon(ESurvivalItem Item, int32 Model) const
 
 FBox2f ASurvivalHUD::GetItemIconUV(ESurvivalItem Item, int32 Model) const
 {
+    if (Item==ESurvivalItem::Benzine) Item=ESurvivalItem::FuelCell;
+    if (Item==ESurvivalItem::PedalAssist) Item=ESurvivalItem::TouringGears;
+    if (Item==ESurvivalItem::ElectricDrive) Item=ESurvivalItem::RegenBrake;
     if (Item >= ESurvivalItem::Fasteners && Item < ESurvivalItem::Count)
     {
         const int32 Cell = static_cast<int32>(Item) - static_cast<int32>(ESurvivalItem::Fasteners);

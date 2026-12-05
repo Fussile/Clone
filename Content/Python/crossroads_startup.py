@@ -59,7 +59,9 @@ def prepare_if_needed():
     revision = digest.hexdigest()
 
     assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
-    required = tuple(f"/Game/Art/Crossroads/Vehicles/{n}/{n}" for n in
+    fleet = runpy.run_path(str(project / "Tools" / "fleet_meshes.py"))["FLEET"]
+    vehicles = [name+tag for name,tags in fleet.items() for tag in tags]+["ConversionMotor"]
+    required = tuple(f"/Game/Art/Crossroads/Vehicles/{n}/{n}" for n in vehicles) + tuple(f"/Game/Art/Crossroads/Vehicles/{n}/{n}" for n in
                      ("BicycleHLOD", "ScooterHLOD", "ScooterFrame", "ScooterWheel", "ScooterBars",
                       "ScooterBattery", "ScooterBasket", "car_battery", "solar_panel", "generator_lp")) + (
         REGION,
