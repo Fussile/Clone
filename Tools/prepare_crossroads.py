@@ -522,6 +522,7 @@ def prepare(force_structures=False, force_biomes=False):
     def import_vehicles():
         output = TOOLS.parent / "Saved" / "GeneratedArt" / "Vehicles"
         glb = runpy.run_path(str(TOOLS / "vehicle_meshes.py"))["prepare"](output, TOOLS)
+        runpy.run_path(str(TOOLS / "fleet_meshes.py"))["prepare"](SOURCE / "Fleet", output, glb["write_glb"])
         flatten = runpy.run_path(str(TOOLS / "arsenal_world_mesh.py"))["flatten"]
         for name in ("car_battery", "solar_panel", "generator_lp"):
             flatten(glb, SOURCE / "Electrical" / (name + ".glb"), output / (name + ".glb"))

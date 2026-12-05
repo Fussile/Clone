@@ -50,12 +50,14 @@ void ASurvivalGameMode::BeginPlay()
             const FVector Near=Start->GetActorLocation()+Start->GetActorForwardVector()*Forward+Start->GetActorRightVector()*Right;
             FHitResult Ground;
             if (!GetWorld()->LineTraceSingleByChannel(Ground,Near+FVector::UpVector*150,Near-FVector::UpVector*800,ECC_Visibility)) return false;
+            if (Ground.ImpactNormal.Z<.65 || Cast<ASurvivalBicycle>(Ground.GetActor())) return false;
             Point=Ground.ImpactPoint; return true;
         };
-        bool bBike=false,bScooter=false,bSolar=false,bGenerator=false;
+        bool Seen[static_cast<int32>(VehicleDynamics::Kind::Count)]{};
+        bool bSolar=false,bGenerator=false;
         for (TActorIterator<ASurvivalBicycle> It(GetWorld()); It; ++It)
         {
-            if (It->IsElectric()) bScooter=true; else bBike=true;
+            Seen[static_cast<int32>(It->Kind())]=true;
         }
         for (TActorIterator<ASurvivalPower> It(GetWorld()); It; ++It)
         {
@@ -63,10 +65,27 @@ void ASurvivalGameMode::BeginPlay()
             bGenerator |= It->Type()==EPowerUnit::Generator;
         }
         FVector Point;
-        if (!bBike && GroundAt(220,95,Point))
-            GetWorld()->SpawnActor<ASurvivalBicycle>(Point+FVector::UpVector*53,Start->GetActorRotation());
-        if (!bScooter && GroundAt(220,-95,Point))
-            GetWorld()->SpawnActor<ASurvivalElectricScooter>(Point+FVector::UpVector*53,Start->GetActorRotation());
+        struct FParking { UClass* Class; float Forward, Right, Height; };
+        const FParking Parking[]={
+            {ASurvivalBicycle::StaticClass(),220,95,53},{ASurvivalElectricScooter::StaticClass(),220,-95,53},
+            {ASurvivalDirtbike::StaticClass(),480,260,57},{ASurvivalPickup::StaticClass(),700,-420,57},
+            {ASurvivalScrapHelicopter::StaticClass(),1600,660,57},{ASurvivalQuadrotor::StaticClass(),1050,-900,57}};
+        static_assert(UE_ARRAY_COUNT(Parking)==UE_ARRAY_COUNT(Seen));
+        for (int32 I=0; I<UE_ARRAY_COUNT(Parking); ++I)
+        {
+            const auto& Spot=Parking[I];
+            if (Seen[I]) continue;
+            const auto* Vehicle=Spot.Class->GetDefaultObject<ASurvivalBicycle>();
+            const auto* Bounds=CastChecked<UBoxComponent>(Vehicle->GetRootComponent());
+            const FCollisionShape Footprint=FCollisionShape::MakeBox(Bounds->GetUnscaledBoxExtent());
+            for (const FVector2D Offset : {FVector2D(0,0), FVector2D(450,0), FVector2D(0,450), FVector2D(-450,0), FVector2D(0,-450)})
+            {
+                if (!GroundAt(Spot.Forward+Offset.X,Spot.Right+Offset.Y,Point)) continue;
+                const FVector Center=Point+FVector::UpVector*Spot.Height;
+                if (GetWorld()->OverlapBlockingTestByChannel(Center,Start->GetActorQuat(),ECC_Vehicle,Footprint)) continue;
+                if (GetWorld()->SpawnActor<ASurvivalBicycle>(Spot.Class,Center,Start->GetActorRotation())) break;
+            }
+        }
         for (auto Type : {EPowerUnit::Solar,EPowerUnit::Generator})
         {
             if ((Type==EPowerUnit::Solar ? bSolar : bGenerator) || !GroundAt(355,Type==EPowerUnit::Solar ? -125 : 125,Point)) continue;

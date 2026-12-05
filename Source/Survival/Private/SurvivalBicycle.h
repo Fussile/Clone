@@ -2,6 +2,7 @@
 
 #include "GameFramework/Actor.h"
 #include "SurvivalVitals.h"
+#include "VehicleDynamics.h"
 #include "SurvivalBicycle.generated.h"
 
 class APlayerState;
@@ -15,9 +16,24 @@ class ASurvivalBicycle : public AActor
 public:
     ASurvivalBicycle();
     static constexpr int32 PartCount = 4;
-    static constexpr int32 ModCount = 2;
-    bool IsElectric() const { return bElectric; }
-    const TCHAR* VehicleName() const { return bElectric ? TEXT("Electric scooter") : TEXT("Bicycle"); }
+    VehicleDynamics::Kind Kind() const { return VehicleKind; }
+    bool IsElectric() const;
+    bool IsAircraft() const { return VehicleDynamics::Aircraft(VehicleKind); }
+    bool CanConvert() const;
+    bool HasBatteryBay() const;
+    int32 BatteryQuality() const;
+    int32 ModCount() const;
+    int32 ModThreshold(int32 Slot) const;
+    ESurvivalItem ModItem(int32 Slot) const;
+    const TCHAR* VehicleName() const;
+    void SetDriveInput(float Throttle, float Steer, float Lift, bool Brake);
+    bool CanPark() const;
+    float SeatHeight() const;
+    float ExitDistance() const;
+    bool RefuelFromCargo();
+    bool ExchangeBattery(int32& HeldQuality, float& HeldCharge, bool Remove);
+    UPROPERTY(Replicated) float Benzine = 0.f;
+    UPROPERTY(Replicated) int32 ConversionBattery = 0;
     const TCHAR* PartName(int32 Slot) const;
     const TCHAR* ModName(int32 Slot) const;
     static bool AcceptsCargo(ESurvivalItem Item);
@@ -25,10 +41,9 @@ public:
     int32 ExpansionSlots() const;
     bool CanAccess(const ASurvivalCharacter& Player) const;
     bool CanRide() const;
-    float RidingSpeed() const;
     int32 CargoLimit() const;
     bool TransferCargo(ESurvivalItem Item, bool bDeposit);
-    bool Service(int32 Slot, bool bRemove, TArray<int32>& CarriedParts);
+    bool Service(int32 Slot, bool bRemove, TArray<int32>& CarriedParts, int32 PouchOffset);
     void ToggleLock(ASurvivalCharacter& Player);
     void Mount(ASurvivalCharacter& Player);
     void Park();
@@ -44,11 +59,28 @@ public:
     UPROPERTY(Replicated) bool bBraking=false;
     float SpareCharge=0.f;
 protected:
-    explicit ASurvivalBicycle(bool bScooter);
+    explicit ASurvivalBicycle(VehicleDynamics::Kind InKind);
 private:
-    bool bElectric=false;
+    VehicleDynamics::Kind VehicleKind;
+    VehicleDynamics::Motion Motion;
+    VehicleDynamics::Controls Input;
+    double LastInputTime = -1.;
+    double NextSurfaceSample = 0.;
+    float SurfaceGrip = 1.f;
+    bool bOnGround = true;
+    bool bSettling = false;
+    UPROPERTY(Replicated) float VisualSpeed = 0.f;
+    UPROPERTY(Replicated) float VisualSteering=0.f;
+    UPROPERTY(Replicated) float CrankDegrees = 0.f;
+    UPROPERTY(Replicated) float RotorSpeed = 0.f;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Cranks;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> MovingParts;
+    void BuildFleetMeshes();
+    void DriveStep(float Seconds);
+    void AnimateVehicle(float Seconds);
     float LastSpeed=0.f;
     float RegenReserve=0.f;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> MotorKit;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Basket;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> DistanceProxy;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> ScooterParts;
@@ -65,4 +97,36 @@ class ASurvivalElectricScooter : public ASurvivalBicycle
     GENERATED_BODY()
 public:
     ASurvivalElectricScooter();
+};
+
+UCLASS()
+class ASurvivalDirtbike : public ASurvivalBicycle
+{
+    GENERATED_BODY()
+public:
+    ASurvivalDirtbike();
+};
+
+UCLASS()
+class ASurvivalPickup : public ASurvivalBicycle
+{
+    GENERATED_BODY()
+public:
+    ASurvivalPickup();
+};
+
+UCLASS()
+class ASurvivalScrapHelicopter : public ASurvivalBicycle
+{
+    GENERATED_BODY()
+public:
+    ASurvivalScrapHelicopter();
+};
+
+UCLASS()
+class ASurvivalQuadrotor : public ASurvivalBicycle
+{
+    GENERATED_BODY()
+public:
+    ASurvivalQuadrotor();
 };

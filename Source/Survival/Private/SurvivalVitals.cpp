@@ -67,8 +67,9 @@ constexpr FWorkshopItem WorkshopItems[] = {
     {TEXT("Shovel"), 1}, {TEXT("Electric chainsaw"), 1},
     {TEXT("Fasteners"), 100}, {TEXT("Copper wire"), 100}, {TEXT("Binding tape"), 50},
     {TEXT(".50 AE cartridges"), 50}, {TEXT("12-gauge slugs"), 40},
+    {TEXT("Benzine can"), 10}, {TEXT("Pedal-assist kit"), 1}, {TEXT("Electric drive kit"), 1},
 };
-static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::Shells) + 1);
+static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::ElectricDrive) + 1);
 }
 
 const TCHAR* SurvivalItemName(ESurvivalItem Item)
@@ -325,6 +326,10 @@ TConstArrayView<FSurvivalRecipe> GetSurvivalRecipes()
             {{Item::ToughFilament, 1}, {Item::FuelCell, 1}}, ETraining::Workbench, Item::None, Item::Printer},
         {Item::EmptyBottle, TEXT("Water"), TEXT("Print an empty bottle."),
             {{Item::Filament, 1}, {Item::FuelCell, 1}}, ETraining::Count, Item::None, Item::Printer},
+        {Item::PedalAssist, TEXT("Vehicles"), TEXT("Install in a bicycle hood for battery-assisted pedaling."),
+            {{Item::CopperWire, 4}, {Item::Gear, 2}, {Item::Fasteners, 4}}},
+        {Item::ElectricDrive, TEXT("Vehicles"), TEXT("Convert a dirtbike to a rechargeable electric drive."),
+            {{Item::CopperWire, 8}, {Item::Steel, 2}, {Item::Gear, 2}}},
         {Item::FuelCell, TEXT("Components"), TEXT("Assemble a portable power cell."),
             {{Item::CopperOre, 1}, {Item::ScrapIron, 1}, {Item::Plastic, 1}}},
         {Item::GrilledMeal, TEXT("Food"), TEXT("Prepare a filling meal on a radiator grill."),

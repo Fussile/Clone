@@ -289,7 +289,12 @@ private:
     bool PowerInteract(const FHitResult& Hit);
     FString PowerPrompt() const;
     void ReleaseJumpOrBrake();
-    UFUNCTION(Server,Reliable) void ServerScooterBrake(bool bHeld);
+    UPROPERTY(Replicated) TArray<int32> FleetPouch;
+    float DriveThrottle=0.f, DriveTurn=0.f, DriveLift=0.f;
+    bool bDriveBrake=false;
+    double NextDriveInput=0.;
+    float LastRideYaw=0.f;
+    UFUNCTION(Server,Unreliable) void ServerDriveVehicle(ASurvivalBicycle* Vehicle,float Throttle,float Turn,float Lift,bool Brake);
     UFUNCTION(Server,Reliable) void ServerPlaceElectrical(FVector_NetQuantize10 Point);
     UFUNCTION(Server,Reliable) void ServerPowerInteract(ASurvivalPower* Device,FVector_NetQuantize10 Point,uint8 Action);
     UFUNCTION() void OnRep_MountedBike();

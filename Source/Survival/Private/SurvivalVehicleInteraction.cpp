@@ -3,6 +3,7 @@
 #include "SurvivalBicycle.h"
 #include "SurvivalPower.h"
 #include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -18,7 +19,7 @@
 
 namespace
 {
-enum EBikeAction { Board, Lock, Trunk, Hood, Dismount, ExchangeBikePart, Remove, Deposit, Withdraw };
+enum EBikeAction { Board, Lock, Trunk, Hood, Dismount, ExchangeBikePart, Remove, Deposit, Withdraw, FillTank, FitBattery, CarryBattery };
 constexpr float Reach = 260.f;
 class SBicyclePanel : public SCompoundWidget
 {
@@ -56,9 +57,15 @@ bool ASurvivalCharacter::CanReachBike(const ASurvivalBicycle* Bike, FVector Poin
 }
 FString ASurvivalCharacter::BicyclePrompt() const
 {
-    if (MountedBike && MountedBike->IsElectric())
-        return FString::Printf(TEXT("Scooter   %.0f%%   [Space] Brake   [E] Dismount"),100.f*MountedBike->Charge/FMath::Max(1.f,ScooterPower::Capacity(MountedBike->Parts[3])));
-    if (MountedBike) return TEXT("[E] Dismount");
+    if (MountedBike)
+    {
+        const FString Power=MountedBike->IsElectric() ? FString::Printf(TEXT("   Battery %.0f%%"),
+            100.f*MountedBike->Charge/FMath::Max(1.f,ScooterPower::Capacity(MountedBike->BatteryQuality()))) :
+            MountedBike->Kind()!=VehicleDynamics::Kind::Bicycle ? FString::Printf(TEXT("   Benzine %.0f%%"),MountedBike->Benzine) : FString();
+        return FString(MountedBike->VehicleName())+Power+(MountedBike->IsAircraft() ?
+            TEXT("   [W/S] Fly   [A/D] Turn   [Space/C] Climb / descend   [E] Exit on ground") :
+            TEXT("   [W/S] Drive / slow   [A/D] Steer   [Space] Brake   [E] Dismount"));
+    }
     if (BikeWidget || bBuildMode || bInventoryOpen || HasOpenContainer()) return {};
     FHitResult Hit;
     const FString Electrical=PowerPrompt();
@@ -81,6 +88,19 @@ void ASurvivalCharacter::ReleaseInteract()
 }
 void ASurvivalCharacter::OnRep_MountedBike()
 {
+    DriveThrottle=DriveTurn=DriveLift=0.f; bDriveBrake=false; NextDriveInput=0.;
+    bUseControllerRotationYaw=MountedBike==nullptr;
+    GetCapsuleComponent()->SetCollisionEnabled(MountedBike ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
+    if (MountedBike)
+    {
+        GetCharacterMovement()->DisableMovement();
+        LastRideYaw=MountedBike->GetActorRotation().Yaw;
+        if (IsLocallyControlled() && Controller)
+        {
+            FRotator View=Controller->GetControlRotation(); View.Yaw=LastRideYaw; Controller->SetControlRotation(View);
+        }
+    }
+    else if (HealthPoints>0) GetCharacterMovement()->SetMovementMode(MOVE_Falling);
     ReleaseTrigger();
     bAimHeld=false;
     UpdateSidearmView();
@@ -90,6 +110,18 @@ void ASurvivalCharacter::BikeTick()
     if (HasAuthority() && MountedBike && (HealthPoints<=0 || !Controller || bWaterSwimming))
     {
         MountedBike->Park(); MountedBike=nullptr; OnRep_MountedBike();
+    }
+    if (MountedBike && IsLocallyControlled() && Controller)
+    {
+        const float Heading=MountedBike->GetActorRotation().Yaw;
+        FRotator View=Controller->GetControlRotation();
+        View.Yaw+=FMath::FindDeltaAngleDegrees(LastRideYaw,Heading); Controller->SetControlRotation(View); LastRideYaw=Heading;
+        const double Now=GetWorld()->GetTimeSeconds();
+        if (Now>=NextDriveInput)
+        {
+            NextDriveInput=Now+.05;
+            ServerDriveVehicle(MountedBike,DriveThrottle,DriveTurn,DriveLift,bDriveBrake);
+        }
     }
     if (!IsLocallyControlled() || (BikePressTime<0 && !BikeWidget)) return;
     if (bInventoryOpen || HasOpenContainer() || !CanReachBike(TargetBike.Get(),BikeContact)
@@ -103,6 +135,12 @@ void ASurvivalCharacter::BikeTick()
     }
     else if (BikeWidget && BikeRevision!=TargetBike->Revision) OpenBikePage(BikePage);
 }
+void ASurvivalCharacter::ServerDriveVehicle_Implementation(ASurvivalBicycle* Vehicle,float Throttle,float Turn,float Lift,bool Brake)
+{
+    if (Vehicle && MountedBike==Vehicle && Vehicle->Rider==this && HealthPoints>0)
+        Vehicle->SetDriveInput(Throttle,Turn,Lift,Brake);
+}
+
 void ASurvivalCharacter::EndPlay(const EEndPlayReason::Type Reason)
 {
     if (HasAuthority() && MountedBike) MountedBike->Park();
@@ -159,24 +197,36 @@ void ASurvivalCharacter::OpenBikePage(int32 Page)
         Rows->AddSlot().AutoHeight()[SNew(SBox).MaxDesiredHeight(360)[List]];
         if (Page==3)
         {
-            const auto& Pouch=Bike->IsElectric() ? ScooterPouch : CarriedBikeParts;
-            if (Bike->IsElectric())
-                List->AddSlot()[SNew(STextBlock).Text(FText::FromString(FString::Printf(TEXT("Battery   %.1f / %.1f   |   Carry battery, then [P] to place"),Bike->Charge,ScooterPower::Capacity(Bike->Parts[3]))))];
+            using Kind=VehicleDynamics::Kind;
+            const auto K=Bike->Kind();
+            if (Bike->HasBatteryBay())
+                List->AddSlot()[SNew(STextBlock).Text(FText::FromString(FString::Printf(TEXT("Battery   %.1f / %.1f   |   Carry battery, then [P] to place"),Bike->Charge,ScooterPower::Capacity(Bike->BatteryQuality()))))];
+            if (Bike->CanConvert())
+            {
+                List->AddSlot()[Button(TEXT("Carry conversion battery"),CarryBattery,0,Bike->ConversionBattery>0 && ScooterPouch[3]==0)];
+                List->AddSlot()[Button(TEXT("Fit carried battery"),FitBattery,0,ScooterPouch[3]>0)];
+            }
+            if (!Bike->IsElectric() && K!=Kind::Bicycle)
+                List->AddSlot()[Button(FString::Printf(TEXT("Refuel from trunk   %.0f%%"),Bike->Benzine),FillTank,0,
+                    Bike->Benzine<100.f && Bike->Cargo[static_cast<int32>(ESurvivalItem::Benzine)]>0)];
             for (int32 I=0; I<Bike->PartCount; ++I)
             {
-                if (!Bike->Parts.IsValidIndex(I) || !Bike->Spares.IsValidIndex(I) || !Pouch.IsValidIndex(I)) continue;
-                const int32 Spare=Pouch[I] ? Pouch[I] : Bike->Spares[I];
+                const bool StandardBattery=K==Kind::Scooter || (K==Kind::Quadrotor && I==3);
+                const auto& Pouch=StandardBattery ? ScooterPouch : K==Kind::Bicycle ? CarriedBikeParts : FleetPouch;
+                const int32 PouchIndex=I+((StandardBattery || K==Kind::Bicycle) ? 0 : (static_cast<int32>(K)-2)*Bike->PartCount);
+                if (!Bike->Parts.IsValidIndex(I) || !Bike->Spares.IsValidIndex(I) || !Pouch.IsValidIndex(PouchIndex)) continue;
+                const int32 Spare=Pouch[PouchIndex] ? Pouch[PouchIndex] : Bike->Spares[I];
                 const FString Label=FString::Printf(TEXT("%s   Q%d    /    Fit Q%d"),Bike->PartName(I),Bike->Parts[I],Spare);
                 List->AddSlot()[SNew(SHorizontalBox)
                     +SHorizontalBox::Slot()[Button(Label,ExchangeBikePart,I,Spare>0)]
-                    +SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Carry part"),Remove,I,Bike->Parts[I]>0 && (Bike->Mods==0 || (Bike->IsElectric() && I==3)) && !Pouch[I])]];
+                    +SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Carry part"),Remove,I,Bike->Parts[I]>0 && (Bike->Mods==0 || (StandardBattery && I==3)) && !Pouch[PouchIndex])]];
             }
             List->AddSlot()[SNew(STextBlock).Text(FText::FromString(TEXT("Expansion kits are stored in the trunk.")))];
-            for (int32 I=0; I<Bike->ModCount; ++I)
+            for (int32 I=0; I<Bike->ModCount(); ++I)
             {
-                const bool Open=I<Bike->ExpansionSlots() || (Bike->Mods & (1<<I));
+                const bool Open=Bike->Quality()>=Bike->ModThreshold(I) || (Bike->Mods & (1<<I));
                 const FString Label=FString::Printf(TEXT("%s   /   %s"),Bike->ModName(I),Open ?
-                    ((Bike->Mods & (1<<I)) ? TEXT("Uninstall") : TEXT("Install")) : (I==0 ? TEXT("Requires Q250") : TEXT("Requires Q850")));
+                    ((Bike->Mods & (1<<I)) ? TEXT("Uninstall") : TEXT("Install")) : (Bike->ModThreshold(I)==250 ? TEXT("Requires Q250") : TEXT("Requires Q850")));
                 List->AddSlot()[Button(Label,ExchangeBikePart,Bike->PartCount+I,Open)];
             }
         }
@@ -222,9 +272,26 @@ void ASurvivalCharacter::ServerBikeAction_Implementation(ASurvivalBicycle* Bike,
 {
     if (Action==Dismount && MountedBike && MountedBike==Bike)
     {
-        USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Gear, Bike->GetActorLocation());
-        Bike->Park();
-        SetActorLocation(GetActorLocation()+GetActorRightVector()*75, true);
+        auto* PC=Cast<APlayerController>(Controller);
+        if (!Bike->CanPark()) { if (PC) PC->ClientMessage(TEXT("Land and slow down to dismount.")); return; }
+        const FVector Here=Bike->GetActorLocation();
+        FVector Exit;
+        bool Found=false;
+        const float Height=GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(VehicleExit),false,this);
+        Query.AddIgnoredActor(Bike);
+        for (float Side : {1.f,-1.f})
+        {
+            const FVector Beside=Here+Bike->GetActorRightVector()*Side*Bike->ExitDistance();
+            FHitResult Floor;
+            if (!GetWorld()->LineTraceSingleByChannel(Floor,Beside+FVector::UpVector*90,Beside-FVector::UpVector*160,ECC_Visibility,Query) || Floor.ImpactNormal.Z<.65f) continue;
+            Exit=Floor.ImpactPoint+FVector::UpVector*(Height+3.f);
+            if (!GetWorld()->OverlapBlockingTestByChannel(Exit,FQuat::Identity,ECC_Pawn,
+                FCollisionShape::MakeCapsule(GetCapsuleComponent()->GetScaledCapsuleRadius(),Height),Query)) { Found=true; break; }
+        }
+        if (!Found) { if (PC) PC->ClientMessage(TEXT("Both exits are blocked.")); return; }
+        USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Gear, Here);
+        Bike->Park(); SetActorLocation(Exit,false);
         MountedBike=nullptr; OnRep_MountedBike(); ForceNetUpdate(); return;
     }
     const bool Access=!MountedBike && CanReachBike(Bike,Point) && Bike->CanAccess(*this);
@@ -241,17 +308,27 @@ void ASurvivalCharacter::ServerBikeAction_Implementation(ASurvivalBicycle* Bike,
     {
         SetStance(EStance::Standing);
         if (bIsCrouched) return;
-        SetActorLocation(Bike->GetActorLocation()+FVector::UpVector*36,true);
         USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Gear, Bike->GetActorLocation());
         Bike->Mount(*this); MountedBike=Bike; OnRep_MountedBike(); ForceNetUpdate();
     }
-    if ((Action!=ExchangeBikePart && Action!=Remove) || Bike->Revision!=Revision) return;
-    auto& Pouch=Bike->IsElectric() ? ScooterPouch : CarriedBikeParts;
-    const bool bFromPouch=Slot==3 && (Action==Remove || Pouch[3]>0);
-    if (Bike->Service(Slot,Action==Remove,Pouch))
+    if (Bike->Revision!=Revision) return;
+    if (Action==FillTank) { Bike->RefuelFromCargo(); return; }
+    if (Action==FitBattery || Action==CarryBattery)
+    {
+        if (Bike->ExchangeBattery(ScooterPouch[3],PouchCharge,Action==CarryBattery)) ForceNetUpdate();
+        return;
+    }
+    if (Action!=ExchangeBikePart && Action!=Remove) return;
+    using Kind=VehicleDynamics::Kind;
+    const auto K=Bike->Kind();
+    const bool StandardBattery=K==Kind::Scooter || (K==Kind::Quadrotor && Slot==3);
+    auto& Pouch=StandardBattery ? ScooterPouch : K==Kind::Bicycle ? CarriedBikeParts : FleetPouch;
+    const int32 Offset=(StandardBattery || K==Kind::Bicycle) ? 0 : (static_cast<int32>(K)-2)*Bike->PartCount;
+    const bool bFromPouch=StandardBattery && Slot==3 && (Action==Remove || ScooterPouch[3]>0);
+    if (Bike->Service(Slot,Action==Remove,Pouch,Offset))
     {
         USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Metal, Bike->GetActorLocation());
-        if (Bike->IsElectric() && Slot==3)
+        if (StandardBattery && Slot==3)
         {
             float& Other=bFromPouch ? PouchCharge : Bike->SpareCharge;
             Swap(Other,Bike->Charge);

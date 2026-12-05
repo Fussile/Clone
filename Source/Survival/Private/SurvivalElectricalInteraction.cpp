@@ -15,15 +15,7 @@ enum EDeviceAction : uint8 { UseDevice, PackDevice, AddFuel };
 void ASurvivalCharacter::ReleaseJumpOrBrake()
 {
     StopJumping();
-    if (MountedBike && MountedBike->IsElectric()) ServerScooterBrake(false);
-}
-void ASurvivalCharacter::ServerScooterBrake_Implementation(bool bHeld)
-{
-    if (MountedBike && MountedBike->IsElectric() && MountedBike->Rider==this)
-    {
-        MountedBike->bBraking=bHeld;
-        MountedBike->ForceNetUpdate();
-    }
+    bDriveBrake=false;
 }
 FString ASurvivalCharacter::PowerPrompt() const
 {
