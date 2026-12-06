@@ -250,6 +250,8 @@ public:
     int32 GetHealthPoints() const { return HealthPoints; }
     int32 GetAmmo() const;
     ESurvivalItem ActiveAmmo() const;
+    TConstArrayView<ESurvivalItem> GetAmmoWheelItems() const { return WheelItems; }
+    int32 GetAmmoWheelSelection() const;
     int32 GetReserveAmmo() const;
     bool IsReloading() const { return ReloadCompleteAt >= 0.0; }
     bool IsAimingSidearm() const;
@@ -526,6 +528,17 @@ private:
     double RifleReloadDuration = 0.;
     void ToggleBuildMode();
     void RotatePiece();
+    void FinishReloadGesture();
+    void UpdateReloadGesture();
+    void CancelReloadGesture();
+    bool CanChooseLoad() const;
+    bool SetWeaponLoad(ESurvivalItem Item);
+    void ReloadHeldFirearm();
+    int32 WheelWeaponId = INDEX_NONE;
+    int32 QueuedReloadId = INDEX_NONE;
+    double WheelOpensAt = 0.;
+    TArray<ESurvivalItem> WheelItems;
+    TSharedPtr<class FSurvivalWheelMouse> WheelMouse;
     void NextPiece();
     void PreviousPiece();
     void PlacePlan();

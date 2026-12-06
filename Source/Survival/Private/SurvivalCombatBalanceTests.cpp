@@ -6,6 +6,32 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include <random>
+#include "SurvivalAmmo.h"
+#include "SurvivalWheelDirection.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurvivalAmmoWheelTest, "Survival.UI.AmmoWheelDirections",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSurvivalAmmoWheelTest::RunTest(const FString&)
+{
+    using namespace SurvivalWheelDirection;
+    using Family = SurvivalImpact::Family;
+    for (Family Kind : {Family::Pistol, Family::Magnum, Family::Carbine, Family::HeavyRifle, Family::Massive, Family::Shotgun})
+    {
+        int32 Count = 0;
+        for (const auto& Option : AmmoLoads) Count += Option.Family == Kind;
+        TestEqual(TEXT("Compatible loads in the catalogue"), Count, Kind == Family::Massive ? 4 : 3);
+        for (int32 Slot=0; Slot<Count; ++Slot)
+        {
+            const auto Direction = Icon(Slot,Count);
+            const Point Flick = Move({}, {Direction.X*1000., Direction.Y*1000.});
+            TestEqual(TEXT("Flick selects the displayed icon"),Nearest(Flick,Count),Slot);
+            TestEqual(TEXT("Returning to centre clears selection"),Nearest(Move(Flick,{-Flick.X,-Flick.Y}),Count),INDEX_NONE);
+        }
+    }
+    TestEqual(TEXT("Resting mouse movement stays neutral"),Nearest({3.,2.},3),INDEX_NONE);
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurvivalCombatBalance, "Survival.Combat.HealthAndEncounters",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
