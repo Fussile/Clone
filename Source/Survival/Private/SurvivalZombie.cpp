@@ -211,7 +211,11 @@ void ASurvivalZombie::ApplyAttack()
     }
     else if (ASurvivalCharacter* Target = Cast<ASurvivalCharacter>(Hit.GetActor()))
     {
-        Target->TakeSurvivalDamage(ContactDamage, true);
+        const float Threat=(EnemyKind==EEncounterEnemy::Toxic ? 1.8f : bIsRunner ? 1.3f : 1.f)+FMath::Min(StageBonus*.025f,.7f);
+        const float ReachHeight=EnemyKind==EEncounterEnemy::Hound ? -.6f : FMath::FRandRange(-.7f,.8f);
+        FVector Contact=Hit.ImpactPoint;
+        Contact.Z=Target->GetActorLocation().Z+ReachHeight*Target->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        Target->ReceiveStrike(ContactDamage,SurvivalInjury::Source::Zombie,Contact,Threat);
     }
 }
 

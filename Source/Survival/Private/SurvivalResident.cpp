@@ -88,7 +88,7 @@ void ASurvivalResident::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
     DOREPLIFETIME_CONDITION(ASurvivalResident, OutfitIndex, COND_InitialOnly);
 }
 
-FString ASurvivalResident::Description() const { return Looks[Identity].Name; }
+FString ASurvivalResident::Description() const { return UsesFists() ? TEXT("Raider | Brawler") : Looks[Identity].Name; }
 
 FString ASurvivalResident::Greeting() const
 {
@@ -171,7 +171,7 @@ void ASurvivalResident::BeginPlay()
         FitPart(Gear(TEXT("body_armor_flak_jacket_remaster_pack")),TEXT("Spine1"),{35,47,43},{0,0,4});
     if (Identity == 2 || Identity == 5 || (IsRaider() && OutfitIndex%4 != 1))
         FitPart(Gear(TEXT("police_sam_browne_gun_belt")),TEXT("Hips"),{32,42,9},{0,0,2});
-    if (Style.Prop)
+    if (Style.Prop && !UsesFists())
     {
         const FString Path = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/World.World"),Style.Prop);
         constexpr double Lengths[] = {112,18,95,24};
@@ -220,7 +220,8 @@ void ASurvivalResident::StepAI(double Now)
                 const int32 HitDamage = Damage[Identity-6]+Tier-1;
                 if (Identity == 9)
                 {
-                    Target->ReceiveRaiderStrike(HitDamage);
+                    const FVector Contact=Goal+FVector(0,0,FMath::FRandRange(-.70f,.85f)*Target->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+                    Target->ReceiveStrike(HitDamage, UsesFists() ? SurvivalInjury::Source::Blunt : SurvivalInjury::Source::Sharp,Contact);
                 }
                 else
                 {
@@ -238,7 +239,7 @@ void ASurvivalResident::StepAI(double Now)
                         this,this,ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
                     if (Round)
                     {
-                        Round->SetRaiderDamage(HitDamage);
+                        Round->SetRaiderDamage(HitDamage,Identity==6);
                         if (bBow)
                         {
                             Round->SetReplicates(true);

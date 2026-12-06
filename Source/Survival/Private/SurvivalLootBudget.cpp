@@ -127,6 +127,7 @@ constexpr FItemValue Values[] = {
     {EItem::MagnumRounds, 4, 0}, {EItem::Shells, 4, 0}, {EItem::Foregrip, 25, 0},
     {EItem::ExtendedTube, 32, 0}, {EItem::PumpActionKit, 38, 0},
     {EItem::Benzine, 12, 0}, {EItem::PedalAssist, 68, 0}, {EItem::ElectricDrive, 92, 0},
+    {EItem::Splint, 14, 0}, {EItem::Cast, 38, 0}, {EItem::Antibiotics, 32, 0}, {EItem::TraumaKit, 55, 0},
 };
 static_assert(UE_ARRAY_COUNT(Values) == static_cast<int32>(EItem::Count));
 static_assert([]{
@@ -165,7 +166,7 @@ constexpr FPoolEntry Building[] = {
     {EItem::TimberDoor, 9, 3}, {EItem::BuilderGuide, 4}
 };
 constexpr FPoolEntry Medical[] = {
-    {EItem::Bandage, 36, 4}, {EItem::FieldDressing, 16, 3}, {EItem::Water, 14, 4},
+    {EItem::Splint,12}, {EItem::Cast,7}, {EItem::Antibiotics,10}, {EItem::TraumaKit,6}, {EItem::Bandage, 36, 4}, {EItem::FieldDressing, 16, 3}, {EItem::Water, 14, 4},
     {EItem::Cloth, 12, 12}, {EItem::DressingSchematic, 4}
 };
 constexpr FPoolEntry Office[] = {
@@ -338,7 +339,7 @@ TArray<FSurvivalLootSlot> SurvivalLootBudget::Roll(ESurvivalLootProfile Profile,
         {
             // Sample gear options so a long clothing catalog does not dilute the other weights.
             for (int32 Option = 0; Option < 3; ++Option)
-                AddChoice(Choices, MakeStack(EItem::None, 1, 0, Random.RandRange(0, UE_ARRAY_COUNT(SurvivalGear) - 1)),
+                AddChoice(Choices, MakeStack(EItem::None, 1, Random.RandRange(1,QualityCeiling), Random.RandRange(0, UE_ARRAY_COUNT(SurvivalGear) - 1)),
                     FMath::Max(1, Entry.Weight / 3), Budget);
         }
         else if (Values[static_cast<int32>(Entry.Item)].QualitySteps > 0)

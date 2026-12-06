@@ -6,6 +6,7 @@
 #include "SurvivalBuilding.h"
 #include "SurvivalVitals.h"
 #include "SurvivalFear.h"
+#include "SurvivalInjuries.h"
 #include "SurvivalProgression.h"
 #include "SurvivalHordePressure.h"
 #include "SurvivalSupplyCrate.h"
@@ -194,21 +195,24 @@ private:
     float WeaponRecoil(ESurvivalItem Weapon) const;
 public:
     int32 GearCount(int32 Index) const;
-    bool IsWearing(int32 Index) const { return WornGear.Contains(Index); }
+    bool IsWearing(int32 Index) const { return WornGear.ContainsByPredicate([Index](FIntVector Garment){return Garment.X==Index;}); }
     UFUNCTION(Server, Reliable)
-    void ServerSetGearEquipped(int32 Index, bool bEquip);
+    void ServerSetGearEquipped(int32 Index, bool bEquip, int32 Quality, int32 Dye);
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     static bool CanQuickSlot(ESurvivalItem Item);
+    UFUNCTION(Server,Reliable)
+    void ServerCycleDye(int32 Index,int32 Quality,int32 Dye);
     bool SplitSelection();
     bool CanDropSelection() const;
     void DropSelection();
     UFUNCTION(Server, Reliable)
-    void ServerDropGear(int32 Index);
+    void ServerDropGear(int32 Index, int32 Quality, int32 Dye);
 private:
     UPROPERTY(Replicated)
-    TArray<int32> OwnedGear;
+    TArray<FIntVector> OwnedGear; // Garment definition and quality.
     UPROPERTY(ReplicatedUsing=RefreshGear)
-    TArray<int32> WornGear;
+    TArray<FIntVector> WornGear;
+    bool HasSpareGarment(FIntVector Garment) const;
     UFUNCTION()
     void RefreshGear();
     UPROPERTY()
@@ -253,7 +257,8 @@ public:
     int32 GetLivingNightHorde() const;
     int32 GetEncounterStage() const;
     int32 RaiderStage() const { return FMath::Clamp(1 + (HordeLevel()-1)/4, 1, 7); }
-    void ReceiveRaiderStrike(int32 Amount);
+    void ReceiveStrike(int32 Amount, SurvivalInjury::Source Weapon, const FVector& Contact, float Threat=1.f);
+    FString InjuryStatus() const;
     bool StartNightHorde(bool bScouts = false);
     void UpdateHordePressure(double Now, bool bNight);
     bool HasHordeWarning() const { return bHordeWarning; }
@@ -274,6 +279,7 @@ protected:
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void OnJumped_Implementation() override;
+    virtual void OnMovementModeChanged(EMovementMode Previous, uint8 PreviousCustom) override;
     virtual void Landed(const FHitResult& Hit) override;
     virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
@@ -383,7 +389,7 @@ private:
     UFUNCTION(Server, Reliable)
     void ServerWearFiber(uint8 ItemId);
     UFUNCTION(Server, Reliable)
-    void ServerRecycleGear(int32 Gear);
+    void ServerRecycleGear(int32 Gear, int32 Quality, int32 Dye);
     UFUNCTION(Client, Reliable)
     void ClientGearRecycled(int32 Gear);
     UFUNCTION(Server, Reliable)
@@ -620,7 +626,9 @@ private:
     TObjectPtr<UTextureRenderTarget2D> ScopeTexture;
     FVector ViewmodelHip = FVector::ZeroVector;
     FVector ViewmodelAim = FVector::ZeroVector;
-    int32 HealthPoints = 100;
+    SurvivalInjury::State Injuries;
+    double FallPeak = 0;
+    int32 HealthPoints = SurvivalInjury::MaxHealth;
     double HitMarkerUntil = -1.0;
     double CarriedLootValue() const;
     // The prototype keeps the remote owner's backpack and several XP awards on the owning client.

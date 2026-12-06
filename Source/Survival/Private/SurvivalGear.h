@@ -1,6 +1,12 @@
 #pragma once
 #include "CoreMinimal.h"
 
+// Dye uses the first modification slot. Quality unlocks four additional slots.
+constexpr int32 GarmentModSlots(int32 Quality)
+{
+    return 1+(Quality>=250)+(Quality>=450)+(Quality>=650)+(Quality>=850);
+}
+
 struct FSurvivalGearDefinition
 {
     const TCHAR* Id;

@@ -23,7 +23,7 @@ enum class ESurvivalItem : uint8
     Chamber, Lathe, Sawmill, Mill, Bellows, Mold,
     Pot, Grill, Oven, PowerSupply, Filament, ToughFilament,
     FuelCell, GrilledMeal, OvenMeal, ToolManual, ScienceManual, SteelManual, PannierRack, TouringGears, ScooterBasket, RegenBrake, RailReflex, HoloSight,
-    Pick, Hatchet, FireAxe, Shovel, Chainsaw, Fasteners, CopperWire, BindingTape, MagnumRounds, Shells, Foregrip, ExtendedTube, PumpActionKit, Benzine, PedalAssist, ElectricDrive, Count
+    Pick, Hatchet, FireAxe, Shovel, Chainsaw, Fasteners, CopperWire, BindingTape, MagnumRounds, Shells, Foregrip, ExtendedTube, PumpActionKit, Benzine, PedalAssist, ElectricDrive, Splint, Cast, Antibiotics, TraumaKit, Count
 };
 
 constexpr float SurvivalWaterIllnessChance(ESurvivalItem Water)
@@ -39,7 +39,7 @@ constexpr bool IsModernTool(ESurvivalItem Item)
 constexpr bool IsWorkshopItem(ESurvivalItem Item)
 {
     return (Item >= ESurvivalItem::IronOre && Item <= ESurvivalItem::RegenBrake) || (Item >= ESurvivalItem::Pick && Item <= ESurvivalItem::Shells)
-        || (Item >= ESurvivalItem::Benzine && Item <= ESurvivalItem::ElectricDrive);
+        || (Item >= ESurvivalItem::Benzine && Item <= ESurvivalItem::TraumaKit);
 }
 
 constexpr int32 WorkshopIndex(ESurvivalItem Item)
@@ -131,6 +131,7 @@ struct FSurvivalPackCell
 
     int32 GearIndex = INDEX_NONE;
     int32 WeaponId = INDEX_NONE;
+    int32 Dye=0;
 
     bool IsEmpty() const { return (Item == ESurvivalItem::None && GearIndex == INDEX_NONE) || Count <= 0; }
 };
@@ -201,8 +202,8 @@ struct FSurvivalItems
 
     static_assert(FSurvivalWeaponAssembly::PartCount == 4);
     UPROPERTY()
-    int32 WorkshopStacks[67]{};
-    static_assert(WorkshopIndex(ESurvivalItem::ElectricDrive) + 1 == UE_ARRAY_COUNT(WorkshopStacks));
+    int32 WorkshopStacks[71]{};
+    static_assert(WorkshopIndex(ESurvivalItem::TraumaKit) + 1 == UE_ARRAY_COUNT(WorkshopStacks));
     void Add(const FSurvivalItems& Other);
 };
 

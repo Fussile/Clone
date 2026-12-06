@@ -70,7 +70,7 @@ void ASurvivalCharacter::Recycle()
     if (Cell.GearIndex != INDEX_NONE)
     {
         bFieldRequestPending = true;
-        ServerRecycleGear(Cell.GearIndex);
+        ServerRecycleGear(Cell.GearIndex,Cell.Quality,Cell.Dye);
         return;
     }
 
@@ -107,15 +107,15 @@ void ASurvivalCharacter::Recycle()
     FieldMessage(TEXT("Scrapped one item. Fractional recovery carries over."));
 }
 
-void ASurvivalCharacter::ServerRecycleGear_Implementation(int32 Gear)
+void ASurvivalCharacter::ServerRecycleGear_Implementation(int32 Gear, int32 Quality, int32 Dye)
 {
     if (HealthPoints <= 0 || Gear < 0 || Gear >= UE_ARRAY_COUNT(SurvivalGear) ||
-        GearCount(Gear) <= (IsWearing(Gear) ? 1 : 0))
+        !HasSpareGarment(FIntVector(Gear,Quality,Dye)))
     {
         ClientFieldResult(false, static_cast<uint8>(ScrapItem::None));
         return;
     }
-    OwnedGear.RemoveSingle(Gear);
+    OwnedGear.RemoveSingle(FIntVector(Gear,Quality,Dye));
     ForceNetUpdate();
     ClientGearRecycled(Gear);
 }
