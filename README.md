@@ -42,6 +42,34 @@ Item values, pools, and profile defaults are in `Source/Survival/Private/Surviva
 
 Press **E** to scavenge containers and props. Destroying a prop forfeits its contents until the next refresh. Leaving and returning to a World Partition cell preserves remaining loot and slot arrangement until the shared server refresh, every three in-game days of active world time by default. Set `LootRefreshDays` in `Config/DefaultGame.ini` to change the interval.
 
+## Development roadmap
+
+### Respawn and introduction
+
+Implement the opening sequence and respawn flow after the core mechanics are complete. Use the team's introduction when it is ready.
+
+| Outcome | Design |
+| --- | --- |
+| Single-player, first recoverable incapacitation | Wake up in a raider holding cell after a short, skippable scene. Keep character progress. Escape with the option to recover confiscated carried gear nearby. Once the survivor reaches safety and recovers, they can survive another capture. |
+| Single-player, full death | Reload the last save and restore the character and world from that save. Fatal outcomes and an additional incapacitation before recovery count as full deaths. |
+| Multiplayer, any death | Respawn the affected player at a hostile camp with their gear close by. Everyone else keeps playing in the same world, including when the host's character dies. |
+
+After the first incapacitation, stabilize injuries with the lowest-tier applicable treatment. Preserve any higher-tier treatment already applied. If the survivor cast their broken arm before being downed by a zombie, the cast stays in place. Apply this rule to injuries individually so capture preserves prior care without granting free upgrades.
+
+### Base building and zombie breaches
+
+The current grid-building system has blueprints, material upgrades, repairs, and support-driven collapse. Zombies can already damage finished player-built pieces and break world doors and shutters in their immediate path. Most authored shells are static, and the current pursuit logic can get stuck outside a building or underneath a player on a higher floor.
+
+- Build on the existing support system with clearer snap and support previews, useful defensive pieces, and readable damage and repair states.
+- Give zombies routes into and through occupied buildings. Let them use reachable entrances and stairs, attack a barrier on that route, and continue once the opening is clear.
+- Give defensible world buildings authored breach points such as doors, shutters, windows, and weak wall panels. Keep the major shell intact and let players reinforce those openings to buy time. Test a boarded-up storefront and an upper-floor holdout before rolling the system out to more POIs.
+
+### Content still in production
+
+- Perk-system overhaul pending the team's Excel workbook.
+- Item sprites, heavier weapons, and additional modifications.
+- Handcrafted points of interest, including routes and breach points for buildings players can fortify.
+
 ## Build a playtest ZIP
 
 On Windows with Unreal Engine 5.8 and its supported C++ toolchain installed, run this from the repository root in PowerShell. Use your own UE 5.8 installation path.
