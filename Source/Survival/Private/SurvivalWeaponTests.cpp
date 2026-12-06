@@ -22,7 +22,9 @@ bool FSurvivalHeldFirearmActions::RunTest(const FString& Parameters)
         TestEqual(Model + TEXT(" default automatic fire"), Weapon.AutomaticInterval > 0.f, bAutomatic);
         if (!bAutomatic && Model != TEXT("Python357") && Model != TEXT("DesertEagle") && Model != TEXT("PumpShotgun")) continue;
 
-        const FString Folder = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/"), Weapon.Asset, bAutomatic ? TEXT("SightActions") : TEXT("ServiceActions"));
+        const TCHAR* Actions = bAutomatic ? TEXT("SightActions") :
+            Model == TEXT("Python357") ? TEXT("ServiceActions") : TEXT("ServiceViewmodel");
+        const FString Folder = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/"), Weapon.Asset, Actions);
         const auto* Rig = LoadObject<USkeletalMesh>(nullptr, *(Folder + TEXT("Rig0.Rig0")));
         if (!TestNotNull(Model + TEXT(" held rig"), Rig)) continue;
         TSet<const UAnimSequence*> Distinct;

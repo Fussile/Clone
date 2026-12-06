@@ -1563,7 +1563,8 @@ void ASurvivalCharacter::UpdateFirearmModel()
     }
     const auto Path = [Model](const TCHAR* Name)
     {
-        const TCHAR* Folder = Model == 3 || Model >= DesertEagleModel ? TEXT("ServiceActions") : Model >= 5 ? TEXT("SightActions") :
+        const TCHAR* Folder = (Model == DesertEagleModel || Model == PumpShotgunModel) ? TEXT("ServiceViewmodel") :
+            Model == 3 ? TEXT("ServiceActions") : Model >= 5 ? TEXT("SightActions") :
             Model == 4 ? TEXT("CombinedArms") : TEXT("OpticArms");
         return FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/%s.%s"), Arsenal[Model].Asset, Folder, Name, Name);
     };
@@ -1624,9 +1625,12 @@ void ASurvivalCharacter::UpdateFirearmModel()
             const double Lengths[] = {0, 0, 16, 22, 77, 59, 60, 30, 41};
             const double FitScale = (Model == 3 || Model >= DesertEagleModel ? FirearmLength[Model] : Lengths[Model]) / Barrel.Size();
             const bool bAutomatic = Arsenal[Model].AutomaticInterval > 0.f;
-            const FVector HipEye = bAutomatic ? FVector(35, 16, -16) : FVector(bPistol ? 37 : 18, 12, -13);
+            FVector HipEye = bAutomatic ? FVector(35, 16, -16) : FVector(bPistol ? 37 : 18, 12, -13);
+            if (Model == DesertEagleModel) HipEye = FVector(43, 12, -10);
+            if (Model == PumpShotgunModel) HipEye = FVector(28, 12, -11);
             const FVector HipPose = HipEye - Alignment.RotateVector(Rear * FitScale);
-            FVector AimPose = FVector(bPistol ? 42 : 16, 0, 0) - Alignment.RotateVector(Top * FitScale);
+            const double EyeRelief = bPistol ? 42. : Model == PumpShotgunModel ? 26. : 16.;
+            FVector AimPose = FVector(EyeRelief, 0, 0) - Alignment.RotateVector(Top * FitScale);
             if (bAutomatic)
             {
                 // Rear aperture and front post in the ready-pose mesh frame, in cm.
