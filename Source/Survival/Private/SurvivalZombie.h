@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameFramework/Character.h"
+#include "SurvivalImpact.h"
 #include "SurvivalZombie.generated.h"
 
 class ASurvivalCharacter;
@@ -18,7 +19,10 @@ public:
     ASurvivalZombie();
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     static ASurvivalZombie* SpawnOnGround(UWorld& World, const FVector& Around,
-        EEncounterEnemy Kind, int32 Stage, bool bHorde);
+        EEncounterEnemy Kind, int32 Stage, bool bHorde,uint8 Armor=0);
+    int32 ArmorAt(SurvivalImpact::Zone Zone) const;
+    void Ignite(){ BurnRemaining=3.f; }
+    int32 ThreatCost() const;
     bool IsPursuing(const ASurvivalCharacter& Player, double Now) const;
     void HitByShot(ASurvivalCharacter* Shooter, int32 Damage);
 
@@ -34,6 +38,7 @@ private:
 
     void UpdateLocomotion(bool bMoving);
     void ApplyAttack();
+    void FitArmor();
 
     UPROPERTY(EditAnywhere, Category = "Survival", meta = (ClampMin = "0"))
     float AggroRange = 0.0f;
@@ -51,6 +56,9 @@ private:
     double DetourSide = 1.0;
     UPROPERTY(Replicated)
     EEncounterEnemy EnemyKind = EEncounterEnemy::Walker;
+    UPROPERTY(Replicated)
+    uint8 ArmorMask=0;
+    float BurnRemaining=0.f, BurnFraction=0.f;
     int32 StageBonus = 0;
     int32 ContactDamage = 15;
     int32 Health = 90;

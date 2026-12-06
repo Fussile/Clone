@@ -134,6 +134,7 @@ private:
         int32 Ammo = 0;
         uint64 Mods = 0;
         int32 Firearm = INDEX_NONE;
+        ESurvivalItem Load=ESurvivalItem::None;
     };
     TArray<FWeaponInstance> WeaponItems;
     int32 SelectedWeaponId = INDEX_NONE;
@@ -241,8 +242,11 @@ public:
     int32 GetOxygenPercent() const { return OxygenPercent; }
     int32 GetWetnessPercent() const { return WetnessPercent; }
     int32 GetSawCharge() const { return SawPulses; }
+    bool IsHungry() const { return Pharmacology.hungry(Vitals.Hunger); }
+    float TemporaryWeaponProficiency() const { return Pharmacology.weaponProficiency(); }
     int32 GetHealthPoints() const { return HealthPoints; }
     int32 GetAmmo() const;
+    ESurvivalItem ActiveAmmo() const;
     int32 GetReserveAmmo() const;
     bool IsReloading() const { return ReloadCompleteAt >= 0.0; }
     bool IsAimingSidearm() const;
@@ -257,8 +261,9 @@ public:
     UTextureRenderTarget2D* GetScopeTexture() const;
     bool HasSidearm() const { return bHasSidearm; }
     int32 GetLivingNightHorde() const;
+    int32 ThreatPoints() const {return EncounterValue;}
     int32 GetEncounterStage() const;
-    int32 RaiderStage() const { return FMath::Clamp(1 + (HordeLevel()-1)/4, 1, 7); }
+    int32 RaiderStage() const { return FMath::Clamp(1+(EncounterValue-8)/12,1,7); }
     void ReceiveStrike(int32 Amount, SurvivalInjury::Source Weapon, const FVector& Contact, float Threat=1.f);
     FString InjuryStatus() const;
     bool StartNightHorde(bool bScouts = false);
@@ -630,6 +635,7 @@ private:
     FVector ViewmodelAim = FVector::ZeroVector;
     SurvivalInjury::State Injuries;
     SurvivalPharma::State Pharmacology;
+    float AnalgesicHealing=0.f;
     ESurvivalItem Consuming=ESurvivalItem::None;
     float UseElapsed=0;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> ConsumptionProp;
@@ -647,6 +653,8 @@ private:
     // The prototype keeps the remote owner's backpack and several XP awards on the owning client.
     UFUNCTION(Server, Unreliable)
     void ServerReportHordeActivity(int32 Level, int64 Experience, int32 CarriedValue);
+    int32 EncounterValue=8;
+    double NextValueSample=0.;
     int32 ReportedHordeLevel = 1;
     int64 ReportedExperience = 0;
     int32 ReportedCarriedValue = 0;

@@ -22,6 +22,13 @@ struct State
     {
         for (auto& time:remaining) time=std::max(0.f,time-dt);
     }
+    float hungerThreshold() const { return active(Effect::Cigarettes) ? 20.f : 35.f; }
+    bool hungry(float food) const { return food < hungerThreshold(); }
+    float weaponProficiency() const { return active(Effect::Amphetamines) ? 1.15f : 1.f; }
+    float healthRecovery(float dt) const
+    {
+        return .16f * std::min(dt, remaining[static_cast<int>(Effect::Vicodin)]);
+    }
     float staminaRate(bool sprint) const
     {
         float bonus=active(Effect::Amphetamines) ? 3.f : active(Effect::EnergyDrink) ? 1.8f : 0.f;

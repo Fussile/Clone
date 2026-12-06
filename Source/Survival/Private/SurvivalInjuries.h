@@ -103,7 +103,7 @@ struct State
         return changed;
     }
     template<class Roll>
-    int strike(Source weapon, Zone zone, Protection armor, int damage, float threat, Roll roll,bool right=false)
+    int strike(Source weapon, Zone zone, Protection armor, int damage, float threat, Roll roll,bool right=false,float bluntRisk=1.f)
     {
         using C=Condition;
         const auto inflict=[&](C c,float duration){wound(c,duration,hitSite(zone,right));};
@@ -112,7 +112,7 @@ struct State
         float exposure=1.f;
         if (stopped) exposure=.12f;
         else if (!bullet && armor!=Protection::None) exposure=armor==Protection::Fabric ? .94f : .58f;
-        auto chance=[&](float p){return roll()<std::clamp(p*exposure,0.f,1.f);};
+        auto chance=[&](float p){return roll()<std::clamp(p*exposure*(weapon==Source::Blunt ? bluntRisk : 1.f),0.f,1.f);};
         if (weapon==Source::Zombie)
         {
             if (chance(.13f*threat)) inflict(C::Bleeding,90);
@@ -139,13 +139,14 @@ struct State
         return std::max(1,static_cast<int>(std::round(damage*(stopped ? .30f : exposure)*(zone==Zone::Head ? 1.2f : 1.f))));
     }
     template<class Roll>
-    int advance(float dt,bool walking,bool sprinting,Roll roll)
+    int advance(float dt,bool walking,bool sprinting,Roll roll,bool pressureSupport=false,bool concussionCare=false,bool shockCare=false)
     {
         using C=Condition;
         if (has(C::Lung)) { lungDelay+=dt; if (lungDelay>=12) give(C::Hypoxia,30); } else lungDelay=0;
         float loss=(has(C::Bleeding) ? .30f : 0.f)+(has(C::InternalBleed) ? .42f : 0.f);
         blood=std::clamp(blood+(loss>0 ? -loss : .10f)*dt,0.f,100.f);
-        if (blood<65) give(C::Hypotension,3);
+        if (pressureSupport) time(C::Hypotension)=0;
+        else if (blood<65) give(C::Hypotension,3);
         damageDebt+=dt*((has(C::Hypoxia) ? .6f : 0.f)+(has(C::Infection) ? .07f : 0.f)+(blood<45 ? .7f : 0.f));
         bool stressed=(has(C::Sprain) && sprinting) || (has(C::Fracture) && walking);
         if (stressed && support<2)
@@ -170,6 +171,8 @@ struct State
             bool leg=i==int(C::Sprain)||i==int(C::Fracture);
             float rate=leg ? 1.f+.6f*support : 1.f;
             if (i==int(C::ArmFracture)) rate=1.f+.6f*armSupport;
+            if (concussionCare && i==int(C::Concussion)) rate=3.f;
+            if (shockCare && i==int(C::Shock)) rate=2.f;
             if (leg && sprinting) rate=0;
             seconds[i]=std::max(0.f,seconds[i]-dt*rate);
             for (auto& site:wounds) site[i]=std::min(seconds[i],std::max(0.f,site[i]-dt*rate));

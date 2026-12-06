@@ -1,4 +1,5 @@
 #include "SurvivalCharacter.h"
+#include "SurvivalThreat.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "SurvivalBicycle.h"
@@ -303,7 +304,19 @@ void ASurvivalCharacter::Tick(float DeltaSeconds)
         const auto* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
         const float DayLength = Mode ? Mode->GetDayLengthSeconds() : SurvivalClimate::DaySeconds;
         const int32 DaysSurvived = FMath::FloorToInt32(SurvivalAgeSeconds / DayLength);
-        LootGameStage = SurvivalLootBudget::GetGameStage(Progression.CharacterLevel, DaysSurvived);
+        const double Now=GetWorld()->GetTimeSeconds();
+        if (Now>=NextValueSample)
+        {
+            NextValueSample=Now+1.;
+            int32 Learned=0;
+            for (int32 I=0; I<FSurvivalProgression::EntryCount; ++I)
+            {
+                const auto Skill=static_cast<ETraining>(I);
+                Learned+=FMath::Max(0,Progression.Rank(Skill)-GetTrainingInfo(Skill).InitialRank);
+            }
+            EncounterValue=SurvivalThreat::PlayerValue(HordeLevel(),Learned,HordeWealth());
+            LootGameStage=SurvivalLootBudget::GetGameStage(Progression.CharacterLevel,DaysSurvived)+(EncounterValue-8)/8;
+        }
     }
     if (HasAuthority() && (bSearchingContainer || bViewingContainer))
         UpdateContainerSearch(DeltaSeconds);
@@ -1440,14 +1453,22 @@ float ASurvivalCharacter::ActiveAutomaticInterval() const
     return Model >= 0 && Model < UE_ARRAY_COUNT(Arsenal) ? Arsenal[Model].AutomaticInterval : 0.f;
 }
 
+ESurvivalItem ASurvivalCharacter::ActiveAmmo() const
+{
+    const int32 Id=GetToolbeltWeaponId(ActiveHotbarSlot);
+    if (!WeaponItems.IsValidIndex(Id)) return ESurvivalItem::None;
+    const auto& Gun=WeaponItems[Id];
+    return Gun.Load==ESurvivalItem::None ? FirearmAmmo(Gun.Item,Gun.Firearm) : Gun.Load;
+}
+
 int32 ASurvivalCharacter::GetReserveAmmo() const
 {
-    return GetItemCount(FirearmAmmo(ESurvivalItem::Sidearm, EquippedFirearm));
+    return GetItemCount(ActiveAmmo());
 }
 
 int32 ASurvivalCharacter::GetRifleReserve() const
 {
-    return GetItemCount(FirearmAmmo(ESurvivalItem::Rifle, EquippedFirearm));
+    return GetItemCount(ActiveAmmo());
 }
 
 void ASurvivalCharacter::UpdateFirearmModel()
@@ -1723,7 +1744,7 @@ void ASurvivalCharacter::UpdateSidearmAnimation()
     {
         const int32 Transfer = FMath::Min(GetReserveAmmo(), FMath::Max(0, WeaponCapacity(ESurvivalItem::Sidearm) - GetAmmo()));
         WeaponItems[Toolbelt[ActiveHotbarSlot].WeaponId].Ammo += Transfer;
-        ChangeItemCount(FirearmAmmo(ESurvivalItem::Sidearm, EquippedFirearm), -Transfer);
+        ChangeItemCount(ActiveAmmo(), -Transfer);
         ReloadCompleteAt = -1.0;
     }
     if (IsSidearmSelected() && !IsReloading() && Now >= NextShotAt)
@@ -2175,6 +2196,22 @@ bool ASurvivalCharacter::FireRound(const FVector& Origin, double Range, bool bRi
     {
         Round->SetRifleRound(GetWeaponAssembly(ESurvivalItem::Rifle).GetDamage());
     }
+    if (Round && ArrowDamage<=0)
+    {
+        Round->SetCartridge(ActiveAmmo());
+        if (ActiveAmmo()==ESurvivalItem::ShotgunBuckshot)
+        {
+            for (int32 Pellet=1; Pellet<6; ++Pellet)
+            {
+                const FVector Scatter=FMath::VRandCone(Direction,.045f);
+                if (auto* Extra=GetWorld()->SpawnActor<ASurvivalRound>(Muzzle,Scatter.Rotation(),Parameters))
+                {
+                    Extra->SetRifleRound(GetWeaponAssembly(ESurvivalItem::Rifle).GetDamage());
+                    Extra->SetCartridge(ActiveAmmo());
+                }
+            }
+        }
+    }
     if (Round && !HasAuthority())
         ServerResidentRound(Direction, ArrowDamage > 0.f ? 2 : bRifleRound ? 1 : 0, ArrowSpeed);
     if (Round && ArrowDamage <= 0.f)
@@ -2200,7 +2237,11 @@ void ASurvivalCharacter::ServerResidentRound_Implementation(FVector_NetQuantizeN
     Round->SetResidentOnly();
     Round->FinishSpawning(Pose);
     if (Kind == 2) Round->SetArrow(26.f,FMath::Clamp(ArrowSpeed,1800.f,4700.f));
-    else if (Kind == 1) Round->SetRifleRound(54.f);
+    else if (Kind == 1)
+    {
+        Round->SetRifleRound(54.f);
+        Round->SetCartridge(ESurvivalItem::RifleRounds);
+    }
 }
 
 void ASurvivalCharacter::ServerResidentBlade_Implementation(FVector_NetQuantize10 Contact)
@@ -2355,7 +2396,7 @@ void ASurvivalCharacter::UpdateRifle()
     {
         const int32 Space = FMath::Max(0, WeaponCapacity(ESurvivalItem::Rifle) - GetRifleAmmo());
         const int32 Transfer = FMath::Min(EquippedFirearm == PumpShotgunModel ? FMath::Min(1, Space) : Space, GetRifleReserve());
-        ChangeItemCount(FirearmAmmo(ESurvivalItem::Rifle, EquippedFirearm), -Transfer);
+        ChangeItemCount(ActiveAmmo(), -Transfer);
         WeaponItems[Toolbelt[ActiveHotbarSlot].WeaponId].Ammo += Transfer;
         RifleReloadAt = -1.0;
         if (EquippedFirearm == PumpShotgunModel && Transfer > 0) ReloadRifle();
@@ -2427,7 +2468,7 @@ int32 ASurvivalCharacter::GetEncounterStage() const
 {
     const auto* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
     const int32 Days = Mode ? Mode->GetWorldMinutes() / 1440 : 0;
-    return FMath::Clamp(1 + (Progression.CharacterLevel - 1) / 3 + Days / 3, 1, 8);
+    return FMath::Clamp(1 + (EncounterValue-8)/8 + Days / 3, 1, 8);
 }
 
 void ASurvivalCharacter::ServerReportHordeActivity_Implementation(int32 Level, int64 Experience, int32 CarriedValue)
@@ -2458,6 +2499,8 @@ double ASurvivalCharacter::CarriedLootValue() const
     };
     for (const auto& Cell : Pack) CountValue(Cell);
     for (const auto& Cell : Toolbelt) CountValue(Cell);
+    for (const auto& Garment : WornGear)
+        if (Garment.X>=0 && Garment.X<UE_ARRAY_COUNT(SurvivalGear)) Total+=SurvivalGear[Garment.X].LootValue;
     return Total;
 }
 
@@ -2495,29 +2538,17 @@ bool ASurvivalCharacter::StartNightHorde(bool bScouts)
 
     Group.Reset();
     const int32 Stage = HordePressure.Stage(HordeLevel(), HordeWealth());
-    const int32 TargetCount = bScouts ? FMath::Clamp(1 + Stage / 3, 2, 4) : FMath::Min(32, 3 + Stage * 2);
-    const float Phase = FMath::FRandRange(0.f, 360.f);
-    for (int32 Attempt = 0; Attempt < TargetCount * 3 && Group.Num() < TargetCount; ++Attempt)
+    const int32 TargetCount=bScouts ? 4 : 32;
+    int32 Remaining=bScouts ? 8+ThreatPoints()/8 : 12+ThreatPoints()+2*Stage;
+    const float Phase=FMath::FRandRange(0.f,360.f);
+    for (int32 Attempt=0; Remaining>=4 && Attempt<TargetCount*3 && Group.Num()<TargetCount; ++Attempt)
     {
-        const FVector Direction = FVector::ForwardVector.RotateAngleAxis(Phase + Attempt * 137.5, FVector::UpVector);
-        const FVector Position = GetActorLocation() + Direction * FMath::FRandRange(2400.f, 3800.f);
-        const int32 Index = Group.Num();
-        EEncounterEnemy Kind = EEncounterEnemy::Walker;
-        if (Stage >= 4 && Index % 5 == 4)
+        const auto Member=SurvivalThreat::Choose(Remaining,Stage>=4 ? 3 : 1,[]{return FMath::FRand();});
+        const FVector Direction=FVector::ForwardVector.RotateAngleAxis(Phase+Attempt*137.5,FVector::UpVector);
+        const FVector Position=GetActorLocation()+Direction*FMath::FRandRange(2400.f,3800.f);
+        if (auto* Enemy=ASurvivalZombie::SpawnOnGround(*GetWorld(),Position,static_cast<EEncounterEnemy>(Member.kind),Stage,true,Member.armor))
         {
-            Kind = EEncounterEnemy::Toxic;
-        }
-        else if (Stage >= 2 && Index % 4 == 2)
-        {
-            Kind = EEncounterEnemy::Hound;
-        }
-        else if (Index % 4 == 3)
-        {
-            Kind = EEncounterEnemy::Runner;
-        }
-
-        if (auto* Enemy = ASurvivalZombie::SpawnOnGround(*GetWorld(), Position, Kind, Stage, true))
-        {
+            Remaining-=Enemy->ThreatCost();
             Group.Add(Enemy);
         }
     }
@@ -2608,7 +2639,7 @@ void ASurvivalCharacter::ReceiveStrike(int32 Amount, SurvivalInjury::Source Weap
         if (Region==Zone::Head && FString(SurvivalGear[Index].Slot)==TEXT("Helmet") &&
             Id!=TEXT("caraqule_military_hat_ushanka")) Armor=Protection::Impact;
     }
-    Amount=Injuries.strike(Weapon,Region,Armor,Amount,Threat,[]{return FMath::FRand();},Local.Y>=0);
+    Amount=Injuries.strike(Weapon,Region,Armor,Amount,Threat,[]{return FMath::FRand();},Local.Y>=0,Pharmacology.active(SurvivalPharma::Effect::Beer) ? .72f : 1.f);
     TakeSurvivalDamage(Amount,true);
     if (!IsLocallyControlled()) ClientReceiveSurvivalDamage(Amount);
 }
@@ -2661,7 +2692,7 @@ void ASurvivalCharacter::UpdateVitals(float DeltaSeconds)
         const float SickTime = FMath::Min(DeltaSeconds, WaterIllness);
         WaterIllness -= SickTime;
         Vitals.Thirst = FMath::Max(0.f, Vitals.Thirst - SickTime * .52f);
-        Vitals.Hunger = FMath::Max(0.f, Vitals.Hunger - SickTime * .18f);
+        Vitals.Hunger = FMath::Max(-1.f, Vitals.Hunger - SickTime * .18f);
     }
     const bool bSprintAllowed = !MountedBike && !bWaterSwimming && bSprintHeld && Stance == EStance::Standing && Vitals.CanSprint()
         && !IsAimingSidearm() && !IsAimingRifle() && !bInventoryOpen;
@@ -2671,11 +2702,20 @@ void ASurvivalCharacter::UpdateVitals(float DeltaSeconds)
     const float Effort = static_cast<float>(FMath::Clamp(GetVelocity().Size2D() / WalkSpeed, 0.0, 1.5));
     const float EffectiveTemperature = Ambient - 6.0f * WetnessPercent / 100.0f;
     const int32 Damage = Vitals.Advance(DeltaSeconds, bSprinting, Effort, EffectiveTemperature,
-        Progression.Effect(ETraining::Athletics), Progression.Effect(ETraining::Recovery),
+        Progression.Effect(ETraining::Athletics)*(IsHungry() ? 1.18f : 1.f), Progression.Effect(ETraining::Recovery)*(IsHungry() ? .72f : 1.f),
         Progression.Effect(ETraining::Nutrition), Progression.Effect(ETraining::Hydration));
     Vitals.Stamina=FMath::Clamp(Vitals.Stamina+Pharmacology.staminaRate(bSprinting)*DeltaSeconds,0.f,100.f);
     if (Pharmacology.active(SurvivalPharma::Effect::Amphetamines)) Vitals.Thirst=FMath::Max(0.f,Vitals.Thirst-.05f*DeltaSeconds);
-    Pharmacology.advance(DeltaSeconds);
+    using Effect=SurvivalPharma::Effect;
+    const bool Vicodin=Pharmacology.active(Effect::Vicodin);
+    if (Vicodin)
+    {
+        AnalgesicHealing+=Pharmacology.healthRecovery(DeltaSeconds);
+        const int32 Whole=FMath::FloorToInt(AnalgesicHealing);
+        HealthPoints=FMath::Min(SurvivalInjury::MaxHealth,HealthPoints+Whole);
+        AnalgesicHealing-=Whole;
+    }
+    else AnalgesicHealing=0.f;
     if (bSprinting)
     {
         constexpr float PracticeInterval = 8.0f;
@@ -2687,7 +2727,9 @@ void ASurvivalCharacter::UpdateVitals(float DeltaSeconds)
         Progression.AwardXP(Practices * 10);
     }
     const bool Walking=!MountedBike && GetCharacterMovement()->IsMovingOnGround() && GetVelocity().SizeSquared2D()>400.;
-    const int32 InjuryDamage=Injuries.advance(DeltaSeconds,Walking,Walking && bSprinting,[]{return FMath::FRand();});
+    const int32 InjuryDamage=Injuries.advance(DeltaSeconds,Walking,Walking && bSprinting,[]{return FMath::FRand();},
+        Pharmacology.active(Effect::Epinephrine),Vicodin,Pharmacology.active(Effect::Beer));
+    Pharmacology.advance(DeltaSeconds);
     if (InjuryDamage) TakeSurvivalDamage(InjuryDamage);
     if (bSprinting && (Injuries.has(SurvivalInjury::Condition::ArmFracture) || Injuries.has(SurvivalInjury::Condition::Hypoxia)))
         Vitals.Stamina=FMath::Max(0.f,Vitals.Stamina-4.f*DeltaSeconds);
@@ -2817,6 +2859,14 @@ bool ASurvivalCharacter::CanUseItem(ESurvivalItem Item, bool bFromBelt) const
         return false;
     }
     if (Consuming!=ESurvivalItem::None) return false;
+    if (const auto* Load=FindAmmoLoad(Item))
+    {
+        const auto* Current=FindAmmoLoad(ActiveAmmo());
+        const int32 Loaded=GetAmmo()+GetRifleAmmo();
+        return !bFromBelt && (IsSidearmSelected() || IsRifleSelected()) && !IsReloading() && !IsRifleReloading() &&
+            Current && Current->Family==Load->Family && Current->Item!=Item &&
+            (!Loaded || HasRoomForExchange({},Current->Item,Loaded));
+    }
     if (IsPharmaceuticalOrRecreational(Item))
         return !Pharmacology.active(static_cast<SurvivalPharma::Effect>(int(Item)-int(ESurvivalItem::Epinephrine)));
     auto Preview=Injuries;
@@ -2853,6 +2903,15 @@ void ASurvivalCharacter::UseItem(ESurvivalItem Item, int32 BeltSlot)
     if (bFromBelt && (BeltSlot < 0 || BeltSlot >= HotbarSize || Toolbelt[BeltSlot].Item != Item || Toolbelt[BeltSlot].Count <= 0))
         return;
     if (!CanUseItem(Item, bFromBelt)) return;
+    if (FindAmmoLoad(Item))
+    {
+        auto& Gun=WeaponItems[GetToolbeltWeaponId(ActiveHotbarSlot)];
+        if (Gun.Ammo) ChangeItemCount(ActiveAmmo(),Gun.Ammo);
+        Gun.Ammo=0;
+        Gun.Load=Item;
+        SyncPack();
+        return;
+    }
     if (ASurvivalStation::IsKit(Item))
     {
         PlaceKit(Item);
@@ -4054,7 +4113,7 @@ float ASurvivalCharacter::WeaponRecoil(ESurvivalItem Weapon) const
     float Scale = 1;
     for (int32 Index = 0; Index < UE_ARRAY_COUNT(WeaponMods); ++Index)
         if (HasWeaponMod(Weapon,Index)) Scale *= WeaponMods[Index].RecoilMultiplier;
-    return Scale;
+    return Scale/TemporaryWeaponProficiency();
 }
 
 void ASurvivalCharacter::RefreshAttachments()

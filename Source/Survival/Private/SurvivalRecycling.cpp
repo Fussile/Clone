@@ -90,7 +90,7 @@ void ASurvivalCharacter::Recycle()
         for (int32 Mod = 0; Mod < WeaponModCount; ++Mod)
             if (Instance.Mods & (1ull << Mod)) Credit(ItemMaterials(AttachmentItem(Mod)));
         if (Instance.Ammo && (Cell.Item == ScrapItem::Sidearm || Cell.Item == ScrapItem::Rifle))
-            ScrapRemainders.FindOrAdd(FirearmAmmo(Cell.Item, Instance.Firearm)) += 5 * Instance.Ammo;
+            ScrapRemainders.FindOrAdd(Instance.Load==ESurvivalItem::None ? FirearmAmmo(Cell.Item, Instance.Firearm) : Instance.Load) += 5 * Instance.Ammo;
         // Stable IDs are shared by pack cells, belt slots and the weapon inspector.
         Instance.Item = ScrapItem::None;
         Instance.Ammo = 0;

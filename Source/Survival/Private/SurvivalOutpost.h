@@ -27,6 +27,9 @@ private:
         TWeakObjectPtr<ASurvivalResident> Resident;
         int32 Health = INDEX_NONE;
         int32 Stage = 0;
+        int32 Loadout=0;
+        uint8 Outfit=0;
+        int32 Cost=0;
     };
     FSlot Slots[18];
     UPROPERTY(VisibleAnywhere, Category="Settlement")

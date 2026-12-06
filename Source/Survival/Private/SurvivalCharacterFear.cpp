@@ -23,7 +23,7 @@ float ASurvivalCharacter::CurrentStress() const
         return SurvivalFear::Stress(HealthPoints, 100.f, 100.f, false, OxygenPercent) +
             (bFresh ? ReportedStress * .01f : 0.f);
     }
-    return SurvivalFear::Stress(HealthPoints, Vitals.Hunger, Vitals.Thirst, WaterIllness > 0, OxygenPercent);
+    return SurvivalFear::Stress(HealthPoints, Vitals.Hunger, Vitals.Thirst, WaterIllness > 0, OxygenPercent, Pharmacology.hungerThreshold());
 }
 
 void ASurvivalCharacter::RecordEnemyContact(ASurvivalZombie* Enemy)
@@ -109,7 +109,7 @@ void ASurvivalCharacter::UpdateFear(float DeltaSeconds)
     {
         // Weapon input and a number of consumables currently run on the owning player.
         // Report bounded recent activity, never a client-computed fear score.
-        StressLoad = SurvivalFear::Stress(100.f, Vitals.Hunger, Vitals.Thirst, WaterIllness > 0, 100.f);
+        StressLoad = SurvivalFear::Stress(100.f, Vitals.Hunger, Vitals.Thirst, WaterIllness > 0, 100.f, Pharmacology.hungerThreshold());
         if (Shots || Targets || StressLoad > 0.f || Fatigue > 0.f)
             ServerReportFearInputs(FMath::Min(Shots, 7), FMath::Min(Targets, 4),
                 FMath::RoundToInt(100.f * StressLoad), FMath::RoundToInt(100.f * Fatigue));
@@ -128,6 +128,7 @@ void ASurvivalCharacter::UpdateFear(float DeltaSeconds)
         Now - LastEnemyStrike <= CombatWindow, Now - LastCrowdSeen <= CombatWindow);
     if (Pharmacology.active(SurvivalPharma::Effect::Cigarettes))
         FearState.Value=FMath::Max(0.f,FearState.Value-.35f*Elapsed);
+    if (Pharmacology.active(SurvivalPharma::Effect::Beer)) FearState.Value=FMath::Max(0.f,FearState.Value-.24f*Elapsed);
     FearPercent = FMath::RoundToInt(FearState.Value);
 }
 

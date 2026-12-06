@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameFramework/Actor.h"
+#include "SurvivalAmmo.h"
 #include "SurvivalRound.generated.h"
 
 class USphereComponent;
@@ -13,6 +14,7 @@ class ASurvivalRound : public AActor
 
 public:
     ASurvivalRound();
+    void SetCartridge(ESurvivalItem Item);
     void SetArrow(float Damage, float Speed);
     void SetRifleRound(float BaseDamage);
     void SetRaiderDamage(int32 Damage,bool Rifle) { RaiderDamage = Damage; bRifleRound=Rifle; }
@@ -22,6 +24,7 @@ protected:
     virtual void BeginPlay() override;
 
 private:
+    ESurvivalItem Cartridge = ESurvivalItem::Rounds;
     void AttachArrowMesh();
     int32 RaiderDamage = 0;
     bool bResidentOnly = false;
