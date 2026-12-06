@@ -130,8 +130,9 @@ void ASurvivalBicycle::DriveStep(float Seconds)
     const float Speed=FMath::Abs(VisualSpeed);
     if (Powered)
     {
+        const bool FootReverse=Controls.Throttle<0. && VehicleDynamics::CanFootReverse(VehicleKind);
         const float Effort=IsAircraft() ? .48f + .36f*FMath::Abs(float(Controls.Throttle)) + .16f*FMath::Max(0.f,float(Controls.Lift)) :
-            Controls.Brake ? 0.f : FMath::Abs(float(Controls.Throttle));
+            Controls.Brake || FootReverse ? 0.f : FMath::Abs(float(Controls.Throttle));
         if (IsElectric())
         {
             const float Cost=Effort*Seconds*ScooterPower::TravelCost(FMath::Max(IsAircraft()?9.f:2.f, Speed*.01f),BatteryQuality());

@@ -51,9 +51,34 @@ bool FSurvivalRideDynamics::RunTest(const FString& Parameters)
     }
     TestTrue(TEXT("Pedals work on an empty battery; a charged kit assists"),Human.X>0. && Empty.X==Human.X && Assisted.X>Human.X);
     TestTrue(TEXT("Either dirtbike drive needs energy to accelerate"),Gas.X>0. && Electric.X>0. && Drained.X==0.);
+    Controls Reverse;
+    Reverse.Throttle = -1.;
+    for (const auto GroundKind : {Kind::Bicycle, Kind::Scooter, Kind::Dirtbike, Kind::Pickup})
+    {
+        const bool PoweredReverse = GroundKind == Kind::Pickup;
+        Motion Reversing;
+        Reversing.X = 200.;
+        Step(GroundKind, Reversing, Reverse, Dt, 1., true, PoweredReverse, false, 1., 0., 0.);
+        TestTrue(TEXT("S brakes forward travel before reversing"), Reversing.X > 0. && Reversing.X < 200.);
+        for (int I = 0; I < 300; ++I)
+            Step(GroundKind, Reversing, Reverse, Dt, 1., true, PoweredReverse, false, 1., 0., 0.);
+        const double Limit = PoweredReverse ? Profiles[static_cast<unsigned>(GroundKind)].TopSpeed*.22 : 115.;
+        TestTrue(TEXT("Holding S rolls backwards at limited speed"), Reversing.X < -50. && Reversing.X >= -Limit);
+        Controls Brake = Reverse;
+        Brake.Brake = true;
+        for (int I = 0; I < 120; ++I)
+            Step(GroundKind, Reversing, Brake, Dt, 1., true, PoweredReverse, false, 1., 0., 0.);
+        TestTrue(TEXT("Space holds a vehicle stopped despite reverse input"), std::abs(Reversing.X) < .01);
+    }
+    Motion EmptyPickup;
+    Step(Kind::Pickup, EmptyPickup, Reverse, Dt, 1., true, false, false, 1., 0., 0.);
+    TestTrue(TEXT("A pickup needs power to reverse"), EmptyPickup.X == 0.);
     for (const auto AircraftKind : {Kind::Helicopter,Kind::Quadrotor})
     {
         Controls Lift; Lift.Lift=1.;
+        Motion Backwards;
+        Step(AircraftKind, Backwards, Reverse, Dt, 1., false, true, false, 1., 0., 0.);
+        TestTrue(TEXT("S drives powered aircraft backwards in flight"), Backwards.X < 0.);
         Motion Flight;
         Step(AircraftKind,Flight,Lift,Dt,1.,true,true,false,1.,0.,0.);
         TestTrue(TEXT("Powered rotorcraft can lift off"),Flight.Z>0.);

@@ -63,8 +63,8 @@ FString ASurvivalCharacter::BicyclePrompt() const
             100.f*MountedBike->Charge/FMath::Max(1.f,ScooterPower::Capacity(MountedBike->BatteryQuality()))) :
             MountedBike->Kind()!=VehicleDynamics::Kind::Bicycle ? FString::Printf(TEXT("   Benzine %.0f%%"),MountedBike->Benzine) : FString();
         return FString(MountedBike->VehicleName())+Power+(MountedBike->IsAircraft() ?
-            TEXT("   [W/S] Fly   [A/D] Turn   [Space/C] Climb / descend   [E] Exit on ground") :
-            TEXT("   [W/S] Drive / slow   [A/D] Steer   [Space] Brake   [E] Dismount"));
+            TEXT("   [W/S] Forward / back   [A/D] Turn   [Space/C] Climb / descend   [E] Exit") :
+            TEXT("   [W/S] Drive / reverse   [A/D] Steer   [Space] Brake   [E] Dismount"));
     }
     if (BikeWidget || bBuildMode || bInventoryOpen || HasOpenContainer()) return {};
     FHitResult Hit;
@@ -272,27 +272,49 @@ void ASurvivalCharacter::ServerBikeAction_Implementation(ASurvivalBicycle* Bike,
 {
     if (Action==Dismount && MountedBike && MountedBike==Bike)
     {
+        if (Bike->Rider!=this || HealthPoints<=0) return;
         auto* PC=Cast<APlayerController>(Controller);
-        if (!Bike->CanPark()) { if (PC) PC->ClientMessage(TEXT("Land and slow down to dismount.")); return; }
-        const FVector Here=Bike->GetActorLocation();
-        FVector Exit;
-        bool Found=false;
-        const float Height=GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-        FCollisionQueryParams Query(SCENE_QUERY_STAT(VehicleExit),false,this);
-        Query.AddIgnoredActor(Bike);
-        for (float Side : {1.f,-1.f})
+        const bool bAirborne = !Bike->IsGrounded();
+        if (!bAirborne && !Bike->CanPark())
         {
-            const FVector Beside=Here+Bike->GetActorRightVector()*Side*Bike->ExitDistance();
-            FHitResult Floor;
-            if (!GetWorld()->LineTraceSingleByChannel(Floor,Beside+FVector::UpVector*90,Beside-FVector::UpVector*160,ECC_Visibility,Query) || Floor.ImpactNormal.Z<.65f) continue;
-            Exit=Floor.ImpactPoint+FVector::UpVector*(Height+3.f);
-            if (!GetWorld()->OverlapBlockingTestByChannel(Exit,FQuat::Identity,ECC_Pawn,
-                FCollisionShape::MakeCapsule(GetCapsuleComponent()->GetScaledCapsuleRadius(),Height),Query)) { Found=true; break; }
+            if (PC) PC->ClientMessage(TEXT("Slow down to dismount."));
+            return;
         }
-        if (!Found) { if (PC) PC->ClientMessage(TEXT("Both exits are blocked.")); return; }
-        USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Gear, Here);
-        Bike->Park(); SetActorLocation(Exit,false);
-        MountedBike=nullptr; OnRep_MountedBike(); ForceNetUpdate(); return;
+        const FVector Here = Bike->GetActorLocation();
+        const FVector Right = Bike->GetActorRightVector().GetSafeNormal2D();
+        const FVector SeatCenter(Here.X, Here.Y, GetActorLocation().Z);
+        const float Height = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        const auto Capsule = FCollisionShape::MakeCapsule(GetCapsuleComponent()->GetScaledCapsuleRadius(), Height);
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(VehicleExit), false, this);
+        Query.AddIgnoredActor(Bike);
+        for (const float Side : {1.f, -1.f})
+        {
+            const FVector Offset = Right * Side * Bike->ExitDistance();
+            FVector Exit = SeatCenter + Offset;
+            if (bAirborne && GetWorld()->SweepTestByChannel(GetActorLocation(), Exit, FQuat::Identity, ECC_Pawn, Capsule, Query))
+                continue;
+            if (!bAirborne)
+            {
+                const FVector Beside = Here + Offset;
+                FHitResult Floor;
+                if (!GetWorld()->LineTraceSingleByChannel(Floor, Beside+FVector::UpVector*90,
+                    Beside-FVector::UpVector*160, ECC_Visibility, Query) || Floor.ImpactNormal.Z<.65f) continue;
+                Exit = Floor.ImpactPoint + FVector::UpVector*(Height+3.f);
+            }
+            if (GetWorld()->OverlapBlockingTestByChannel(Exit, FQuat::Identity, ECC_Pawn, Capsule, Query))
+                continue;
+            const FVector CarryVelocity = bAirborne ? Bike->DriveVelocity() : FVector::ZeroVector;
+            USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Gear, Here);
+            Bike->Park();
+            SetActorLocation(Exit, false, nullptr, ETeleportType::TeleportPhysics);
+            MountedBike = nullptr;
+            OnRep_MountedBike();
+            GetCharacterMovement()->Velocity = CarryVelocity;
+            ForceNetUpdate();
+            return;
+        }
+        if (PC) PC->ClientMessage(TEXT("Both exits are blocked."));
+        return;
     }
     const bool Access=!MountedBike && CanReachBike(Bike,Point) && Bike->CanAccess(*this);
     if (Action==Deposit || Action==Withdraw)
