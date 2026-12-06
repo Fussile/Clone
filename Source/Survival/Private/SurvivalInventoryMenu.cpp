@@ -129,6 +129,8 @@ FText DescribeItem(const ASurvivalCharacter* Character, ESurvivalItem Item, int3
         Text += TEXT("\nVery dirty. Cloth straining reduces the risk slightly. Purify at a station with a pot.");
     if (ASurvivalStation::IsKit(Item)) Text += TEXT("\nMove to your belt, aim at level ground, and left-click to place.");
     if (Item == ESurvivalItem::StrainedWater) Text += TEXT("\nStill dirty. Purify at a station with a pot.");
+    if (const auto* Ammo = FindAmmoLoad(Item))
+        Text += FString::Printf(TEXT("\n%s\nEquip a compatible firearm, use this stack, then reload."), ExampleCartridges(Ammo->Family));
     if (Character->CanUseItem(Item))
     {
         Text += TEXT("\nRight-click to use");
@@ -1103,7 +1105,8 @@ void SSurvivalInventoryMenu::Construct(const FArguments& Args)
         const FString Injury=Player->InjuryStatus();
         if (!Injury.IsEmpty()) Conditions.Add(Injury);
         if (!Vitals.CanSprint()) Conditions.Add(TEXT("Exhausted"));
-        if (Vitals.Hunger <= 0) Conditions.Add(TEXT("Starving"));
+        if (Vitals.Hunger < 0) Conditions.Add(TEXT("Starving"));
+        else if (Player->IsHungry()) Conditions.Add(TEXT("Hungry · reduced stamina recovery"));
         if (Vitals.Thirst <= 0) Conditions.Add(TEXT("Dehydrated"));
         return FText::FromString(Conditions.IsEmpty() ? FString(TEXT("No active conditions")) : FString::Join(Conditions, TEXT("\n")));
     })];
@@ -1334,6 +1337,7 @@ void SSurvivalInventoryMenu::Construct(const FArguments& Args)
                                     .HAlign(HAlign_Center).Text_Lambda([this]()
                                     {
                                         if (Player.IsValid() && Player->GetPackCell(Player->GetSelectedPackSlot()).GearIndex != INDEX_NONE) return FText::FromString(TEXT("Equip"));
+                                        if (Player.IsValid() && FindAmmoLoad(Player->GetSelectedInventoryItem())) return FText::FromString(TEXT("Select ammo load"));
                                         const bool bModify = Player.IsValid() && IsModifiable(Player->GetSelectedInventoryItem());
                                         return FText::FromString(bModify ? TEXT("Modify  [M]") : TEXT("Use selected item"));
                                     })

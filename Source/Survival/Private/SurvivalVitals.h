@@ -23,7 +23,7 @@ enum class ESurvivalItem : uint8
     Chamber, Lathe, Sawmill, Mill, Bellows, Mold,
     Pot, Grill, Oven, PowerSupply, Filament, ToughFilament,
     FuelCell, GrilledMeal, OvenMeal, ToolManual, ScienceManual, SteelManual, PannierRack, TouringGears, ScooterBasket, RegenBrake, RailReflex, HoloSight,
-    Pick, Hatchet, FireAxe, Shovel, Chainsaw, Fasteners, CopperWire, BindingTape, MagnumRounds, Shells, Foregrip, ExtendedTube, PumpActionKit, Benzine, PedalAssist, ElectricDrive, Splint, Cast, Antibiotics, TraumaKit, Epinephrine, Amphetamines, Vicodin, EnergyDrink, Cigarettes, Beer, Count
+    Pick, Hatchet, FireAxe, Shovel, Chainsaw, Fasteners, CopperWire, BindingTape, MagnumRounds, Shells, Foregrip, ExtendedTube, PumpActionKit, Benzine, PedalAssist, ElectricDrive, Splint, Cast, Antibiotics, TraumaKit, Epinephrine, Amphetamines, Vicodin, EnergyDrink, Cigarettes, Beer, PistolHP, PistolAP, MagnumHP, MagnumAP, CarbineFMJ, CarbineHP, CarbineAP, HeavyRifleHP, HeavyRifleAP, MassiveFMJ, MassiveAP, MassiveAPI, MassiveAPIHE, ShotgunBuckshot, ShotgunIncendiary, Count
 };
 
 constexpr float SurvivalWaterIllnessChance(ESurvivalItem Water)
@@ -39,7 +39,7 @@ constexpr bool IsModernTool(ESurvivalItem Item)
 constexpr bool IsWorkshopItem(ESurvivalItem Item)
 {
     return (Item >= ESurvivalItem::IronOre && Item <= ESurvivalItem::RegenBrake) || (Item >= ESurvivalItem::Pick && Item <= ESurvivalItem::Shells)
-        || (Item >= ESurvivalItem::Benzine && Item <= ESurvivalItem::Beer);
+        || (Item >= ESurvivalItem::Benzine && Item <= ESurvivalItem::ShotgunIncendiary);
 }
 
 inline constexpr bool IsPharmaceuticalOrRecreational(ESurvivalItem Item)
@@ -207,8 +207,8 @@ struct FSurvivalItems
 
     static_assert(FSurvivalWeaponAssembly::PartCount == 4);
     UPROPERTY()
-    int32 WorkshopStacks[77]{};
-    static_assert(WorkshopIndex(ESurvivalItem::Beer) + 1 == UE_ARRAY_COUNT(WorkshopStacks));
+    int32 WorkshopStacks[92]{};
+    static_assert(WorkshopIndex(ESurvivalItem::ShotgunIncendiary) + 1 == UE_ARRAY_COUNT(WorkshopStacks));
     void Add(const FSurvivalItems& Other);
 };
 

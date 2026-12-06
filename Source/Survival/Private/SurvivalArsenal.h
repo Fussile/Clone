@@ -1,5 +1,6 @@
 #pragma once
 #include "SurvivalVitals.h"
+#include "SurvivalAmmo.h"
 
 struct FSurvivalFirearm
 {
@@ -34,6 +35,8 @@ inline constexpr int32 PumpShotgunModel = 15;
 
 inline constexpr ESurvivalItem FirearmAmmo(ESurvivalItem Family, int32 Model)
 {
+    if (Model==7 || Model==8) return ESurvivalItem::Rounds;
+    if (Model==4 || Model==5 || Model==6) return ESurvivalItem::CarbineFMJ;
     if (Model == DesertEagleModel) return ESurvivalItem::MagnumRounds;
     if (Model == PumpShotgunModel) return ESurvivalItem::Shells;
     return Family == ESurvivalItem::Sidearm ? ESurvivalItem::Rounds : ESurvivalItem::RifleRounds;

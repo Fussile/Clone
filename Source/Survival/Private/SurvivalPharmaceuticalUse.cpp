@@ -20,12 +20,12 @@ struct FUsePresentation
     float Duration;
 };
 constexpr FUsePresentation Uses[]={
-    {TEXT("Epinephrine"),TEXT("Epinephrine"),TEXT("Adrenaline surge · stamina support, shaky aim"),1.6f},
-    {TEXT("Amphetamines"),TEXT("Tablet"),TEXT("Stimulated · stamina support, increased thirst"),2.0f},
-    {TEXT("Vicodin"),TEXT("Tablet"),TEXT("Pain relief · eased movement penalty"),2.0f},
+    {TEXT("Epinephrine"),TEXT("Epinephrine"),TEXT("Adrenaline surge · blood pressure support, stamina, shaky aim"),1.6f},
+    {TEXT("Amphetamines"),TEXT("Tablet"),TEXT("Stimulated · stamina and weapon proficiency, increased thirst"),2.0f},
+    {TEXT("Vicodin"),TEXT("Tablet"),TEXT("Pain relief · health and concussion recovery"),2.0f},
     {TEXT("EnergyDrink"),TEXT("EnergyDrink"),TEXT("Caffeinated · stamina support"),2.4f},
-    {TEXT("Cigarettes"),TEXT("Cigarette"),TEXT("Nicotine · reduced fear, lower sprint endurance"),3.5f},
-    {TEXT("Beer"),TEXT("Beer"),TEXT("Intoxicated · slower movement, unsteady aim"),2.8f}
+    {TEXT("Cigarettes"),TEXT("Cigarette"),TEXT("Nicotine · reduced fear, hunger threshold 20%, lower sprint endurance"),3.5f},
+    {TEXT("Beer"),TEXT("Beer"),TEXT("Intoxicated · reduced fear, blunt injury risk and shock, unsteady aim"),2.8f}
 };
 static_assert(UE_ARRAY_COUNT(Uses)==int(SurvivalPharma::Effect::Count));
 int32 UseIndex(Item I) {return int32(I)-int32(Item::Epinephrine);}

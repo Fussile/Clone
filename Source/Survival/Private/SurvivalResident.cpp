@@ -7,6 +7,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Engine/DamageEvents.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
@@ -286,6 +287,15 @@ void ASurvivalResident::Tick(float Dt)
     if (HasAuthority() && IsRaider())
     {
         const double Now = GetWorld()->GetTimeSeconds();
+        if (BurnRemaining>0.f)
+        {
+            const float Step=FMath::Min(BurnRemaining,Dt);
+            BurnRemaining-=Step;
+            BurnFraction+=3.f*Step;
+            const int32 Burn=FMath::FloorToInt(BurnFraction);
+            BurnFraction-=Burn;
+            if (Burn) { TakeDamage(Burn,FDamageEvent{},nullptr,nullptr); if (Health<=0) return; }
+        }
         if (Now >= NextDecision)
         {
             StepAI(Now);

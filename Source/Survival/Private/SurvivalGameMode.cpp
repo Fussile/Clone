@@ -1,4 +1,5 @@
 #include "SurvivalGameMode.h"
+#include "SurvivalThreat.h"
 #include "SurvivalBicycle.h"
 #include "SurvivalPower.h"
 #include "Components/BoxComponent.h"
@@ -160,7 +161,7 @@ void ASurvivalGameMode::UpdateEncounters(ASurvivalCharacter& Player)
 
     const int32 Stage = Player.GetEncounterStage();
     const int32 MaxAlive = 3 + Stage;
-    const int32 Slots = 1 + Stage / 3;
+    const int32 Slots=FMath::Min(8,2+Stage);
     for (TActorIterator<ATargetPoint> Marker(GetWorld()); Marker && AmbientEnemies.Num() < MaxAlive; ++Marker)
     {
         if (!Marker->ActorHasTag(TEXT("EnemyEncounter")))
@@ -174,31 +175,21 @@ void ASurvivalGameMode::UpdateEncounters(ASurvivalCharacter& Player)
             continue;
         }
 
-        for (int32 Slot = 0; Slot < Slots && AmbientEnemies.Num() < MaxAlive; ++Slot)
+        int32 Remaining=8+Player.ThreatPoints()/2;
+        FRandomStream Stream(GetTypeHash(Marker->GetFName()) ^ LootSeed);
+        const int Preferred=Marker->ActorHasTag(TEXT("ToxicHabitat")) ? 3 : Marker->ActorHasTag(TEXT("HoundHabitat")) ? 2 : 1;
+        for (int32 Slot = 0; Remaining>=4 && Slot < Slots && AmbientEnemies.Num() < MaxAlive; ++Slot)
         {
             const FName Id(*FString::Printf(TEXT("%s_%d"), *Marker->Tags[0].ToString(), Slot));
-            if (AmbientEnemies.Contains(Id) || ClearedEncounters.Contains(Id))
-            {
-                continue;
-            }
-
-            EEncounterEnemy Kind = EEncounterEnemy::Walker;
-            if (Slot == 0 && Marker->ActorHasTag(TEXT("ToxicHabitat")))
-            {
-                Kind = EEncounterEnemy::Toxic;
-            }
-            else if (Slot == 0 && Marker->ActorHasTag(TEXT("HoundHabitat")))
-            {
-                Kind = EEncounterEnemy::Hound;
-            }
-            else if (Marker->ActorHasTag(TEXT("RunnerEncounter")) || Slot == 2)
-            {
-                Kind = EEncounterEnemy::Runner;
-            }
+            const auto Member=SurvivalThreat::Choose(Remaining,Preferred,[&Stream]{return Stream.FRand();});
+            const auto* Existing=AmbientEnemies.Find(Id);
+            Remaining-=Existing && Existing->IsValid() ? Existing->Get()->ThreatCost() : Member.cost();
+            if (Existing || ClearedEncounters.Contains(Id)) continue;
+            const auto Kind=static_cast<EEncounterEnemy>(Member.kind);
 
             const FVector Offset = Slot == 0 ? FVector::ZeroVector :
                 FVector::ForwardVector.RotateAngleAxis(FMath::FRandRange(0.f, 360.f), FVector::UpVector) * 180.0;
-            if (ASurvivalZombie* Enemy = ASurvivalZombie::SpawnOnGround(*GetWorld(), Origin + Offset, Kind, Stage, false))
+            if (ASurvivalZombie* Enemy = ASurvivalZombie::SpawnOnGround(*GetWorld(), Origin + Offset, Kind, Stage, false,Member.armor))
             {
                 AmbientEnemies.Add(Id, Enemy);
             }

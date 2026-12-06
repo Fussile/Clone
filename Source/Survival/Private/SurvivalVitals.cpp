@@ -66,12 +66,27 @@ constexpr FWorkshopItem WorkshopItems[] = {
     {TEXT("Pick"), 1}, {TEXT("Composite hatchet"), 1}, {TEXT("Fire axe"), 1},
     {TEXT("Shovel"), 1}, {TEXT("Electric chainsaw"), 1},
     {TEXT("Fasteners"), 100}, {TEXT("Copper wire"), 100}, {TEXT("Binding tape"), 50},
-    {TEXT(".50 AE cartridges"), 50}, {TEXT("12-gauge slugs"), 40},
+    {TEXT("Large pistol FMJ"), 50}, {TEXT("Shotgun slugs"), 40},
     {TEXT("Benzine can"), 10}, {TEXT("Pedal-assist kit"), 1}, {TEXT("Electric drive kit"), 1},
     {TEXT("Splint"), 5}, {TEXT("Reinforced cast"), 5}, {TEXT("Antibiotics"), 5}, {TEXT("Trauma kit"), 5},
     {TEXT("Epinephrine injector"), 3}, {TEXT("Amphetamine tablets"), 10}, {TEXT("Vicodin tablets"), 10}, {TEXT("Energy drink"), 5}, {TEXT("Cigarettes"), 12}, {TEXT("Beer"), 5},
+    {TEXT("Small pistol HP"), 100},
+    {TEXT("Small pistol AP"), 100},
+    {TEXT("Large pistol HP"), 100},
+    {TEXT("Large pistol AP"), 100},
+    {TEXT("Small rifle FMJ"), 100},
+    {TEXT("Small rifle HP"), 100},
+    {TEXT("Small rifle AP"), 100},
+    {TEXT("Large rifle HP"), 100},
+    {TEXT("Large rifle AP"), 100},
+    {TEXT("Massive rifle FMJ"), 100},
+    {TEXT("Massive rifle AP"), 100},
+    {TEXT("Massive rifle AP-I"), 100},
+    {TEXT("Massive rifle APIHE"), 100},
+    {TEXT("Shotgun Buckshot"), 100},
+    {TEXT("Shotgun Incendiary"), 100},
 };
-static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::Beer) + 1);
+static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::ShotgunIncendiary) + 1);
 }
 
 const TCHAR* SurvivalItemName(ESurvivalItem Item)
@@ -87,10 +102,10 @@ const TCHAR* SurvivalItemName(ESurvivalItem Item)
     case ESurvivalItem::Timber: return TEXT("Timber");
     case ESurvivalItem::Stone: return TEXT("Stone");
     case ESurvivalItem::Cloth: return TEXT("Cloth");
-    case ESurvivalItem::Rounds: return TEXT("Pistol rounds");
+    case ESurvivalItem::Rounds: return TEXT("Small pistol FMJ");
     case ESurvivalItem::TimberDoor: return TEXT("Timber door");
     case ESurvivalItem::Rifle: return TEXT("Bolt-action rifle");
-    case ESurvivalItem::RifleRounds: return TEXT("Rifle rounds");
+    case ESurvivalItem::RifleRounds: return TEXT("Large rifle FMJ");
     case ESurvivalItem::BuilderGuide: return TEXT("Builder's guide");
     case ESurvivalItem::ScavengerNotes: return TEXT("Scavenger's field notes");
     case ESurvivalItem::DressingSchematic: return TEXT("Field dressing schematic");
@@ -377,7 +392,7 @@ int32 FSurvivalVitals::Advance(float DeltaSeconds, bool bSprinting, float Moveme
     Stamina = FMath::Clamp(Stamina + DeltaSeconds * (bSprinting ? -18.0f * SprintCost : 13.0f * StaminaRecovery), 0.0f, Max);
     const float StaminaSpent = FMath::Max(0.0f, Before - Stamina);
 
-    Hunger = FMath::Max(0.0f, Hunger - DeltaSeconds * CalorieUse * HungerDrain);
+    Hunger = FMath::Max(-1.0f, Hunger - DeltaSeconds * CalorieUse * HungerDrain);
     Thirst = FMath::Max(0.0f, Thirst - (DeltaSeconds * 0.022f + StaminaSpent * 0.009f) * ThirstDrain);
     if (Stamina <= 0.0f)
     {
@@ -388,7 +403,7 @@ int32 FSurvivalVitals::Advance(float DeltaSeconds, bool bSprinting, float Moveme
         bExhausted = false;
     }
 
-    const int32 EmptyMeters = (Hunger <= 0.0f ? 1 : 0) + (Thirst <= 0.0f ? 1 : 0);
+    const int32 EmptyMeters = (Hunger < 0.0f ? 1 : 0) + (Thirst <= 0.0f ? 1 : 0);
     if (EmptyMeters == 0)
     {
         DeprivationTime = 0.0f;

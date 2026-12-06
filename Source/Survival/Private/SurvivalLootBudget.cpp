@@ -129,6 +129,21 @@ constexpr FItemValue Values[] = {
     {EItem::Benzine, 12, 0}, {EItem::PedalAssist, 68, 0}, {EItem::ElectricDrive, 92, 0},
     {EItem::Splint, 14, 0}, {EItem::Cast, 38, 0}, {EItem::Antibiotics, 32, 0}, {EItem::TraumaKit, 55, 0},
     {EItem::Epinephrine, 34, 0}, {EItem::Amphetamines, 28, 0}, {EItem::Vicodin, 32, 0}, {EItem::EnergyDrink, 12, 0}, {EItem::Cigarettes, 8, 0}, {EItem::Beer, 10, 0},
+    {EItem::PistolHP, 4, 0},
+    {EItem::PistolAP, 4, 0},
+    {EItem::MagnumHP, 4, 0},
+    {EItem::MagnumAP, 4, 0},
+    {EItem::CarbineFMJ, 4, 0},
+    {EItem::CarbineHP, 4, 0},
+    {EItem::CarbineAP, 4, 0},
+    {EItem::HeavyRifleHP, 4, 0},
+    {EItem::HeavyRifleAP, 4, 0},
+    {EItem::MassiveFMJ, 9, 0},
+    {EItem::MassiveAP, 9, 0},
+    {EItem::MassiveAPI, 9, 0},
+    {EItem::MassiveAPIHE, 9, 0},
+    {EItem::ShotgunBuckshot, 4, 0},
+    {EItem::ShotgunIncendiary, 4, 0},
 };
 static_assert(UE_ARRAY_COUNT(Values) == static_cast<int32>(EItem::Count));
 static_assert([]{
@@ -191,20 +206,22 @@ constexpr FPoolEntry Mailbox[] = {
     {EItem::Cloth, 12, 15}
 };
 constexpr FPoolEntry Security[] = {
+    {EItem::PistolHP,2,5}, {EItem::PistolAP,2,5}, {EItem::MagnumHP,2,5}, {EItem::MagnumAP,2,5}, {EItem::CarbineFMJ,12,12}, {EItem::CarbineHP,2,5}, {EItem::CarbineAP,2,5}, {EItem::HeavyRifleHP,2,5}, {EItem::HeavyRifleAP,2,5}, {EItem::ShotgunBuckshot,2,5}, {EItem::ShotgunIncendiary,2,5},
     {EItem::MagnumRounds, 8, 7}, {EItem::Shells, 10, 6}, {EItem::Foregrip, 3}, {EItem::ExtendedTube, 2}, {EItem::PumpActionKit, 2},
     {EItem::Sidearm, 19}, {EItem::Rounds, 27, 28}, {EItem::RifleRounds, 9, 14},
     {EItem::SidearmFrame, 11}, {EItem::SidearmBarrel, 10}, {EItem::SidearmSlide, 9},
     {EItem::SidearmGrip, 9}, {EItem::Bandage, 21, 4}, {EItem::Cloth, 9, 12}, {EItem::None, 8}
 };
 constexpr FPoolEntry Police[] = {
-    {EItem::MagnumRounds, 7, 6}, {EItem::Shells, 12, 6}, {EItem::Foregrip, 3}, {EItem::ExtendedTube, 2}, {EItem::PumpActionKit, 2},
+    {EItem::CarbineFMJ,25,30}, {EItem::PistolHP,6,10}, {EItem::CarbineAP,4,10}, {EItem::ShotgunBuckshot,8,8}, {EItem::MagnumRounds, 7, 6}, {EItem::Shells, 12, 6}, {EItem::Foregrip, 3}, {EItem::ExtendedTube, 2}, {EItem::PumpActionKit, 2},
     {EItem::ReflexSight, 7}, {EItem::RailReflex, 3},
     {EItem::Sidearm, 115}, {EItem::Rounds, 23, 38}, {EItem::RifleRounds, 5, 12},
     {EItem::SidearmFrame, 10}, {EItem::SidearmBarrel, 9}, {EItem::SidearmSlide, 8},
     {EItem::SidearmGrip, 8}, {EItem::Bandage, 12, 4}, {EItem::Cloth, 8, 15}, {EItem::None, 8}
 };
 constexpr FPoolEntry Armory[] = {
-    {EItem::MagnumRounds, 7, 6}, {EItem::Shells, 12, 6}, {EItem::Foregrip, 3}, {EItem::ExtendedTube, 2}, {EItem::PumpActionKit, 2},
+    {EItem::MassiveFMJ, 2, 4}, {EItem::MassiveAP, 1, 3}, {EItem::MassiveAPI, 1, 2}, {EItem::MassiveAPIHE, 1, 2},
+    {EItem::CarbineFMJ,25,30}, {EItem::PistolHP,6,10}, {EItem::CarbineAP,4,10}, {EItem::ShotgunBuckshot,8,8}, {EItem::MagnumRounds, 7, 6}, {EItem::Shells, 12, 6}, {EItem::Foregrip, 3}, {EItem::ExtendedTube, 2}, {EItem::PumpActionKit, 2},
     {EItem::RailReflex, 5}, {EItem::HoloSight, 4},
     {EItem::Rifle, 85}, {EItem::Sidearm, 62}, {EItem::Rounds, 20, 50}, {EItem::RifleRounds, 25, 55},
     {EItem::RifleReceiver, 13}, {EItem::RifleBarrel, 12}, {EItem::RifleStock, 10}, {EItem::RifleMagazine, 10},

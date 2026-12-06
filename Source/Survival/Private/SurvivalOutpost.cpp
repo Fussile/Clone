@@ -55,8 +55,9 @@ void ASurvivalOutpost::Tick(float Dt)
     }
     const int32 Stage = Visitor ? Visitor->RaiderStage() : 1;
     const bool bTrader = Profile < 6;
-    const int32 Count = bTrader ? 1 : bPatrol ? (Stage >= 4 ? 2 : 1) :
-        Profile >= 11 ? 11 + Stage : 6;
+    const int32 Points=Visitor ? Visitor->ThreatPoints() : 8;
+    int32 Remaining=bPatrol ? 4+Points/4 : (Profile>=11 ? 38 : 18)+Points/2;
+    for (const auto& Slot : Slots) Remaining-=Slot.Cost;
     int32 SpawnBudget = 4;
     for (int32 Slot = 0; Slot < UE_ARRAY_COUNT(Slots); ++Slot)
     {
@@ -73,19 +74,35 @@ void ASurvivalOutpost::Tick(float Dt)
         }
         // A cleared slot stays cleared across streaming and return visits during this session.
         if (State.Health == 0 || State.Resident.IsStale()) continue;
-        if (!SpawnBudget || Nearest > FMath::Square(14500.) || (Slot >= Count && State.Stage == 0)) continue;
+        if (!SpawnBudget || Nearest > FMath::Square(14500.) || (bTrader && Slot>0) || (!bTrader && !State.Stage && Remaining<4)) continue;
         const int32 SpawnStage = State.Stage ? State.Stage : Stage;
-        const int32 Loadout = bTrader ? Profile : 6 + ((Profile - 6 + Slot + (bPatrol ? 2 : 0)) % 4);
+        FRandomStream Stream(GetTypeHash(GetFName())+Slot*193);
+        const float Roll=Stream.FRand();
+        const int32 Candidate=Roll<.47f ? 9 : Roll<.73f ? 7 : Roll<.91f ? 8 : 6;
+        int32 Loadout=State.Stage ? State.Loadout : bTrader ? Profile : Candidate;
+        uint8 Outfit=State.Stage ? State.Outfit : bTrader ? (Slot+5*Profile)%12 : Stream.RandRange(0,11);
+        const auto Price=[](int32 Look,uint8 Clothes)
+        {
+            return (Look==6 ? 9 : Look==7 ? 6 : Look==8 ? 5 : 4)+(Clothes%4==1 ? 3 : Clothes%4==2 ? 2 : 0)+(Clothes==5 ? 2 : 0);
+        };
+        if (!bTrader && !State.Stage && Price(Loadout,Outfit)>Remaining) { Loadout=9; Outfit=0; }
         // Separate home positions avoid a single row of capsules and the camp furniture.
         const int32 Columns = Profile >= 11 ? 6 : 3;
         const FVector Offset = bTrader ? FVector::ZeroVector : bPatrol ? FVector(180.*Slot,0,0) :
             FVector((Slot % Columns - (Columns-1)*.5)*325., 300.+(Slot/Columns)*280., 0.);
         const FVector Pos = GetActorLocation() + Offset;
-        const uint8 Outfit = (Slot + 5*Profile + (bPatrol ? 4 : 0)) % 12;
+
         if (auto* NPC = ASurvivalResident::SpawnAt(*GetWorld(), Pos, Loadout, Outfit, SpawnStage, State.Health))
         {
             State.Resident = NPC;
+            if (!State.Stage && !bTrader)
+            {
+                State.Cost=Price(Loadout,Outfit);
+                Remaining-=State.Cost;
+            }
             State.Stage = SpawnStage;
+            State.Loadout=Loadout;
+            State.Outfit=Outfit;
             --SpawnBudget;
         }
     }

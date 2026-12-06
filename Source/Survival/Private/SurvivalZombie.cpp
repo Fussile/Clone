@@ -1,10 +1,13 @@
 #include "SurvivalZombie.h"
+#include "SurvivalThreat.h"
 #include "SurvivalAcoustics.h"
 
 #include "Animation/AnimSequence.h"
 #include "CollisionQueryParams.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/HitResult.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
@@ -37,7 +40,7 @@ ASurvivalZombie::ASurvivalZombie()
 }
 
 ASurvivalZombie* ASurvivalZombie::SpawnOnGround(UWorld& World, const FVector& Around,
-    EEncounterEnemy Kind, int32 Stage, bool bHorde)
+    EEncounterEnemy Kind, int32 Stage, bool bHorde,uint8 Armor)
 {
     FHitResult Floor;
     const double Rise = bHorde ? 550.0 : 35.0;
@@ -58,8 +61,9 @@ ASurvivalZombie* ASurvivalZombie::SpawnOnGround(UWorld& World, const FVector& Ar
     if (Enemy)
     {
         Enemy->EnemyKind = Kind;
+        Enemy->ArmorMask=Kind==EEncounterEnemy::Hound ? 0 : Armor;
         Enemy->bIsRunner = Kind == EEncounterEnemy::Runner || Kind == EEncounterEnemy::Hound;
-        Enemy->StageBonus = FMath::Clamp(Stage - 1, 0, bHorde ? 23 : 7);
+        Enemy->StageBonus = FMath::Clamp((Stage-1)/3,0,3);
         Enemy->AggroRange = bHorde ? 0.f : Kind == EEncounterEnemy::Hound ? 3000.f :
             Kind == EEncounterEnemy::Toxic ? 1400.f : 2100.f;
         Enemy->FinishSpawning(Transform);
@@ -70,6 +74,7 @@ ASurvivalZombie* ASurvivalZombie::SpawnOnGround(UWorld& World, const FVector& Ar
 void ASurvivalZombie::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME_CONDITION(ASurvivalZombie, ArmorMask, COND_InitialOnly);
     DOREPLIFETIME_CONDITION(ASurvivalZombie, EnemyKind, COND_InitialOnly);
 }
 
@@ -78,15 +83,12 @@ void ASurvivalZombie::BeginPlay()
     Super::BeginPlay();
     NextVoice=GetWorld()->GetTimeSeconds()+FMath::FRandRange(2.f,10.f);
     Home = GetActorLocation();
-    if (bIsRunner)
-    {
-        GetCharacterMovement()->MaxWalkSpeed = 430.0f;
-        Health = 55;
-    }
-    const bool bHound = EnemyKind == EEncounterEnemy::Hound;
-    const bool bToxic = EnemyKind == EEncounterEnemy::Toxic;
-    Health = (bHound ? 45 : bToxic ? 120 : Health) + 5 * StageBonus;
-    ContactDamage = (bHound ? 10 : bToxic ? 20 : 15) + StageBonus;
+    const bool bHound=EnemyKind==EEncounterEnemy::Hound;
+    const bool bToxic=EnemyKind==EEncounterEnemy::Toxic;
+    const auto& Profile=SurvivalThreat::Profiles[int(EnemyKind)];
+    GetCharacterMovement()->MaxWalkSpeed=Profile.speed;
+    Health=Profile.health+3*StageBonus;
+    ContactDamage=Profile.strike+StageBonus;
     if (bHound || bToxic)
     {
         const FString VariantName = bHound ? TEXT("Hound") : TEXT("Toxic");
@@ -141,7 +143,7 @@ void ASurvivalZombie::BeginPlay()
             GetMesh()->SetRelativeLocation(FVector(0, 0, -Capsule->GetUnscaledCapsuleHalfHeight() - Scale * Bottom));
             IdleAnimation = Clip;
             WalkAnimation = Clip;
-            GetCharacterMovement()->MaxWalkSpeed = bHound ? 510.f : 185.f;
+            FitArmor();
             UpdateLocomotion(false);
             return;
         }
@@ -170,7 +172,46 @@ void ASurvivalZombie::BeginPlay()
         TEXT("/Game/Art/Crossroads/StationZombie/StationZombieWalk.StationZombieWalk"));
     AttackAnimation = LoadObject<UAnimSequence>(nullptr,
         TEXT("/Game/Art/Crossroads/StationZombie/StationZombieAttack.StationZombieAttack"));
+    FitArmor();
     UpdateLocomotion(false);
+}
+
+int32 ASurvivalZombie::ThreatCost() const
+{
+    return SurvivalThreat::Member{int(EnemyKind),ArmorMask}.cost();
+}
+
+int32 ASurvivalZombie::ArmorAt(SurvivalImpact::Zone Zone) const
+{
+    if (Zone==SurvivalImpact::Zone::Torso && (ArmorMask&2)) return 2;
+    return Zone==SurvivalImpact::Zone::Head && (ArmorMask&1) ? 1 : 0;
+}
+
+void ASurvivalZombie::FitArmor()
+{
+    if (!ArmorMask || GetNetMode()==NM_DedicatedServer) return;
+    const auto Attach=[this](const TCHAR* Asset,const TCHAR* Joint,float Width,float Height)
+    {
+        const FString Path=FString::Printf(TEXT("/Game/Art/Equipment/%s/SM_%s.SM_%s"),Asset,Asset,Asset);
+        auto* Geometry=LoadObject<UStaticMesh>(nullptr,*Path);
+        if (!Geometry) return;
+        FName Anchor;
+        for (int32 I=0; I<GetMesh()->GetNumBones(); ++I)
+            if (GetMesh()->GetBoneName(I).ToString().EndsWith(Joint)) {Anchor=GetMesh()->GetBoneName(I); break;}
+        auto* Part=NewObject<UStaticMeshComponent>(this);
+        Part->SetupAttachment(Anchor.IsNone() ? GetRootComponent() : static_cast<USceneComponent*>(GetMesh()),Anchor);
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetStaticMesh(Geometry);
+        Part->RegisterComponent();
+        const auto Bounds=Geometry->GetBounds();
+        const float Scale=Width/FMath::Max(1.,2.*FMath::Max(Bounds.BoxExtent.X,Bounds.BoxExtent.Y));
+        const FVector Center=Anchor.IsNone() ? GetActorLocation()+FVector(0,0,Height) : GetMesh()->GetSocketLocation(Anchor);
+        Part->SetWorldScale3D(FVector(Scale));
+        Part->SetWorldRotation(GetActorRotation());
+        Part->SetWorldLocation(Center-Part->GetComponentQuat().RotateVector(Bounds.Origin*Scale));
+    };
+    if (ArmorMask&1) Attach(TEXT("mich_helmet_v1_full_setup_black"),TEXT("Head"),28.f,68.f);
+    if (ArmorMask&2) Attach(TEXT("modern_tactical_vest_plate_carrier"),TEXT("Spine2"),44.f,25.f);
 }
 
 void ASurvivalZombie::UpdateLocomotion(bool bMoving)
@@ -316,6 +357,15 @@ void ASurvivalZombie::Tick(float DeltaSeconds)
         return;
     }
     const double Now = GetWorld()->GetTimeSeconds();
+    if (HasAuthority() && BurnRemaining>0.f)
+    {
+        const float Step=FMath::Min(BurnRemaining,DeltaSeconds);
+        BurnRemaining-=Step;
+        BurnFraction+=3.f*Step;
+        const int32 Burn=FMath::FloorToInt(BurnFraction);
+        BurnFraction-=Burn;
+        if (Burn) { HitByShot(nullptr,Burn); if (Health<=0) return; }
+    }
     UpdatePerception(Now);
     if (HasAuthority() && Now>=NextVoice)
     {

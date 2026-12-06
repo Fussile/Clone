@@ -72,6 +72,12 @@ UTexture2D* ASurvivalHUD::GetItemIcon(ESurvivalItem Item, int32 Model) const
 {
     if (const auto* Icon=ConsumableIcons.Find(uint8(Item))) return Icon->Get();
     if (Item>=ESurvivalItem::Splint && Item<=ESurvivalItem::TraumaKit) Item=ESurvivalItem::FieldDressing;
+    if (Item>ESurvivalItem::Beer && Item<ESurvivalItem::Count)
+    {
+        const auto* Load=FindAmmoLoad(Item);
+        Item=Load && Load->Family==SurvivalImpact::Family::Shotgun ? ESurvivalItem::Shells :
+            Load && Load->Family==SurvivalImpact::Family::Pistol ? ESurvivalItem::Rounds : ESurvivalItem::RifleRounds;
+    }
     if (Item==ESurvivalItem::Benzine) Item=ESurvivalItem::FuelCell;
     if (Item==ESurvivalItem::PedalAssist) Item=ESurvivalItem::TouringGears;
     if (Item==ESurvivalItem::ElectricDrive) Item=ESurvivalItem::RegenBrake;
@@ -95,6 +101,12 @@ FBox2f ASurvivalHUD::GetItemIconUV(ESurvivalItem Item, int32 Model) const
 {
     if (ConsumableIcons.Contains(uint8(Item))) return FBox2f(FVector2f(0,0),FVector2f(1,1));
     if (Item>=ESurvivalItem::Splint && Item<=ESurvivalItem::TraumaKit) Item=ESurvivalItem::FieldDressing;
+    if (Item>ESurvivalItem::Beer && Item<ESurvivalItem::Count)
+    {
+        const auto* Load=FindAmmoLoad(Item);
+        Item=Load && Load->Family==SurvivalImpact::Family::Shotgun ? ESurvivalItem::Shells :
+            Load && Load->Family==SurvivalImpact::Family::Pistol ? ESurvivalItem::Rounds : ESurvivalItem::RifleRounds;
+    }
     if (Item==ESurvivalItem::Benzine) Item=ESurvivalItem::FuelCell;
     if (Item==ESurvivalItem::PedalAssist) Item=ESurvivalItem::TouringGears;
     if (Item==ESurvivalItem::ElectricDrive) Item=ESurvivalItem::RegenBrake;
@@ -419,7 +431,7 @@ void ASurvivalHUD::DrawHUD()
     };
     Meter(20.0f, TEXT("Health"), Character->GetHealthPoints(), Blocked);
     Meter(113.0f, TEXT("Stamina"), Vitals.Stamina, FLinearColor(.56f, .74f, .42f));
-    Meter(206.0f, TEXT("Food"), Vitals.Hunger, Alloy);
+    Meter(206.0f, Vitals.Hunger < 0 ? TEXT("Starving") : Character->IsHungry() ? TEXT("Hungry") : TEXT("Food"), FMath::Max(0.f, Vitals.Hunger), Alloy);
     Meter(299.0f, TEXT("Water"), Vitals.Thirst, Cyan);
 
     if (Character->IsHeadUnderwater() || Character->GetOxygenPercent() < 100)
@@ -487,13 +499,13 @@ void ASurvivalHUD::DrawHUD()
         if (bRifle || bPistol)
         {
             const bool bReloading = bRifle ? Character->IsRifleReloading() : Character->IsReloading();
-            DrawRect(Panel, Right - 145.0f, Canvas->SizeY - 73.0f, 145.0f, 55.0f);
-            DrawText(Character->GetInstanceLabel(Held, Character->GetToolbeltWeaponId(Character->GetActiveHotbarSlot())), Muted, Right - 132.0f, Canvas->SizeY - 66.0f);
+            DrawRect(Panel, Right - 250.0f, Canvas->SizeY - 73.0f, 250.0f, 55.0f);
+            DrawText(Character->GetInstanceLabel(Held, Character->GetToolbeltWeaponId(Character->GetActiveHotbarSlot())), Muted, Right - 237.0f, Canvas->SizeY - 66.0f);
             if (!Character->GetWeaponAssembly(bRifle ? ESurvivalItem::Rifle : ESurvivalItem::Sidearm).IsComplete())
-                DrawText(TEXT("Parts missing"), Muted, Right - 132.0f, Canvas->SizeY - 45.0f);
-            else DrawText(FString::Printf(TEXT("%d / %d%s"), bRifle ? Character->GetRifleAmmo() : Character->GetAmmo(),
+                DrawText(TEXT("Parts missing"), Muted, Right - 237.0f, Canvas->SizeY - 45.0f);
+            else DrawText(FString::Printf(TEXT("%s  %d / %d%s"), SurvivalItemName(Character->ActiveAmmo()), bRifle ? Character->GetRifleAmmo() : Character->GetAmmo(),
                 bRifle ? Character->GetRifleReserve() : Character->GetReserveAmmo(),
-                bReloading ? TEXT("   Reloading") : TEXT("")), FLinearColor::White, Right - 132.0f, Canvas->SizeY - 45.0f);
+                bReloading ? TEXT("   Reloading") : TEXT("")), FLinearColor::White, Right - 237.0f, Canvas->SizeY - 45.0f);
         }
     }
 

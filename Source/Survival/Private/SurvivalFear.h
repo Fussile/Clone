@@ -11,9 +11,9 @@ inline float Deficit(float Value, float Threshold)
     return std::clamp(1.f - Value / Threshold, 0.f, 1.f);
 }
 
-inline float Stress(float Health, float Food, float Water, bool Sick, float Oxygen)
+inline float Stress(float Health, float Food, float Water, bool Sick, float Oxygen, float FoodThreshold = 35.f)
 {
-    return .65f * Deficit(Health, 100.f) + .35f * Deficit(Food, 40.f) +
+    return .65f * Deficit(Health, 100.f) + .35f * Deficit(Food, FoodThreshold) +
         .45f * Deficit(Water, 40.f) + (Sick ? .4f : 0.f) + .4f * Deficit(Oxygen, 35.f);
 }
 
