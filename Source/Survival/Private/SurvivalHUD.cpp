@@ -64,6 +64,7 @@ void ASurvivalHUD::BeginPlay()
 
 UTexture2D* ASurvivalHUD::GetItemIcon(ESurvivalItem Item, int32 Model) const
 {
+    if (Item>=ESurvivalItem::Splint && Item<=ESurvivalItem::TraumaKit) Item=ESurvivalItem::FieldDressing;
     if (Item==ESurvivalItem::Benzine) Item=ESurvivalItem::FuelCell;
     if (Item==ESurvivalItem::PedalAssist) Item=ESurvivalItem::TouringGears;
     if (Item==ESurvivalItem::ElectricDrive) Item=ESurvivalItem::RegenBrake;
@@ -85,6 +86,7 @@ UTexture2D* ASurvivalHUD::GetItemIcon(ESurvivalItem Item, int32 Model) const
 
 FBox2f ASurvivalHUD::GetItemIconUV(ESurvivalItem Item, int32 Model) const
 {
+    if (Item>=ESurvivalItem::Splint && Item<=ESurvivalItem::TraumaKit) Item=ESurvivalItem::FieldDressing;
     if (Item==ESurvivalItem::Benzine) Item=ESurvivalItem::FuelCell;
     if (Item==ESurvivalItem::PedalAssist) Item=ESurvivalItem::TouringGears;
     if (Item==ESurvivalItem::ElectricDrive) Item=ESurvivalItem::RegenBrake;

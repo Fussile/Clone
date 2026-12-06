@@ -271,8 +271,8 @@ void ASurvivalCharacter::ServerWearFiber_Implementation(uint8 ItemId)
     const bool bOK = Gear != INDEX_NONE && HealthPoints > 0;
     if (bOK)
     {
-        OwnedGear.Add(Gear);
-        ServerSetGearEquipped_Implementation(Gear, true);
+        OwnedGear.Emplace(Gear,1,0);
+        ServerSetGearEquipped_Implementation(Gear, true,1,0);
         ForceNetUpdate();
     }
     ClientFieldResult(bOK, static_cast<uint8>(I::None));

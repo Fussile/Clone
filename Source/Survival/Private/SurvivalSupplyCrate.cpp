@@ -227,6 +227,7 @@ void ASurvivalSupplyCrate::PopulateSlots(const FSurvivalLoot& Loot)
         {
             FSurvivalLootSlot& Slot = State.Slots[Index];
             Slot.GearIndex = Index;
+            Slot.Quality=FMath::Clamp(1+Index*31,1,999);
             Slot.Count = 1;
         }
         return;
@@ -276,7 +277,7 @@ void ASurvivalSupplyCrate::PopulateSlots(const FSurvivalLoot& Loot)
             Entry.ItemId = Id;
             Entry.Count = FMath::Min(Count, Limit);
             Count -= Entry.Count;
-            if (Item == ESurvivalItem::None) Entry.GearIndex = Loot.GearIndex;
+            if (Item == ESurvivalItem::None) { Entry.GearIndex = Loot.GearIndex; Entry.Quality=Loot.GearQuality; Entry.Dye=Loot.Dye; }
             else if (Item == ESurvivalItem::Sidearm) Entry.Quality = Loot.SidearmQuality;
             else if (Item == ESurvivalItem::Rifle) Entry.Quality = Loot.RifleQuality;
             else if (SurvivalItemHasQuality(Item))
@@ -371,7 +372,7 @@ void ASurvivalSupplyCrate::MoveLoot(int32 From, int32 To, bool bSplit)
         Source.Count -= Amount;
     }
     else if (Target.ItemId == Source.ItemId && Target.GearIndex == Source.GearIndex &&
-        Target.Quality == Source.Quality && Limit > 1)
+        Target.Quality == Source.Quality && Target.Dye==Source.Dye && Limit > 1)
     {
         const int32 Transfer = FMath::Min(Limit - Target.Count, Amount);
         if (Transfer <= 0) return;

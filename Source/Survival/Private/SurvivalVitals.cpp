@@ -68,8 +68,9 @@ constexpr FWorkshopItem WorkshopItems[] = {
     {TEXT("Fasteners"), 100}, {TEXT("Copper wire"), 100}, {TEXT("Binding tape"), 50},
     {TEXT(".50 AE cartridges"), 50}, {TEXT("12-gauge slugs"), 40},
     {TEXT("Benzine can"), 10}, {TEXT("Pedal-assist kit"), 1}, {TEXT("Electric drive kit"), 1},
+    {TEXT("Splint"), 5}, {TEXT("Reinforced cast"), 5}, {TEXT("Antibiotics"), 5}, {TEXT("Trauma kit"), 5},
 };
-static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::ElectricDrive) + 1);
+static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::TraumaKit) + 1);
 }
 
 const TCHAR* SurvivalItemName(ESurvivalItem Item)
@@ -326,6 +327,8 @@ TConstArrayView<FSurvivalRecipe> GetSurvivalRecipes()
             {{Item::ToughFilament, 1}, {Item::FuelCell, 1}}, ETraining::Workbench, Item::None, Item::Printer},
         {Item::EmptyBottle, TEXT("Water"), TEXT("Print an empty bottle."),
             {{Item::Filament, 1}, {Item::FuelCell, 1}}, ETraining::Count, Item::None, Item::Printer},
+        {Item::Splint,TEXT("Medical"),TEXT("Supports an injured leg and speeds recovery."),{{Item::Timber,1},{Item::Cloth,2}}},
+        {Item::Cast,TEXT("Medical"),TEXT("Prevents walking and sprinting from aggravating the supported leg. Sprinting pauses leg recovery."),{{Item::Splint,1},{Item::Plastic,2},{Item::BindingTape,1}}},
         {Item::PedalAssist, TEXT("Vehicles"), TEXT("Install in a bicycle hood for battery-assisted pedaling."),
             {{Item::CopperWire, 4}, {Item::Gear, 2}, {Item::Fasteners, 4}}},
         {Item::ElectricDrive, TEXT("Vehicles"), TEXT("Convert a dirtbike to a rechargeable electric drive."),

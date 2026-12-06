@@ -15,7 +15,7 @@ public:
     ASurvivalRound();
     void SetArrow(float Damage, float Speed);
     void SetRifleRound(float BaseDamage);
-    void SetRaiderDamage(int32 Damage) { RaiderDamage = Damage; }
+    void SetRaiderDamage(int32 Damage,bool Rifle) { RaiderDamage = Damage; bRifleRound=Rifle; }
     void SetResidentOnly() { bResidentOnly = true; }
 
 protected:

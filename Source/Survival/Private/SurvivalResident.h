@@ -14,6 +14,7 @@ class ASurvivalResident : public ACharacter
 public:
     ASurvivalResident();
     static ASurvivalResident* SpawnAt(UWorld& World, FVector At, int32 Look, uint8 Outfit, int32 Stage, int32 SavedHealth);
+    bool UsesFists() const { return Identity==9 && OutfitIndex%2==0; }
     bool IsRaider() const { return Identity >= 6; }
     int32 HealthRemaining() const { return Health; }
     FString Description() const;

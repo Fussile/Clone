@@ -89,7 +89,7 @@ void ASurvivalRound::HandleImpact(const FHitResult& Hit)
 {
     if (RaiderDamage > 0)
     {
-        if (auto* Player = Cast<ASurvivalCharacter>(Hit.GetActor())) Player->ReceiveRaiderStrike(RaiderDamage);
+        if (auto* Player = Cast<ASurvivalCharacter>(Hit.GetActor())) Player->ReceiveStrike(RaiderDamage, ArrowDamage>0 ? SurvivalInjury::Source::Arrow : bRifleRound ? SurvivalInjury::Source::Rifle : SurvivalInjury::Source::Handgun, Hit.ImpactPoint);
         else if (Hit.bBlockingHit) USurvivalAcoustics::WorldEvent(this,ESurvivalSound::ImpactStone,Hit.ImpactPoint);
         Destroy();
         return;

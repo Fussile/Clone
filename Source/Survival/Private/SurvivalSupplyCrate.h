@@ -54,6 +54,10 @@ struct FSurvivalLoot
     int32 Count(ESurvivalItem Item) const;
     int32* StackCount(ESurvivalItem Item);
 
+    UPROPERTY()
+    int32 GearQuality=1;
+    UPROPERTY()
+    int32 Dye=0;
     int32 SidearmQuality = 0;
     int32 RifleQuality = 0;
 };
@@ -73,6 +77,8 @@ struct FSurvivalLootSlot
     int32 GearIndex = INDEX_NONE;
 
     UPROPERTY()
+    int32 Dye=0;
+    UPROPERTY()
     int32 Firearm = INDEX_NONE;
 
     UPROPERTY()
@@ -80,7 +86,7 @@ struct FSurvivalLootSlot
 
     ESurvivalItem Item() const { return static_cast<ESurvivalItem>(ItemId); }
     bool IsEmpty() const { return Count <= 0; }
-    FSurvivalPackCell ToPackCell() const { return {Item(), Count, Quality, GearIndex}; }
+    FSurvivalPackCell ToPackCell() const { return {Item(), Count, Quality, GearIndex, INDEX_NONE, Dye}; }
 };
 
 struct FSurvivalScavengeState

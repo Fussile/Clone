@@ -9,8 +9,9 @@
 
 bool ASurvivalCharacter::HasNightVisionGear() const
 {
-    return WornGear.ContainsByPredicate([](int32 Gear)
+    return WornGear.ContainsByPredicate([](FIntVector Worn)
     {
+        const int32 Gear=Worn.X;
         if (Gear < 0 || Gear >= UE_ARRAY_COUNT(SurvivalGear)) return false;
         const TCHAR* Id = SurvivalGear[Gear].Id;
         return FCString::Strcmp(Id, TEXT("nvg_phosphor")) == 0 ||

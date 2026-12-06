@@ -244,7 +244,7 @@ public:
         Slot = Args._WearSlot;
         ChildSlot[SNew(SButton).ButtonStyle(&MenuButtonStyle()).ButtonColorAndOpacity(Tile)
             .ToolTipText(FText::FromString(TEXT("Drag matching gear here. Click a worn item to return it to the backpack.")))
-            .OnClicked_Lambda([this]{ const int32 Id = Worn(); if (Id != INDEX_NONE) Player->ServerSetGearEquipped(Id,false); return FReply::Handled(); })
+            .OnClicked_Lambda([this]{ const int32 Id = Worn(); if (Id != INDEX_NONE) Player->ServerSetGearEquipped(Id,false,0,0); return FReply::Handled(); })
             [SNew(SHorizontalBox)
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
                 [SNew(SImage).Image_Lambda([this]{ const int32 Id = Worn(); return Id != INDEX_NONE && GearIcons[Id].GetResourceObject() ? GearIcons + Id : nullptr; })]
@@ -260,7 +260,7 @@ public:
         if (!Op || Op->bLoot || !Player.IsValid() || Op->GearIndex == INDEX_NONE ||
             Player->GetPackCell(Op->Slot).GearIndex != Op->GearIndex || Slot != SurvivalGear[Op->GearIndex].Slot)
             return FReply::Unhandled();
-        Player->ServerSetGearEquipped(Op->GearIndex,true);
+        Player->ServerSetGearEquipped(Op->GearIndex,true,Player->GetPackCell(Op->Slot).Quality,Player->GetPackCell(Op->Slot).Dye);
         return FReply::Handled();
     }
 private:
@@ -366,7 +366,7 @@ public:
             else if (Gear() != INDEX_NONE)
             {
                 Player->SetSelectedPackSlot(Index);
-                if (Event.IsShiftDown()) Player->ServerSetGearEquipped(Gear(), true);
+                if (Event.IsShiftDown()) Player->ServerSetGearEquipped(Gear(), true,Player->GetPackCell(Index).Quality,Player->GetPackCell(Index).Dye);
             }
             else if (Item() == ESurvivalItem::None) { Player->SetSelectedInventoryItem(ESurvivalItem::None); }
             else if (Event.IsShiftDown()) { QuickAssign(); }
@@ -1100,6 +1100,8 @@ void SSurvivalInventoryMenu::Construct(const FArguments& Args)
         if (!Player.IsValid()) return FText::GetEmpty();
         const auto& Vitals = Player->GetVitals();
         TArray<FString> Conditions;
+        const FString Injury=Player->InjuryStatus();
+        if (!Injury.IsEmpty()) Conditions.Add(Injury);
         if (!Vitals.CanSprint()) Conditions.Add(TEXT("Exhausted"));
         if (Vitals.Hunger <= 0) Conditions.Add(TEXT("Starving"));
         if (Vitals.Thirst <= 0) Conditions.Add(TEXT("Dehydrated"));
@@ -1275,7 +1277,7 @@ void SSurvivalInventoryMenu::Construct(const FArguments& Args)
                                         const ESurvivalItem Item = Player->GetSelectedInventoryItem();
                                         const FSurvivalPackCell Cell = Player->GetPackCell(Player->GetSelectedPackSlot());
                                         if (Cell.GearIndex != INDEX_NONE)
-                                            return FText::FromString(FString::Printf(TEXT("%s  ·  %d in stack"), SurvivalGear[Cell.GearIndex].Slot, Cell.Count));
+                                            return FText::FromString(FString::Printf(TEXT("%s  ·  Q%d  ·  Dye + %d upgrade slots"), SurvivalGear[Cell.GearIndex].Slot, Cell.Quality, GarmentModSlots(Cell.Quality)-1));
                                         if (SurvivalItemHasQuality(Item))
                                         {
                                             return FText::FromString(FString::Printf(TEXT("Quality %d"), Cell.Quality));
@@ -1310,9 +1312,13 @@ void SSurvivalInventoryMenu::Construct(const FArguments& Args)
                                     .Visibility_Lambda([this]{ return Player.IsValid() && Player->CanRecycle() ? EVisibility::Visible : EVisibility::Collapsed; })
                                     .OnClicked_Lambda([this]{ if (Player.IsValid()) Player->Recycle(); return FReply::Handled(); })]
                                 + SVerticalBox::Slot().AutoHeight()
+                                [SNew(SButton).Text(FText::FromString(TEXT("Cycle garment dye")))
+                                    .Visibility_Lambda([this]{ return Player.IsValid() && Player->GetPackCell(Player->GetSelectedPackSlot()).GearIndex!=INDEX_NONE ? EVisibility::Visible : EVisibility::Collapsed; })
+                                    .OnClicked_Lambda([this]{ if (Player.IsValid()) { const auto Cell=Player->GetPackCell(Player->GetSelectedPackSlot()); Player->ServerCycleDye(Cell.GearIndex,Cell.Quality,Cell.Dye); } return FReply::Handled(); })]
+                                + SVerticalBox::Slot().AutoHeight()
                                 [SNew(SButton).Text(FText::FromString(TEXT("Drop one garment")))
                                     .Visibility_Lambda([this]{ return Player.IsValid() && Player->GetPackCell(Player->GetSelectedPackSlot()).GearIndex != INDEX_NONE ? EVisibility::Visible : EVisibility::Collapsed; })
-                                    .OnClicked_Lambda([this]{ if (Player.IsValid()) Player->ServerDropGear(Player->GetPackCell(Player->GetSelectedPackSlot()).GearIndex); return FReply::Handled(); })]
+                                    .OnClicked_Lambda([this]{ if (Player.IsValid()) Player->ServerDropGear(Player->GetPackCell(Player->GetSelectedPackSlot()).GearIndex,Player->GetPackCell(Player->GetSelectedPackSlot()).Quality,Player->GetPackCell(Player->GetSelectedPackSlot()).Dye); return FReply::Handled(); })]
                                 + SVerticalBox::Slot().AutoHeight()
                                 [SNew(SButton).Text(FText::FromString(TEXT("Drop stack")))
                                     .Visibility_Lambda([this]{ return Player.IsValid() && Player->CanDropSelection() ? EVisibility::Visible : EVisibility::Collapsed; })
@@ -1344,7 +1350,7 @@ void SSurvivalInventoryMenu::Construct(const FArguments& Args)
                                         {
                                             const ESurvivalItem Item = Character->GetSelectedInventoryItem();
                                             const int32 Gear = Character->GetPackCell(Character->GetSelectedPackSlot()).GearIndex;
-                                            if (Gear != INDEX_NONE) Character->ServerSetGearEquipped(Gear,true);
+                                            if (Gear != INDEX_NONE) Character->ServerSetGearEquipped(Gear,true,Character->GetPackCell(Character->GetSelectedPackSlot()).Quality,Character->GetPackCell(Character->GetSelectedPackSlot()).Dye);
                                             else if (IsModifiable(Item)) { SetWorkbench(Character->CanInspectWeapon(AssemblyWeapon(Item))); }
                                             else { Character->UseItem(Item); }
                                         }
@@ -2006,7 +2012,7 @@ FReply SSurvivalInventoryMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEv
         }
         if (Gear != INDEX_NONE && Event.GetKey() == EKeys::E)
         {
-            if (!Event.IsRepeat()) Character->ServerSetGearEquipped(Gear, true);
+            if (!Event.IsRepeat()) Character->ServerSetGearEquipped(Gear, true,Character->GetPackCell(Character->GetSelectedPackSlot()).Quality,Character->GetPackCell(Character->GetSelectedPackSlot()).Dye);
             return FReply::Handled();
         }
         if (Event.GetKey() == EKeys::M && IsModifiable(Character->GetSelectedInventoryItem()) && Character->CanInspectWeapon(AssemblyWeapon(Character->GetSelectedInventoryItem())))

@@ -263,6 +263,7 @@ void ASurvivalCharacter::BeginPlay()
 void ASurvivalCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (GetCharacterMovement()->IsFalling()) FallPeak=FMath::Max(FallPeak,GetActorLocation().Z);
 #if WITH_EDITOR
     UpdateAttachmentFitting();
 #endif
@@ -580,8 +581,24 @@ void ASurvivalCharacter::OnJumped_Implementation()
     if (IsLocallyControlled()) Acoustics->Action(ESurvivalSound::Cloth);
 }
 
+void ASurvivalCharacter::OnMovementModeChanged(EMovementMode Previous, uint8 PreviousCustom)
+{
+    Super::OnMovementModeChanged(Previous,PreviousCustom);
+    if (GetCharacterMovement()->IsFalling()) FallPeak=GetActorLocation().Z;
+}
+
 void ASurvivalCharacter::Landed(const FHitResult& Hit)
 {
+    if (HasAuthority() && GetCharacterMovement()->IsFalling() && !MountedBike && !bWaterSwimming && HealthPoints>0)
+    {
+        const int32 Damage=SurvivalInjury::FallDamage(FallPeak-GetActorLocation().Z);
+        if (Damage>0)
+        {
+            if (Damage<HealthPoints) Injuries.land(Damage,FMath::FRand(),FMath::FRand());
+            TakeSurvivalDamage(Damage);
+            if (!IsLocallyControlled()) ClientReceiveSurvivalDamage(Damage);
+        }
+    }
     Super::Landed(Hit);
     if (IsLocallyControlled())
         Acoustics->Landing(Hit);
@@ -938,9 +955,10 @@ bool PlaceLootStack(TArray<FSurvivalPackCell>& Pack, const FSurvivalLootSlot& Lo
     const int32 Limit = Loot.GearIndex != INDEX_NONE ? MAX_int32 : SurvivalItemMaxStack(Loot.Item());
     FSurvivalPackCell Incoming = Loot.ToPackCell();
     Incoming.WeaponId = WeaponId;
+    if (Incoming.GearIndex!=INDEX_NONE) Incoming.Quality=FMath::Max(1,Incoming.Quality);
     const auto Matches = [&Loot, Limit](const FSurvivalPackCell& Cell)
     {
-        return Limit > 1 && !Cell.IsEmpty() && Cell.Item == Loot.Item() && Cell.GearIndex == Loot.GearIndex;
+        return Limit > 1 && !Cell.IsEmpty() && Cell.Item == Loot.Item() && Cell.GearIndex == Loot.GearIndex && (Loot.GearIndex==INDEX_NONE || (Cell.Quality==FMath::Max(1,Loot.Quality) && Cell.Dye==Loot.Dye));
     };
     if (Target != INDEX_NONE)
     {
@@ -1023,7 +1041,7 @@ void ASurvivalCharacter::ServerTakeContainerLoot_Implementation(ASurvivalSupplyC
     const bool bApplyAppraisal = !Crate->IsDroppedLoot();
     const auto Taken = Crate->TakeLoot(Indices);
     for (const auto& Loot : Taken)
-        if (Loot.GearIndex != INDEX_NONE) OwnedGear.Add(Loot.GearIndex);
+        if (Loot.GearIndex != INDEX_NONE) for (int32 I=0; I<Loot.Count; ++I) OwnedGear.Emplace(Loot.GearIndex,FMath::Clamp(Loot.Quality,1,999),Loot.Dye);
     if (!Taken.IsEmpty()) ClientReceiveLoot(Taken, PackTarget, bApplyAppraisal);
     if (IsValid(Crate)) ShowContainer(*Crate, false);
     else
@@ -2549,11 +2567,55 @@ void ASurvivalCharacter::TakeSurvivalDamage(int32 Amount, bool bEnemyStrike)
     }
 }
 
-void ASurvivalCharacter::ReceiveRaiderStrike(int32 Amount)
+void ASurvivalCharacter::ReceiveStrike(int32 Amount, SurvivalInjury::Source Weapon, const FVector& Contact, float Threat)
 {
     if (!HasAuthority() || HealthPoints <= 0) return;
+    using namespace SurvivalInjury;
+    const FVector Local=GetActorTransform().InverseTransformPosition(Contact);
+    const float HalfHeight=GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+    const float Height=Local.Z / HalfHeight;
+    Zone Region=Height>.65f ? Zone::Head : Height<-.25f ? Zone::Leg : Height<.08f ? Zone::Abdomen : Zone::Chest;
+    if (Region==Zone::Chest && FMath::Abs(Local.Y)>.78f*GetCapsuleComponent()->GetUnscaledCapsuleRadius()) Region=Zone::Arm;
+    Protection Armor=Protection::None;
+    for (FIntVector Worn : WornGear)
+    {
+        const int32 Index=Worn.X;
+        const FString Id=SurvivalGear[Index].Id;
+        const FString Slot=SurvivalGear[Index].Slot;
+        if (Armor==Protection::None && ((Region==Zone::Leg && Slot==TEXT("Legs")) ||
+            ((Region==Zone::Chest || Region==Zone::Abdomen) && (Slot==TEXT("Torso") || Slot==TEXT("Body") || Slot==TEXT("Vest")))))
+            Armor=Protection::Fabric;
+        // Reference: NIJ 0101.07 (torso armor). These are fictional loadout categories, not product ratings.
+        // https://nij.ojp.gov/library/publications/ballistic-resistance-body-armor-nij-standard-010107
+        // Game loadouts assume a fitted insert for the plate carrier and soft lining for the flak vest.
+        if (Region==Zone::Chest && Id==TEXT("modern_tactical_vest_plate_carrier")) Armor=Protection::Plate;
+        if (Region==Zone::Chest && Id==TEXT("body_armor_flak_jacket_remaster_pack")) Armor=Protection::Soft;
+        if (Region==Zone::Head && FString(SurvivalGear[Index].Slot)==TEXT("Helmet") &&
+            Id!=TEXT("caraqule_military_hat_ushanka")) Armor=Protection::Impact;
+    }
+    Amount=Injuries.strike(Weapon,Region,Armor,Amount,Threat,[]{return FMath::FRand();});
     TakeSurvivalDamage(Amount,true);
     if (!IsLocallyControlled()) ClientReceiveSurvivalDamage(Amount);
+}
+
+FString ASurvivalCharacter::InjuryStatus() const
+{
+    static const TCHAR* Names[]={TEXT("Ankle sprain"),TEXT("Broken leg"),TEXT("Infection"),TEXT("Contusion"),TEXT("Bleeding"),TEXT("Laceration"),TEXT("Concussion"),TEXT("Internal bleeding"),TEXT("Shock"),TEXT("Lung wound"),TEXT("Hypoxia"),TEXT("Hypotension"),TEXT("Broken arm")};
+    static_assert(UE_ARRAY_COUNT(Names)==SurvivalInjury::Count);
+    TArray<FString> Lines;
+    for (int32 I=0; I<SurvivalInjury::Count; ++I)
+        if (Injuries.seconds[I]>0) Lines.Add(FString::Printf(TEXT("%s (%ds)"),Names[I],FMath::CeilToInt(Injuries.seconds[I])));
+    if (Injuries.armSupport) Lines.Add(Injuries.armSupport==2 ? TEXT("Arm cast fitted") : TEXT("Arm splinted"));
+    if (Injuries.support) Lines.Add(Injuries.support==2 ? TEXT("Cast fitted") : TEXT("Splinted"));
+    using C=SurvivalInjury::Condition;
+    if (Injuries.has(C::Sprain)||Injuries.has(C::Fracture)||Injuries.has(C::ArmFracture)) Lines.Add(TEXT("Support: splint or cast"));
+    if (Injuries.has(C::Infection)) Lines.Add(TEXT("Treatment: antibiotics"));
+    if (Injuries.has(C::Cut)||Injuries.has(C::Contusion)) Lines.Add(TEXT("Treatment: field dressing"));
+    else if (Injuries.has(C::Bleeding)) Lines.Add(TEXT("Treatment: bandage"));
+    if (Injuries.has(C::Lung)||Injuries.has(C::Shock)||Injuries.has(C::Concussion)||Injuries.has(C::Hypoxia)||
+        Injuries.has(C::InternalBleed)||Injuries.has(C::Hypotension)) Lines.Add(TEXT("Treatment: trauma kit"));
+    if (Injuries.blood<99.f) Lines.Add(FString::Printf(TEXT("Blood volume %.0f%%"),Injuries.blood));
+    return FString::Join(Lines,TEXT("\n"));
 }
 
 void ASurvivalCharacter::RestartDefense()
@@ -2594,8 +2656,14 @@ void ASurvivalCharacter::UpdateVitals(float DeltaSeconds)
         Progression.AwardPractice(ETraining::Recovery, Practices * 10);
         Progression.AwardXP(Practices * 10);
     }
+    const bool Walking=!MountedBike && GetCharacterMovement()->IsMovingOnGround() && GetVelocity().SizeSquared2D()>400.;
+    const int32 InjuryDamage=Injuries.advance(DeltaSeconds,Walking,Walking && bSprinting,[]{return FMath::FRand();});
+    if (InjuryDamage) TakeSurvivalDamage(InjuryDamage);
+    if (bSprinting && (Injuries.has(SurvivalInjury::Condition::ArmFracture) || Injuries.has(SurvivalInjury::Condition::Hypoxia)))
+        Vitals.Stamina=FMath::Max(0.f,Vitals.Stamina-4.f*DeltaSeconds);
     const float NormalSpeed = bSprintAllowed && Vitals.CanSprint() ? SprintSpeed : WalkSpeed;
-    GetCharacterMovement()->MaxWalkSpeed = bDevSpeedActive ? DevWalkSpeed : NormalSpeed;
+    GetCharacterMovement()->MaxWalkSpeed = bDevSpeedActive ? DevWalkSpeed : NormalSpeed*Injuries.speed();
+    GetCharacterMovement()->MaxWalkSpeedCrouched=(Stance==EStance::Prone ? ProneSpeed : CrouchSpeed)*Injuries.speed();
     if (Damage > 0)
     {
         TakeSurvivalDamage(Damage);
@@ -2697,12 +2765,29 @@ ESurvivalItem ASurvivalCharacter::TrainingBook(ETraining Entry)
     }
 }
 
+static bool ApplyCare(SurvivalInjury::State& State, ESurvivalItem Item)
+{
+    using namespace SurvivalInjury;
+    switch (Item)
+    {
+    case ESurvivalItem::Splint: return State.treat(Care::Splint);
+    case ESurvivalItem::Cast: return State.treat(Care::Cast);
+    case ESurvivalItem::Antibiotics: return State.treat(Care::Antibiotics);
+    case ESurvivalItem::TraumaKit: return State.treat(Care::TraumaKit);
+    case ESurvivalItem::Bandage: return State.treat(Care::Bandage);
+    case ESurvivalItem::FieldDressing: return State.treat(Care::Dressing);
+    default: return false;
+    }
+}
+
 bool ASurvivalCharacter::CanUseItem(ESurvivalItem Item, bool bFromBelt) const
 {
     if (HealthPoints <= 0 || GetItemCount(Item) <= 0)
     {
         return false;
     }
+    auto Preview=Injuries;
+    if (ApplyCare(Preview,Item)) return true;
     if (ASurvivalStation::IsKit(Item)) return bFromBelt && !bInventoryOpen && !bFieldRequestPending && !HasOpenContainer();
     switch (Item)
     {
@@ -2741,8 +2826,13 @@ void ASurvivalCharacter::UseItem(ESurvivalItem Item, int32 BeltSlot)
         return;
     }
     if (bFromBelt && --Toolbelt[BeltSlot].Count == 0) Toolbelt[BeltSlot] = {};
+    ApplyCare(Injuries,Item);
     switch (Item)
     {
+    case ESurvivalItem::Splint: case ESurvivalItem::Cast: case ESurvivalItem::Antibiotics: case ESurvivalItem::TraumaKit:
+        ChangeItemCount(Item,-1);
+        Progression.AwardPractice(ETraining::Medicine,5);
+        break;
     case ESurvivalItem::FiberShirt: case ESurvivalItem::FiberPants:
         PendingFieldItem = Item;
         bFieldRequestPending = true;
@@ -2887,7 +2977,7 @@ bool ASurvivalCharacter::MovePackStack(int32 From, int32 To, bool bHalf)
         Target = Source;
         Target.Count = Moved;
     }
-    else if (Target.Item == Source.Item && Target.GearIndex == Source.GearIndex && Limit > 1)
+    else if (Target.Item == Source.Item && Target.GearIndex == Source.GearIndex && Target.Quality==Source.Quality && Target.Dye==Source.Dye && Limit > 1)
     {
         Moved = FMath::Min(Moved, Limit - Target.Count);
         if (Moved <= 0)
@@ -3033,32 +3123,33 @@ void ASurvivalCharacter::SyncPack()
         Pack[Slot] = PendingLootItems.Pop();
     }
     // OwnedGear includes worn garments. Only spare copies occupy backpack cells.
-    int32 Remaining[UE_ARRAY_COUNT(SurvivalGear)]{};
-    for (int32 Id : OwnedGear)
-        if (Id >= 0 && Id < UE_ARRAY_COUNT(SurvivalGear)) ++Remaining[Id];
-    for (int32 Id : WornGear)
-        if (Id >= 0 && Id < UE_ARRAY_COUNT(SurvivalGear) && Remaining[Id] > 0) --Remaining[Id];
+    TMap<FIntVector,int32> Remaining;
+    for (FIntVector Garment : OwnedGear) ++Remaining.FindOrAdd(Garment);
+    for (FIntVector Garment : WornGear)
+        if (auto* Copies=Remaining.Find(Garment)) --*Copies;
     for (auto& Cell : Pack)
     {
-        if (Cell.GearIndex == INDEX_NONE) continue;
-        Cell.Count = FMath::Min(Cell.Count, Remaining[Cell.GearIndex]);
-        Remaining[Cell.GearIndex] -= Cell.Count;
-        if (Cell.Count == 0) Cell = {};
+        if (Cell.GearIndex==INDEX_NONE) continue;
+        int32& Copies=Remaining.FindOrAdd(FIntVector(Cell.GearIndex,Cell.Quality,Cell.Dye));
+        Cell.Count=FMath::Min(Cell.Count,Copies);
+        Copies-=Cell.Count;
+        if (!Cell.Count) Cell={};
     }
-    for (int32 Id = 0; Id < UE_ARRAY_COUNT(Remaining); ++Id)
+    for (const auto& Entry : Remaining)
     {
-        if (Remaining[Id] == 0) continue;
-        FSurvivalPackCell* Existing = Pack.FindByPredicate([Id](const auto& Cell){ return Cell.GearIndex == Id; });
-        if (Existing) Existing->Count += Remaining[Id];
+        if (Entry.Value<=0) continue;
+        const FIntVector Garment=Entry.Key;
+        auto* Existing=Pack.FindByPredicate([Garment](const auto& Cell){
+            return Cell.GearIndex==Garment.X && Cell.Quality==Garment.Y && Cell.Dye==Garment.Z;
+        });
+        if (Existing) Existing->Count+=Entry.Value;
         else
         {
-            const int32 Slot = FindFreePackCell();
-            if (Slot == INDEX_NONE) break;
-            Pack[Slot].GearIndex = Id;
-            Pack[Slot].Count = Remaining[Id];
+            const int32 Slot=FindFreePackCell();
+            if (Slot==INDEX_NONE) break;
+            Pack[Slot]={ESurvivalItem::None,Entry.Value,Garment.Y,Garment.X,INDEX_NONE,Garment.Z};
         }
     }
-
     for (auto It = PendingGearTargets.CreateIterator(); It; ++It)
     {
         if (!Pack.IsValidIndex(It.Value()) || !Pack[It.Value()].IsEmpty())
@@ -3530,25 +3621,42 @@ void ASurvivalCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, WetnessPercent, COND_OwnerOnly);
 }
 
+bool ASurvivalCharacter::HasSpareGarment(FIntVector Garment) const
+{
+    int32 Count=WornGear.Contains(Garment) ? -1 : 0;
+    for (const FIntVector& Owned : OwnedGear)
+        if (Owned==Garment && ++Count>0) return true;
+    return false;
+}
+
 int32 ASurvivalCharacter::GearCount(int32 Index) const
 {
     int32 Count = 0;
-    for (int32 Id : OwnedGear) Count += (Id == Index);
+    for (FIntVector Garment : OwnedGear) Count += (Garment.X == Index);
     return Count;
 }
 
-void ASurvivalCharacter::ServerSetGearEquipped_Implementation(int32 Index, bool bEquip)
+void ASurvivalCharacter::ServerSetGearEquipped_Implementation(int32 Index, bool bEquip, int32 Quality, int32 Dye)
 {
-    if (HealthPoints <= 0 || !OwnedGear.Contains(Index) || Index < 0 || Index >= UE_ARRAY_COUNT(SurvivalGear))
+    const FIntVector Garment(Index,Quality,Dye);
+    if (HealthPoints <= 0 || (bEquip && !OwnedGear.Contains(Garment)) || Index < 0 || Index >= UE_ARRAY_COUNT(SurvivalGear))
         return;
-    if (WornGear.Contains(Index) == bEquip) return;
-    WornGear.RemoveAll([Index](int32 Other) {
-        return FCString::Strcmp(SurvivalGear[Other].Slot, SurvivalGear[Index].Slot) == 0;
+    if (bEquip ? WornGear.Contains(Garment) : !IsWearing(Index)) return;
+    WornGear.RemoveAll([Index](FIntVector Other) {
+        return FCString::Strcmp(SurvivalGear[Other.X].Slot, SurvivalGear[Index].Slot) == 0;
     });
-    if (bEquip) WornGear.Add(Index);
+    if (bEquip) WornGear.Add(Garment);
     USurvivalAcoustics::WorldEvent(this,ESurvivalSound::Cloth,GetActorLocation());
     RefreshGear();
     ForceNetUpdate();
+}
+
+static FLinearColor GarmentDye(int32 Dye)
+{
+    constexpr float Shade=.12f;
+    if (Dye==1) return FLinearColor(.35f,Shade,Shade);
+    if (Dye==2) return FLinearColor(Shade,.26f,Shade);
+    return FLinearColor(Shade,.18f,.34f);
 }
 
 void ASurvivalCharacter::RefreshGear()
@@ -3558,8 +3666,9 @@ void ASurvivalCharacter::RefreshGear()
     for (USkeletalMeshComponent* Part : GearMeshes)
         if (Part) Part->DestroyComponent();
     GearMeshes.Reset();
-    for (int32 Index : WornGear)
+    for (FIntVector Worn : WornGear)
     {
+        const int32 Index=Worn.X;
         if (Index < 0 || Index >= UE_ARRAY_COUNT(SurvivalGear)) continue;
         const auto& Gear = SurvivalGear[Index];
         const TCHAR* MeshId = Gear.MeshOverride ? Gear.MeshOverride : Gear.Id;
@@ -3569,6 +3678,23 @@ void ASurvivalCharacter::RefreshGear()
         auto* Part = NewObject<USkeletalMeshComponent>(this);
         Part->SetupAttachment(GetMesh());
         Part->SetSkeletalMesh(Garment);
+        if (Worn.Z)
+        {
+            for (int32 Slot=0; Slot<Part->GetNumMaterials(); ++Slot)
+            {
+                auto* Material=Part->CreateDynamicMaterialInstance(Slot);
+                if (!Material) continue;
+                FLinearColor Original;
+                if (Material->GetVectorParameterValue(FMaterialParameterInfo(TEXT("BaseColorFactor")),Original))
+                    Material->SetVectorParameterValue(TEXT("BaseColorFactor"),Original*GarmentDye(Worn.Z));
+                else if (auto* Cloth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Art/Crossroads/DressedSidearm/M_PlayerArmCloth.M_PlayerArmCloth")))
+                    if (auto* Tint=Part->CreateDynamicMaterialInstance(Slot,Cloth))
+                    {
+                        Tint->SetVectorParameterValue(TEXT("GearColor"),GarmentDye(Worn.Z));
+                        Tint->SetScalarParameterValue(TEXT("ThicknessCm"),0.f);
+                    }
+            }
+        }
         Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Part->SetCanEverAffectNavigation(false);
         Part->SetLeaderPoseComponent(GetMesh());
@@ -3588,8 +3714,9 @@ void ASurvivalCharacter::RefreshViewmodelGear(USkeletalMeshComponent* Viewmodel)
     const FSurvivalGearDefinition* OuterLayer = nullptr;
     const FSurvivalGearDefinition* BodyLayer = nullptr;
     const FSurvivalGearDefinition* Gloves = nullptr;
-    for (const int32 Index : WornGear)
+    for (FIntVector Worn : WornGear)
     {
+        const int32 Index=Worn.X;
         if (Index < 0 || Index >= UE_ARRAY_COUNT(SurvivalGear)) continue;
         const auto& Gear = SurvivalGear[Index];
         if (FCString::Strcmp(Gear.Slot, TEXT("Torso")) == 0 && Gear.ViewmodelColor.A > 0.0f)
@@ -3629,7 +3756,8 @@ void ASurvivalCharacter::RefreshViewmodelGear(USkeletalMeshComponent* Viewmodel)
             Material = Viewmodel->CreateDynamicMaterialInstance(Index, Cloth);
         if (Material)
         {
-            Material->SetVectorParameterValue(TEXT("GearColor"), Layer->ViewmodelColor);
+            const auto* Worn=WornGear.FindByPredicate([Layer](FIntVector G){return &SurvivalGear[G.X]==Layer;});
+            Material->SetVectorParameterValue(TEXT("GearColor"),Worn && Worn->Z ? GarmentDye(Worn->Z) : Layer->ViewmodelColor);
             Material->SetScalarParameterValue(TEXT("Camo"), Layer->ViewmodelCamo);
             Material->SetScalarParameterValue(TEXT("ThicknessCm"), Layer == Gloves ? .15f : .55f);
         }
@@ -3707,14 +3835,26 @@ bool ASurvivalCharacter::SplitSelection()
     return To != INDEX_NONE && MovePackStack(From, To, true);
 }
 
-void ASurvivalCharacter::ServerDropGear_Implementation(int32 Index)
+void ASurvivalCharacter::ServerCycleDye_Implementation(int32 Index,int32 Quality,int32 Dye)
 {
-    if (HealthPoints <= 0 || !OwnedGear.Contains(Index)) return;
+    const FIntVector Garment(Index,Quality,Dye);
+    if (HealthPoints<=0 || !HasSpareGarment(Garment)) return;
+    OwnedGear.RemoveSingle(Garment);
+    OwnedGear.Emplace(Index,Quality,(Dye+1)%4);
+    SyncPack();
+    ForceNetUpdate();
+}
+
+void ASurvivalCharacter::ServerDropGear_Implementation(int32 Index, int32 Quality, int32 Dye)
+{
+    const FIntVector Garment(Index,Quality,Dye);
+    if (HealthPoints<=0 || !HasSpareGarment(Garment)) return;
     FSurvivalLoot Loot;
     Loot.GearIndex = Index;
+    Loot.GearQuality=Quality;
+    Loot.Dye=Dye;
     if (!ASurvivalSupplyCrate::Drop(*this, Loot)) return;
-    OwnedGear.RemoveSingle(Index);
-    if (!OwnedGear.Contains(Index) && WornGear.Remove(Index)) RefreshGear();
+    OwnedGear.RemoveSingle(Garment);
 }
 
 bool ASurvivalCharacter::CanDropSelection() const
