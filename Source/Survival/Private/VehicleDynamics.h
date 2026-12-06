@@ -27,6 +27,10 @@ inline double Approach(double From, double To, double Step)
     return From + std::clamp(To-From, -Step, Step);
 }
 struct Controls { double Throttle=0, Turn=0, Lift=0; bool Brake=false; };
+inline bool CanFootReverse(Kind K)
+{
+    return K==Kind::Bicycle || K==Kind::Scooter || K==Kind::Dirtbike;
+}
 inline void Step(Kind K, Motion& M, const Controls& C, double Dt, double Traction, bool Grounded,
                  bool Powered, bool Assist, double SpeedScale, double SlopeX, double SlopeY)
 {
@@ -50,18 +54,26 @@ inline void Step(Kind K, Motion& M, const Controls& C, double Dt, double Tractio
     }
     if (!Grounded) { M.Z -= 980.*Dt; return; }
     const bool Pedals = K==Kind::Bicycle;
-    const double Throttle = (K==Kind::Pickup || K==Kind::Dirtbike) ? C.Throttle : std::max(0.,C.Throttle);
-    double Drive = (Powered || Pedals) ? Throttle*P.Acceleration : 0.;
-    if (Pedals && Throttle>0 && !C.Brake)
+    const bool Reverse = C.Throttle < 0.;
+    // Walk the light vehicles backwards, even with the motor off.
+    const bool FootReverse = Reverse && CanFootReverse(K);
+    const double ReverseLimit = FootReverse ? 115. : Limit*.22;
+    const double Acceleration = FootReverse ? 145. : P.Acceleration;
+    double Drive = (Powered || Pedals || FootReverse) ? C.Throttle*Acceleration : 0.;
+    if (Pedals && C.Throttle>0 && !C.Brake)
     {
         const double Cadence = .58 + .88*std::clamp(std::abs(Forward)/Limit,0.,1.);
         M.Crank = std::fmod(M.Crank + Dt*Cadence*2.*Pi,2.*Pi);
         Drive *= .28 + 1.38*std::pow(std::sin(M.Crank),2.);
-        if (Assist && Powered) Drive += 195.*Throttle;
+        if (Assist && Powered) Drive += 195.*C.Throttle;
     }
-    const bool Braking = C.Brake || (C.Throttle<0. && (Forward>15. || Throttle==0.));
-    if (Braking) Drive=0.;
-    if ((Drive<0. && Forward < -Limit*.22) || (Drive>0. && Forward>Limit)) Drive=0.;
+    const bool Braking = C.Brake || (Reverse && Forward>0.);
+    if (Braking)
+        Drive=0.;
+    else if (Drive<0.)
+        Drive=std::max(Drive, (std::min(Forward, -ReverseLimit)-Forward)/Dt);
+    else if (Forward>Limit)
+        Drive=0.;
     const double Budget = P.Grip*Traction;
     const double Rolling = P.RollingDrag + .000045*Forward*Forward;
     const double Stop = Rolling + (Braking ? P.Brake : 0.);

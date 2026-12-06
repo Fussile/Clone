@@ -28,6 +28,8 @@ public:
     const TCHAR* VehicleName() const;
     void SetDriveInput(float Throttle, float Steer, float Lift, bool Brake);
     bool CanPark() const;
+    bool IsGrounded() const { return bOnGround; }
+    FVector DriveVelocity() const { return FVector(Motion.X, Motion.Y, Motion.Z); }
     float SeatHeight() const;
     float ExitDistance() const;
     bool RefuelFromCargo();
