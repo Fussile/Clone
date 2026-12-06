@@ -51,10 +51,12 @@ Implement the opening sequence and respawn flow after the core mechanics are com
 | Outcome | Design |
 | --- | --- |
 | Single-player, first recoverable incapacitation | Wake up in a raider holding cell after a short, skippable scene. Keep character progress. Escape with the option to recover confiscated carried gear nearby. Once the survivor reaches safety and recovers, they can survive another capture. |
-| Single-player, full death | Reload the last save and restore the character and world from that save. Fatal outcomes and an additional incapacitation before recovery count as full deaths. |
-| Multiplayer, any death | Respawn the affected player at a hostile camp with their gear close by. Everyone else keeps playing in the same world, including when the host's character dies. |
+| Single-player, full death | A fatal outcome or another incapacitation before recovery triggers a full death. The survivor respawns with injuries cleared and character progress intact. World time and events continue. Carried gear drops at the death site. |
+| Multiplayer | The affected player wakes at a hostile camp while the world and other players continue, including when the host's character dies. On a recoverable incapacitation, confiscated gear is nearby. On a full death, injuries clear and carried gear follows the same recovery rules as in single-player. |
 
 After the first incapacitation, stabilize injuries with the lowest-tier applicable treatment. Preserve any higher-tier treatment already applied. If the survivor cast their broken arm before being downed by a zombie, the cast stays in place. Apply this rule to injuries individually so capture preserves prior care without granting free upgrades.
+
+On full death, backpack contents, toolbelt items and equipped gear drop together. The player can return and take any of them before scavengers arrive. When the recovery window closes, scavengers haul whatever remains to a small bandit camp. Give the player a lead to that camp and keep the stash recoverable there. Place it so a survivor can reach it by stealth with empty hands. Recovering the gear is optional, so the player can also rebuild from scratch. Tune the recovery window in playtests.
 
 ### Base building and zombie breaches
 
