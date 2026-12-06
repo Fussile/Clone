@@ -14,6 +14,7 @@ public:
     void Add(int32 Id, int32 Capacity, bool bGrounded, const TArray<FSurvivalSupportLink>& Supports,
         const TArray<FSurvivalSupportLink>& Dependents);
     TArray<int32> Remove(int32 Id);
+    void IncludeLoadBearingSupports(TSet<int32>& Protected) const;
     int32 GetBudget(int32 Id) const;
 
 private:

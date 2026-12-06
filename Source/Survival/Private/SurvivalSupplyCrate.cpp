@@ -30,7 +30,8 @@ ASurvivalSupplyCrate::ASurvivalSupplyCrate()
 void ASurvivalSupplyCrate::BeginPlay()
 {
     Super::BeginPlay();
-    if (bDropped) return;
+    if (IsPlayerStorage()) RefreshStorageModel();
+    if (bDropped || IsPlayerStorage()) return;
     const UStaticMesh* CrateAsset = Mesh->GetStaticMesh();
     if ((bContainsSidearm || bContainsRifle) && CrateAsset &&
         CrateAsset->GetPathName() == TEXT("/Engine/BasicShapes/Cube.Cube"))
@@ -68,6 +69,7 @@ void ASurvivalSupplyCrate::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
     DOREPLIFETIME(ASurvivalSupplyCrate, bLootAvailable);
     DOREPLIFETIME(ASurvivalSupplyCrate, bWasSearched);
     DOREPLIFETIME(ASurvivalSupplyCrate, LootProfile);
+    DOREPLIFETIME(ASurvivalSupplyCrate, StorageKind);
 }
 
 FName ASurvivalSupplyCrate::GetLootId() const
@@ -181,6 +183,7 @@ FSurvivalLoot ASurvivalSupplyCrate::GetAuthoredLoot() const
 
 FString ASurvivalSupplyCrate::GetLootName() const
 {
+    if (IsPlayerStorage()) return SurvivalItemName(static_cast<ESurvivalItem>(StorageKind));
     if (!LootName.IsEmpty()) return LootName;
     switch (LootProfile)
     {
@@ -322,6 +325,7 @@ bool ASurvivalSupplyCrate::FinishSearch(int32 GameStage)
 
 void ASurvivalSupplyCrate::SetLootCycle(int32 Seed, const FSurvivalScavengeState* Previous)
 {
+    if (IsPlayerStorage()) return;
     LootSeed = Seed;
     FRandomStream Random(Seed);
     const bool bOccupied = Random.RandRange(1, 100) <= SpawnChancePercent;
@@ -355,8 +359,59 @@ void ASurvivalSupplyCrate::UpdateLootState()
     bWasSearched = State.bSearched;
     bLootAvailable = State.Slots.ContainsByPredicate([](const auto& Slot){ return !Slot.IsEmpty(); });
     ++LootRevision;
-    if (!bDropped) RememberState();
+    if (!bDropped && !IsPlayerStorage()) RememberState();
     else ForceNetUpdate();
+}
+
+void ASurvivalSupplyCrate::InitializeStorage(ESurvivalItem Kind)
+{
+    SetReplicateMovement(true);
+    StorageKind = static_cast<uint8>(Kind);
+    LootProfile = ESurvivalLootProfile::Storage;
+    State.bSearched = true;
+    State.Health = MaxHealth;
+    State.Slots.SetNum(Kind == ESurvivalItem::SmallBox ? 8 : Kind == ESurvivalItem::Locker ? 32 : ChestSlots);
+    UpdateLootState();
+}
+
+void ASurvivalSupplyCrate::RefreshStorageModel()
+{
+    if (!IsPlayerStorage() || StorageModel) return;
+    const TCHAR* Path = StorageKind == static_cast<uint8>(ESurvivalItem::Locker)
+        ? TEXT("/Game/Art/Crossroads/World/Props/OfficeFiles/SM_OfficeFiles.SM_OfficeFiles")
+        : TEXT("/Game/Art/Crossroads/World/Props/ScavengeCrate/SM_ScavengeCrate.SM_ScavengeCrate");
+    auto* Asset = LoadObject<UStaticMesh>(nullptr,Path,nullptr,LOAD_NoWarn);
+    if (!Asset) return;
+    // Keep the cube as the interaction volume. Fit the baked model inside it regardless of source pivot.
+    const auto Box = Asset->GetBounds();
+    const FVector Fit(50./FMath::Max(1.,Box.BoxExtent.X),50./FMath::Max(1.,Box.BoxExtent.Y),50./FMath::Max(1.,Box.BoxExtent.Z));
+    StorageModel = NewObject<UStaticMeshComponent>(this);
+    AddInstanceComponent(StorageModel);
+    StorageModel->SetupAttachment(Mesh);
+    StorageModel->SetStaticMesh(Asset);
+    StorageModel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    StorageModel->SetRelativeScale3D(Fit);
+    StorageModel->SetRelativeLocation(-Box.Origin*Fit);
+    StorageModel->RegisterComponent();
+    Mesh->SetVisibility(false);
+}
+
+bool ASurvivalSupplyCrate::Deposit(int32 Index, const FSurvivalLootSlot& Goods)
+{
+    if (!HasAuthority() || !IsPlayerStorage() || !bWorldPresent || Goods.IsEmpty() || !State.Slots.IsValidIndex(Index))
+        return false;
+    const int32 Limit = Goods.GearIndex == INDEX_NONE ? SurvivalItemMaxStack(Goods.Item()) : MAX_int32;
+    if (Goods.Count > Limit) return false;
+    auto& To = State.Slots[Index];
+    if (To.IsEmpty()) To = Goods;
+    else
+    {
+        if (Limit <= 1 || To.ItemId != Goods.ItemId || To.GearIndex != Goods.GearIndex || To.Quality != Goods.Quality ||
+            To.Dye != Goods.Dye || Goods.Count > Limit - To.Count) return false;
+        To.Count += Goods.Count;
+    }
+    UpdateLootState();
+    return true;
 }
 
 void ASurvivalSupplyCrate::MoveLoot(int32 From, int32 To, bool bSplit)
@@ -421,7 +476,12 @@ float ASurvivalSupplyCrate::TakeDamage(float Damage, const FDamageEvent&, AContr
         bWorldPresent = bLootAvailable = false;
         OnRep_WorldPresence();
     }
-    RememberState();
+    if (IsPlayerStorage())
+    {
+        if (!bWorldPresent) Destroy();
+        else ForceNetUpdate();
+    }
+    else RememberState();
     return Applied;
 }
 

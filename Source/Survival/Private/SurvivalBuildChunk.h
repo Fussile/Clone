@@ -85,6 +85,7 @@ public:
     bool TryInstallDoor(const FHitResult& Hit);
     bool TryToggleDoor(const FHitResult& Hit, const FVector& UserLocation);
     bool HasReservedCellConflict(const FSurvivalBuildPlacement& Placement, bool bIncludePlans) const;
+    void ApplyWeathering(int32 Id);
     bool DamageFinished(const FHitResult& Hit, int32 Amount);
     bool RepairFinished(const FHitResult& Hit, FSurvivalMaterials& Inventory, int32 RepairHealth);
 

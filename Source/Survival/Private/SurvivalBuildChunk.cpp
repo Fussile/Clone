@@ -408,6 +408,18 @@ bool ASurvivalBuildChunk::DamageFinished(const FHitResult& Hit, int32 Amount)
     return false;
 }
 
+void ASurvivalBuildChunk::ApplyWeathering(int32 Id)
+{
+    auto* Piece = Finished.FindByPredicate([Id](const auto& Entry){ return Entry.StructureId == Id; });
+    if (!Piece) return;
+    Piece->Health -= FMath::Max(1, Piece->MaxHealth / 10);
+    if (Piece->Health <= 0)
+    {
+        if (auto* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>()) Mode->RemoveStructure(Id);
+    }
+    else if (Piece->Tier != INDEX_NONE) PublishPlayerPieces();
+}
+
 void ASurvivalBuildChunk::RemoveFinishedPieces(const TSet<int32>& StructureIds, int32& DebrisSlots)
 {
     TArray<FSurvivalBuildPlacement> Debris;

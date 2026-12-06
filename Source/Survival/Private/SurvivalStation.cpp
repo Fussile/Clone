@@ -13,7 +13,7 @@ ASurvivalStation::ASurvivalStation()
 
 bool ASurvivalStation::IsKit(ESurvivalItem Item)
 {
-    return Item == ESurvivalItem::Bedroll || (Item >= ESurvivalItem::ChemSet && Item <= ESurvivalItem::Printer);
+    return (Item >= ESurvivalItem::Bed && Item <= ESurvivalItem::GeneratorKit) || Item == ESurvivalItem::Bedroll || (Item >= ESurvivalItem::ChemSet && Item <= ESurvivalItem::Printer);
 }
 
 TConstArrayView<ESurvivalItem> ASurvivalStation::Slots(ESurvivalItem Kind)
@@ -58,6 +58,14 @@ FVector ASurvivalStation::Extent(ESurvivalItem Kind)
     using I = ESurvivalItem;
     switch (Kind)
     {
+    case I::Bed: return {98,46,29};
+    case I::Chair: return {23,23,43};
+    case I::Table: return {68,37,38};
+    case I::ClaimBlock: return {24,24,31};
+    case I::SmallBox: return {25,21,17};
+    case I::StorageCrate: return {46,30,28};
+    case I::Locker: return {36,28,84};
+    case I::WorkLamp: return {22,22,52};
     case I::Bedroll: return FVector(92,35,8);
     case I::Campfire: return FVector(35,35,23);
     case I::Forge: return FVector(55,47,54);
@@ -109,7 +117,27 @@ void ASurvivalStation::Refresh()
     };
     const FLinearColor Steel(.18f,.21f,.22f), Dark(.045f,.052f,.05f), Wood(.25f,.14f,.075f);
     const auto KitKind = Kind();
-    if (KitKind == I::Bedroll)
+    if (KitKind == I::Bed || KitKind == I::Chair || KitKind == I::Table)
+    {
+        const auto Half = Extent(KitKind);
+        const double Top = KitKind == I::Chair ? 44. : KitKind == I::Bed ? 32. : 70.;
+        for (int X : {-1,1}) for (int Y : {-1,1})
+            Part({X*(Half.X-5),Y*(Half.Y-5),Top/2},{8,8,Top},Wood);
+        Part({0,0,Top},{2*Half.X,2*Half.Y,7},Wood);
+        if (KitKind == I::Chair) Part({-19,0,64},{7,46,43},Wood);
+        if (KitKind == I::Bed)
+        {
+            Part({0,0,42},{189,88,14},{.24f,.31f,.23f});
+            Part({73,0,53},{37,72,10},{.61f,.58f,.48f});
+        }
+    }
+    else if (KitKind == I::ClaimBlock)
+    {
+        Part({0,0,12},{48,48,24},Steel);
+        Part({0,0,39},{10,10,30},Dark);
+        Part({0,0,57},{16,16,9},{.85f,.47f,.09f},true);
+    }
+    else if (KitKind == I::Bedroll)
     {
         Part({0,0,4},{182,69,8},{.18f,.23f,.12f});
         Part({70,0,11},{28,61,9},{.25f,.27f,.18f});

@@ -112,19 +112,10 @@ void ASurvivalCharacter::ServerPlaceElectrical_Implementation(FVector_NetQuantiz
         !TraceBuildContact(Point,ElectricalReach,false,Hit) || Hit.ImpactNormal.Z<.75f ||
         Cast<APawn>(Hit.GetActor()) || Cast<ASurvivalPower>(Hit.GetActor()) || Cast<ASurvivalBicycle>(Hit.GetActor())) return;
     const auto Type=PowerKit<0 ? EPowerUnit::Battery : static_cast<EPowerUnit>(PowerKit);
-    // Place against the validated face, then check the imported housing's actual extent.
-    FActorSpawnParameters Params; Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-    auto* New=GetWorld()->SpawnActor<ASurvivalPower>(Point+FVector::UpVector*100,FRotator(0,GetActorRotation().Yaw,0),Params);
+    auto* New = ASurvivalPower::Place(*GetWorld(),Hit.ImpactPoint,FRotator(0,GetActorRotation().Yaw,0),
+        Type,Type==EPowerUnit::Battery ? ScooterPouch[3] : 0,PouchCharge,GetPlayerState());
     if (!New) return;
-    New->Initialize(Type,Type==EPowerUnit::Battery ? ScooterPouch[3] : 0,PouchCharge,GetPlayerState());
-    const auto* Box=CastChecked<UBoxComponent>(New->GetRootComponent());
-    const FVector Extent=Box->GetScaledBoxExtent();
-    const FVector Center=Hit.ImpactPoint+FVector::UpVector*(Extent.Z+2.);
-    if (GetWorld()->OverlapBlockingTestByChannel(Center,New->GetActorQuat(),ECC_Visibility,
-        FCollisionShape::MakeBox(Extent),FCollisionQueryParams(SCENE_QUERY_STAT(PlacePower),false,New)))
-    { New->Destroy(); return; }
-    New->SetActorLocation(Center);
-    USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Build, Center);
+    USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Build, New->GetActorLocation());
     if (Type==EPowerUnit::Battery) { ScooterPouch[3]=0; PouchCharge=0; }
     else { New->FuelSeconds=PackedFuel; PackedFuel=0; PowerKit=-1; }
     ForceNetUpdate(); New->ForceNetUpdate();

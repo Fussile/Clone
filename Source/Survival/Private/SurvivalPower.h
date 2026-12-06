@@ -4,7 +4,7 @@
 #include "SurvivalPower.generated.h"
 
 class APlayerState;
-enum class EPowerUnit : uint8 { Battery, Solar, Generator };
+enum class EPowerUnit : uint8 { Battery, Solar, Generator, Lamp };
 
 namespace ScooterPower
 {
@@ -32,6 +32,8 @@ class ASurvivalPower : public AActor
     GENERATED_BODY()
 public:
     ASurvivalPower();
+    static ASurvivalPower* Place(UWorld& World, const FVector& Base, const FRotator& Facing,
+        EPowerUnit Type, int32 Quality, float Charge, APlayerState* Placer);
     void Initialize(EPowerUnit Type, int32 Q=0, float Energy=0.f, APlayerState* Placer=nullptr);
     bool CanUse(APlayerState* Player) const { return !InstalledBy || InstalledBy==Player; }
     EPowerUnit Type() const { return static_cast<EPowerUnit>(Kind); }
@@ -52,4 +54,7 @@ private:
     UPROPERTY() TObjectPtr<class UBoxComponent> HitBox;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Model;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Wire;
+    UPROPERTY() TObjectPtr<class UPointLightComponent> Bulb;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> Shade;
+    UPROPERTY(Replicated) bool bLit = false;
 };

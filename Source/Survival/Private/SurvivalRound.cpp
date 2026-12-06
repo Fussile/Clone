@@ -16,6 +16,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "SurvivalZombie.h"
 #include "SurvivalResident.h"
+#include "SurvivalWildlife.h"
 
 ASurvivalRound::ASurvivalRound()
 {
@@ -175,6 +176,11 @@ void ASurvivalRound::HandleImpact(const FHitResult& Hit)
         bHitZombie = true;
     }
 
+    else if (auto* Animal = Cast<ASurvivalWildlife>(Hit.GetActor()))
+    {
+        bDamaged = UGameplayStatics::ApplyDamage(Animal, ImpactDamage(0,SurvivalImpact::Zone::Torso),
+            GetInstigatorController(),this,nullptr)>0.f;
+    }
     else if (ASurvivalSupplyCrate* Object = Cast<ASurvivalSupplyCrate>(Hit.GetActor()))
     {
         bDamaged = UGameplayStatics::ApplyDamage(Object, ArrowDamage > 0.f ? ArrowDamage : bRifleRound ? RifleBaseDamage : 32.0f,

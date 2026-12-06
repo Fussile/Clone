@@ -853,6 +853,8 @@ public:
     FReply OnDrop(const FGeometry&, const FDragDropEvent& Event) override
     {
         const auto Op = Event.GetOperationAs<FPackDrag>();
+        if (Player.IsValid() && Op && !Op->bLoot && !Op->bBelt && Player->DepositContainerLoot(Op->Slot, Index, Op->bHalf))
+            return FReply::Handled();
         if (!Player.IsValid() || !Op || !Op->bLoot || Op->LootRevision != Player->GetContainerRevision())
             return FReply::Unhandled();
         Player->MoveContainerLoot(Op->Slot, Index, Op->bHalf);
@@ -921,7 +923,8 @@ public:
                 [
                     SNew(SHorizontalBox)
                     + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(0,0,8,0)
-                    [SNew(STextBlock).Text(FText::FromString(TEXT("Press R to take all")))]
+                    [SNew(STextBlock).Text(FText::FromString(Player->IsViewingPlayerStorage()
+                        ? TEXT("Drag from backpack to store  /  R to take all") : TEXT("Press R to take all")))]
                     + SHorizontalBox::Slot().AutoWidth()
                     [
                         SNew(SButton).ButtonStyle(&MenuButtonStyle()).ButtonColorAndOpacity(Tile)

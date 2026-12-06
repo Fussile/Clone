@@ -6,8 +6,10 @@
 #include "GameFramework/PlayerController.h"
 #include "SurvivalBuildChunk.h"
 #include "SurvivalGear.h"
+#include "SurvivalPower.h"
 #include "SurvivalStation.h"
 #include "SurvivalZombie.h"
+#include "SurvivalWildlife.h"
 #include "SurvivalResident.h"
 #include "Kismet/GameplayStatics.h"
 #include "SurvivalWorldDoor.h"
@@ -77,9 +79,17 @@ FString ASurvivalCharacter::FieldPrompt() const
     FHitResult Hit;
     if (FindFieldHit(Hit) && IsValid(Hit.GetActor()))
     {
+        if (const auto* Animal = Cast<ASurvivalWildlife>(Hit.GetActor()))
+            return Animal->Prompt(GetHotbarItem(ActiveHotbarSlot));
         if (const auto* Resident = Cast<ASurvivalResident>(Hit.GetActor())) return Resident->IsRaider() ? Resident->Description() : TEXT("[E] Talk   ") + Resident->Description();
         if (const auto* Station = Cast<ASurvivalStation>(Hit.GetActor()))
-            return FString::Printf(TEXT("[E] %s%s"), Station->Kind() == I::Bedroll ? TEXT("Rest at ") : TEXT("Use "), SurvivalItemName(Station->Kind()));
+        {
+            const I Kind = Station->Kind();
+            if (Kind == I::ClaimBlock) return TEXT("Claim active within 32 metres");
+            if (Kind == I::Table) return TEXT("Timber table");
+            const bool Rest = Kind == I::Bed || Kind == I::Bedroll || Kind == I::Chair;
+            return FString::Printf(TEXT("[E] %s%s"), Rest ? TEXT("Rest at ") : TEXT("Use "), SurvivalItemName(Kind));
+        }
         if (IsTree(Hit)) return TEXT("[E] Gather wood and fibers");
         if (GetHotbarItem(ActiveHotbarSlot) == I::Hammer)
             if (auto* Chunk = Cast<ASurvivalBuildChunk>(Hit.GetActor()))
@@ -97,6 +107,11 @@ bool ASurvivalCharacter::FieldInteract()
     FHitResult Hit;
     if (FindFieldHit(Hit) && IsValid(Hit.GetActor()))
     {
+        if (auto* Animal = Cast<ASurvivalWildlife>(Hit.GetActor()); Animal && Animal->IsCarcass())
+        {
+            Animal->HarvestWith(*this,GetHotbarItem(ActiveHotbarSlot));
+            return true;
+        }
         if (auto* Resident = Cast<ASurvivalResident>(Hit.GetActor()); Resident && !Resident->IsRaider())
         {
             FieldMessage(Resident->Greeting());
@@ -104,13 +119,15 @@ bool ASurvivalCharacter::FieldInteract()
         }
         if (auto* Station = Cast<ASurvivalStation>(Hit.GetActor()))
         {
-            if (Station->Kind() == I::Bedroll)
+            const I Kind = Station->Kind();
+            if (Kind == I::Table || Kind == I::ClaimBlock) return true;
+            if (Kind == I::Bedroll || Kind == I::Bed || Kind == I::Chair)
             {
                 if (GetWorld()->GetTimeSeconds() >= NextRest)
                 {
                     NextRest = GetWorld()->GetTimeSeconds() + 3.;
-                    Vitals.Stamina = FMath::Min(FSurvivalVitals::Max, Vitals.Stamina + 15.f);
-                    FieldMessage(TEXT("Rested at the bedroll."));
+                    Vitals.Stamina = FMath::Min(FSurvivalVitals::Max, Vitals.Stamina + (Kind == I::Bed ? 30.f : Kind == I::Chair ? 8.f : 15.f));
+                    FieldMessage(FString::Printf(TEXT("Rested at the %s."), SurvivalItemName(Kind)));
                 }
                 return true;
             }
@@ -136,6 +153,19 @@ bool ASurvivalCharacter::FieldInteract()
         DrinkFieldWater(I::RawWater);
     }
     return true;
+}
+
+int32 ASurvivalCharacter::CollectHarvest(ESurvivalItem Resource, int32 Offered)
+{
+    int32 Count = Offered;
+    while (Count > 0 && !HasRoomForExchange({},Resource,Count)) --Count;
+    if (Count > 0)
+    {
+        ChangeItemCount(Resource,Count);
+        SyncPack();
+        FieldMessage(FString::Printf(TEXT("+%d %s"),Count,SurvivalItemName(Resource)));
+    }
+    return Count;
 }
 
 void ASurvivalCharacter::DrinkFieldWater(I Quality)
@@ -236,17 +266,43 @@ void ASurvivalCharacter::ServerPlaceKit_Implementation(uint8 ItemId, FVector_Net
 {
     const auto Item = static_cast<I>(ItemId);
     FHitResult Hit;
-    ASurvivalStation* Placed = nullptr;
-    if (HealthPoints > 0 && ASurvivalStation::IsKit(Item) && ConfirmFieldContact(*this, Point, Hit) && Hit.ImpactNormal.Z >= .85f)
+    AActor* Placed = nullptr;
+    if (HealthPoints > 0 && ASurvivalStation::IsKit(Item) && ConfirmFieldContact(*this, Point, Hit) && Hit.ImpactNormal.Z >= .85f
+        && !Cast<APawn>(Hit.GetActor()) && !Cast<ASurvivalWildlife>(Hit.GetActor()))
     {
         const FRotator Facing(0, GetActorRotation().Yaw, 0);
         const FVector Box = ASurvivalStation::Extent(Item);
         const FVector Base = Hit.ImpactPoint + FVector(0,0,2);
-        if (!GetWorld()->OverlapBlockingTestByChannel(Base + FVector(0,0,Box.Z), Facing.Quaternion(), ECC_Pawn,
+        const bool bPower = Item >= I::WorkLamp && Item <= I::GeneratorKit;
+        if (bPower || !GetWorld()->OverlapBlockingTestByChannel(Base + FVector(0,0,Box.Z), Facing.Quaternion(), ECC_Pawn,
             FCollisionShape::MakeBox(Box)))
         {
-            Placed = GetWorld()->SpawnActor<ASurvivalStation>(Base, Facing);
-            if (Placed) Placed->Initialize(Item);
+            FActorSpawnParameters Params;
+            Params.OverrideLevel = GetWorld()->PersistentLevel;
+            if (Item >= I::SmallBox && Item <= I::Locker)
+            {
+                const FTransform Shape(Facing, Base + FVector(0,0,Box.Z), Box / 50.);
+                Params.bDeferConstruction = true;
+                auto* Storage = Cast<ASurvivalSupplyCrate>(GetWorld()->SpawnActor(ASurvivalSupplyCrate::StaticClass(), &Shape, Params));
+                if (Storage)
+                {
+                    Storage->InitializeStorage(Item);
+                    Storage->FinishSpawning(Shape);
+                }
+                Placed = Storage;
+            }
+            else if (bPower)
+            {
+                const auto Type = Item == I::BaseBattery ? EPowerUnit::Battery : Item == I::SolarKit ? EPowerUnit::Solar :
+                    Item == I::GeneratorKit ? EPowerUnit::Generator : EPowerUnit::Lamp;
+                Placed = ASurvivalPower::Place(*GetWorld(),Hit.ImpactPoint,Facing,Type,
+                    Type == EPowerUnit::Battery ? 100 : 0,25.f,GetPlayerState());
+            }
+            else if (auto* Station = GetWorld()->SpawnActor<ASurvivalStation>(Base, Facing, Params))
+            {
+                Station->Initialize(Item);
+                Placed = Station;
+            }
         }
     }
     if (Placed) USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Build, Placed->GetActorLocation());
@@ -349,6 +405,12 @@ void ASurvivalCharacter::ServerPrimitiveHit_Implementation(AActor* Target, FVect
         NextServerFieldAction = Now + (Modern ? Interval : Tool == I::StoneAxe ? 1.5 : 3.);
         USurvivalAcoustics::WorldEvent(this, ESurvivalSound::Chop, Point);
         ClientGather(Wood, 1, 0);
+    }
+    else if (auto* Animal = Cast<ASurvivalWildlife>(Target); Animal && Tool != I::None)
+    {
+        NextServerFieldAction = Now + Interval;
+        if (Animal->IsCarcass()) Animal->HarvestWith(*this,Tool);
+        else UGameplayStatics::ApplyDamage(Animal,Damage,GetController(),this,nullptr);
     }
     else if (auto* Zombie = Cast<ASurvivalZombie>(Target); Zombie && Tool != I::None)
     {

@@ -18,6 +18,10 @@ bool FSurvivalCollapseTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Second footing restores the bridged floor"), Graph.GetBudget(3), 5);
     TestEqual(TEXT("Lateral transfer has a higher cost"), Graph.GetBudget(5), 3);
 
+    TSet<int32> Claimed{5};
+    Graph.IncludeLoadBearingSupports(Claimed);
+    TestTrue(TEXT("Claimed floor keeps its supports on both sides of the claim boundary"),
+        Claimed.Contains(1) && Claimed.Contains(2) && Claimed.Contains(3) && Claimed.Contains(4));
     TestTrue(TEXT("A bridge with an alternate footing holds"), Graph.Remove(1).IsEmpty());
     TestEqual(TEXT("The bridge is now supported from the other side"), Graph.GetBudget(2), 3);
     const TArray<int32> Collapsed = Graph.Remove(4);

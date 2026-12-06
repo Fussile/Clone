@@ -113,6 +113,9 @@ public:
     float GetSearchSecondsLeft() const;
     void CloseContainer();
     void TakeContainerLoot(int32 Index = INDEX_NONE, int32 PackTarget = INDEX_NONE);
+    int32 CollectHarvest(ESurvivalItem Resource, int32 Offered);
+    bool IsViewingPlayerStorage() const { return LootContainer.IsValid() && LootContainer->IsPlayerStorage(); }
+    bool DepositContainerLoot(int32 PackSlot, int32 Target, bool bHalf);
     void MoveContainerLoot(int32 From, int32 To, bool bSplit);
     UTextureRenderTarget2D* GetInventoryPortrait() const { return PortraitTexture; }
     void ShowWeaponPortrait(bool bWeapon, bool bCharacter = false);
@@ -351,6 +354,7 @@ private:
     UFUNCTION(Server, Reliable)
     void ServerActOnPlan(ASurvivalBuildChunk* Chunk, int32 Index, FSurvivalBuildPlacement Expected, FVector_NetQuantize10 Contact, bool bFinish);
     bool StationInReach() const;
+    bool bOpenedPackForStorage = false;
     bool FieldInteract();
     bool FindFieldHit(FHitResult& Hit) const;
     void DrinkFieldWater(ESurvivalItem Quality);
@@ -386,6 +390,7 @@ private:
     void ServerUseBuiltPiece(ASurvivalBuildChunk* Chunk, int32 Id, uint8 Action, FVector_NetQuantize10 Point);
     UFUNCTION(Server, Reliable)
     void ServerHammer(ASurvivalBuildChunk* Chunk, int32 Id, int32 Tier, FVector_NetQuantize10 Point);
+    friend class ASurvivalWildlife;
     void FieldMessage(const FString& Text) const;
     UFUNCTION(Server, Reliable)
     void ServerPlaceKit(uint8 ItemId, FVector_NetQuantize10 Point);

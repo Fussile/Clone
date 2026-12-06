@@ -42,6 +42,16 @@ Item values, pools, and profile defaults are in `Source/Survival/Private/Surviva
 
 Press **E** to scavenge containers and props. Destroying a prop forfeits its contents until the next refresh. Leaving and returning to a World Partition cell preserves remaining loot and slot arrangement until the shared server refresh, every three in-game days of active world time by default. Set `LootRefreshDays` in `Config/DefaultGame.ini` to change the interval.
 
+## Building and hunting in single-player
+
+Craft a kit, move it to the toolbelt, select it, aim at a clear floor and press primary action. Use **E** to rest at a bedroll, bed or chair. A claim block protects player construction and storage within 32 metres from daily weathering, including the supports holding up protected pieces. Damage and demolition still work. Placed base objects live in the persistent level for the current world session.
+
+Small boxes hold 8 slots, crates 16 and lockers 32. Open one with **E**. Drag from the backpack to store a stack, or Ctrl-drag to store half. Shift-click a stored stack to withdraw it, or press **R** to take everything that fits. Player storage is exempt from scavenging loot refreshes.
+
+Place a work lamp and a battery within 12 metres. Press **E** on the lamp, then **E** on the battery to wire them. A solar panel or fueled generator can charge the same battery. The lamp goes dark when charge runs out and relights when power returns.
+
+Hunt boar, bears, coyotes, mountain lions, chickens, crows, pheasants, elk and snakes. Equip a hunting knife or chopping tool and press **E** on a carcass. The hunting knife yields the most. Excess material stays on a partially harvested body until it decomposes. Roast game meat over a basic campfire or install a cooking pot to make game stew with fat and water. Zombie corpses yield infected tissue and bones.
+
 ## Development roadmap
 
 ### Respawn and introduction
