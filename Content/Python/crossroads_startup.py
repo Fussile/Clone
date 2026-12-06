@@ -143,7 +143,9 @@ def prepare_if_needed():
             geometry,rigs = "SightSurface","SightActions"
         elif model == "ScrapRifle":
             geometry,rigs = "SightSurface","CombinedArms"
-        elif model in ("Python357", "DesertEagle", "PumpShotgun"):
+        elif model in ("DesertEagle", "PumpShotgun"):
+            geometry, rigs = "ServiceSurface", "ServiceViewmodel"
+        elif model == "Python357":
             geometry,rigs = "ServiceSurface","ServiceActions"
         elif model in ("Makarov","Sidearm"):
             geometry,rigs = "OpticSurface","OpticArms"

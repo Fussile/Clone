@@ -50,7 +50,7 @@ def import_rig(source, directory, clips):
     animations = sorted((obj for obj in objects.values() if isinstance(obj, unreal.AnimSequence)), key=lambda obj: obj.get_path_name())
     if directory.endswith("/Unified") and (len(rigs) != 1 or len(animations) != 1):
         raise RuntimeError(f"Expected one combined rig and take in {directory}, found {len(rigs)} and {len(animations)}")
-    if directory.endswith(("/Actions","/SightActions","/ServiceActions")) and (len(rigs) != 1 or len(animations) != len(clips)):
+    if directory.endswith(("/Actions", "/SightActions", "/ServiceActions", "/ServiceViewmodel")) and (len(rigs) != 1 or len(animations) != len(clips)):
         raise RuntimeError(f"Expected one held rig and {len(clips)} actions in {directory}")
     if not rigs:
         raise RuntimeError(f"No skeletal mesh imported from {source.name}")
@@ -213,6 +213,8 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
     unpack = runpy.run_path(str(tools / "unpack_firearm.py"))["unpack"]
 
     def rig_dir(name):
+        if name in ("DesertEagle", "PumpShotgun"):
+            return f"{dest}/{name}/ServiceViewmodel"
         if name in SERVICE_MODELS:
             return f"{dest}/{name}/ServiceActions"
         if name in portable:
@@ -330,7 +332,15 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
         output.mkdir(exist_ok=True)
         held = output / "Held.glb"
         held.write_bytes(lzma.decompress((source / "ServiceFirearms" / (name + ".xz")).read_bytes()))
-        import_rig(held, directory, clips)
+        if name in ("DesertEagle", "PumpShotgun"):
+            model, binary = glb["read_glb"](held)
+            fit = runpy.run_path(str(tools / "fit_service_viewmodels.py"))["fit"]
+            fit(name, model, binary)
+            fitted = output / "FittedService.glb"
+            glb["write_glb"](fitted, model, binary)
+            import_rig(fitted, directory, clips)
+        else:
+            import_rig(held, directory, clips)
         if not assets.does_asset_exist(geometry + "/World"):
             model, binary = glb["read_glb"](held)
             parts = []
