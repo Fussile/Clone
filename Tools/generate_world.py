@@ -12,7 +12,7 @@ from airfield_layout import facilities, RUNWAY_HALF, RUNWAY_Y, TAXIWAY_Y
 from civic_landmarks import CAMPUS_SIZE
 from communications_layout import bake_checkpoints, bake_communications
 from region_route import bake_route
-from rail_layout import bake_rail, FREIGHT, TRAM
+from rail_layout import bake_metro
 from downtown_layout import bake_city, bake_traffic, streets
 from utility_layout import bake_grid
 
@@ -140,13 +140,12 @@ def generate(seed):
                     construction="shared_kit" if site["kind"] in {"suburbs", "ranch", "village", "services"}
                     else "custom_shell_shared_structure")
 
-    # Reserve roadside retail before rail, utility and street-front infill are baked.
+    # Reserve roadside retail before utility and street-front infill are baked.
     retail = [(s["id"]+"-shops", s["name"]+" Shops", s["plot_xy_m"], True)
               for s in plan["sites"] if s["kind"]=="suburbs"]
     retail += [("hardware-"+area, title+" Hardware", xy, False) for area,title,xy in (
         ("west","West River",(1020,2320)), ("east","East Highway",(3890,2150)),
         ("south","Southern Depot",(2870,555)))]
-    track_segments = [pair for line in (*FREIGHT.values(),*TRAM.values()) for pair in segments(line)]
     for ident,title,anchor,strip in retail:
         w,d = (210,138) if strip else (38,38)
         clearance = math.hypot(w,d)/2+3
@@ -162,8 +161,6 @@ def generate(seed):
                         px,py = round(rx+dx),round(ry+clearance+road["width_m"]/2+5)
                         candidates.append((math.dist(anchor,(px,py))+abs(dx)*.4,px,py,road["id"],rx,ry))
         for _,px,py,road_id,rx,ry in sorted(candidates):
-            if any(segment_distance(px,py,a,b)<clearance+5 for a,b in track_segments):
-                continue
             if available(px,py,clearance) and all(water_distance(px+(rx-px)*t/8,
                     py-d/2+(ry-py+d/2)*t/8)>4 for t in range(9)):
                 break
@@ -183,7 +180,7 @@ def generate(seed):
             for index, point in enumerate(sorted(hits), 1):
                 bridges.append({"id": f'{road["id"]}-{river["id"]}-{index}', "xy_m": point,
                                 "road": road["id"], "river": river["id"]})
-    plan.update(version=8, seed=seed, bridge_candidates=bridges, stream_cell_m=256, stream_radius_m=768,
+    plan.update(version=9, seed=seed, bridge_candidates=bridges, stream_cell_m=256, stream_radius_m=768,
                 climate_celsius_offset={"north_edge": -15, "city": 0, "south_edge": 14},
                 terrain={"resolution": RESOLUTION, "xyz_scale_cm": [width*100/(RESOLUTION-1),
                                                                   depth*100/(RESOLUTION-1), 100]})
@@ -252,22 +249,8 @@ def generate(seed):
     road_segments.extend((s["start"][:2], s["end"][:2], route["width_m"])
                          for route in plan["m4_route"] if route["id"].endswith("_access")
                          for s in route["segments"])
-    plan["rail"] = bake_rail(plan["m4_route"], ground_height, height, water_distance)
-    rail_segments = [(s["start"][:2], s["end"][:2], track["width_m"]/2+1)
-                     for track in plan["rail"]["tracks"] for s in track["segments"]]
-    rail_cells = {}
-    for a,b,radius in rail_segments:
-        for cx in range(int(min(a[0],b[0])//64),int(max(a[0],b[0])//64)+1):
-            for cy in range(int(min(a[1],b[1])//64),int(max(a[1],b[1])//64)+1):
-                rail_cells.setdefault((cx,cy),[]).append((a,b,radius))
-
     def district_available(x, y, clearance):
         return available(x, y, clearance) and all(
-            segment_distance(x,y,a,b)>clearance+radius
-            for cx in range(int((x-clearance-5)//64),int((x+clearance+5)//64)+1)
-            for cy in range(int((y-clearance-5)//64),int((y+clearance+5)//64)+1)
-            for a,b,radius in rail_cells.get((cx,cy),())
-        ) and all(
             math.hypot(x-site["plot_xy_m"][0], y-site["plot_xy_m"][1]) >
             clearance + math.hypot(*site["footprint_m"])/2+1 for site in compounds
         )
@@ -305,6 +288,7 @@ def generate(seed):
     river = min(inlet["points_m"],key=lambda pt:math.dist(pt,(hx,hy)))
     plan["hydro_intake"] = [*river,height(*river),height(river[0]-16,river[1]),height(river[0]+16,river[1])]
 
+    plan["metro"] = bake_metro(plan, height, available)
     return plan, height
 
 
@@ -400,16 +384,15 @@ def write_map(path, plan):
         color = "#ed956d" if "overpass" in route["id"] else "#ebf78b"
         for line in runs:
             lines.append(f'<polyline points="{points(line)}" fill="none" stroke="{color}" stroke-width="2.8" stroke-linejoin="round"/>')
-    for track in plan["rail"]["tracks"]:
-        line = [track["segments"][0]["start"], *(s["end"] for s in track["segments"])]
-        color = "#b987fd" if track["kind"] == "freight" else "#ff91c6"
-        lines.append(f'<polyline points="{points(line)}" fill="none" stroke="{color}" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/>')
+    for leg in plan["metro"]["legs"]:
+        color = "#b987fd" if leg["line"] == "Crosstown" else "#ff91c6"
+        lines.append(f'<polyline points="{points(leg["path"])}" fill="none" stroke="{color}" stroke-width="2" stroke-dasharray="5 2"/>')
     for x,y,_,_,span,dx,_,_,kind in plan["quarantine"]["sections"]:
         a,b=svg_xy((x-dx*span/2,y-(1-dx)*span/2)),svg_xy((x+dx*span/2,y+(1-dx)*span/2))
         color="#ffcc57" if kind=="gate" else "#c34453"
         lines.append(f'<path d="M{a[0]:.1f} {a[1]:.1f}L{b[0]:.1f} {b[1]:.1f}" stroke="{color}" stroke-width="1.6"/>')
-    for stop in plan["rail"]["stops"]:
-        x,y = svg_xy(stop["position"][:2])
+    for stop in plan["metro"]["stops"].values():
+        x,y = svg_xy(stop["xy"])
         lines.append(f'<circle cx="{x}" cy="{y}" r="3" fill="#341c34" stroke="#ff91c6"><title>{html.escape(stop["label"])}</title></circle>')
     for lot in plan["city_lots"]:
         x, y = svg_xy((lot["x"], lot["y"]))
@@ -437,7 +420,7 @@ def write_map(path, plan):
     lines += ['<g fill="#e1e8dc" font-family="sans-serif" font-size="14">',
               '<text x="925" y="39">N ↑</text><text x="0" y="1107">25 km²  ·  5 km east–west  ·  5 km north–south  ·  Teal transmission lines</text>',
               '<text x="0" y="1136">Gold highway  ·  Grey regional roads  ·  Squares mark candidate bridges  ·  Salmon marks fissures</text>',
-              '<text x="0" y="1159">Lime approaches  ·  Orange elevated decks  ·  Purple freight rail  ·  Pink tram and stops</text></g></svg>']
+              '<text x="0" y="1159">Lime approaches  ·  Orange elevated decks  ·  Purple Crosstown metro  ·  Pink North–South metro</text></g></svg>']
     path.write_text("\n".join(lines)+"\n", encoding="utf-8")
 
 

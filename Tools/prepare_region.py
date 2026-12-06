@@ -66,7 +66,9 @@ def prepare_region(tools, ground_material, import_asset, make_material, force_st
                             and n.name in world_functions).encode()
     # New or removed interior classes need a placement pass. Existing actors follow Blueprint edits.
     shared_recipe += repr(sorted(p.stem for p in (project/"Content/Crossroads/Interiors").glob("BP_*.uasset"))).encode()
-    structure_rev = stage_revision(project, structural_tools, ("CitySampleBuildings","OvergrownFactoryENV"), shared_recipe)
+    metro = runpy.run_path(str(tools/"place_rail.py"))
+    structure_rev = stage_revision(project, structural_tools,
+        ("CitySampleBuildings","OvergrownFactoryENV",*metro["pack_roots"](project)), shared_recipe)
     biome_sources = world_sources/"Biomes"
     biome_rev = stage_revision(project,[tools/"biome_layout.py",tools/"place_biomes.py",
                                         *biome_sources.glob("*.glb"),*biome_sources.glob("*.jpg")])
@@ -80,7 +82,7 @@ def prepare_region(tools, ground_material, import_asset, make_material, force_st
     def completed(tag):
         return ready and ready.actor_has_tag(unreal.Name(tag)) and (output/tag).is_file()
 
-    structures_needed = force_structures or not completed(structure_tag)
+    structures_needed = force_structures or not completed(structure_tag) or not assets.does_asset_exist(metro["LEVEL"])
     biomes_needed = structures_needed or force_biomes or not completed(biome_tag)
     if not biomes_needed:
         unreal.log("Crossroads: reusing saved structures and vegetation.")
@@ -155,7 +157,9 @@ def prepare_region(tools, ground_material, import_asset, make_material, force_st
         (output/tag).write_text("saved",encoding="ascii")
 
     if structures_needed:
-        runpy.run_path(str(tools/"place_region_blockout.py"),run_name="__main__")
+        metro_data = runpy.run_path(str(tools/"place_region_blockout.py"))["place"]()
+        metro["bake_level"](*metro_data)
+        load_partition_actors()
         ready = ready_marker()
         if not ready:
             raise RuntimeError("Structural bake finished without its completion marker.")

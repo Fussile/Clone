@@ -29,6 +29,22 @@ class RegionalEnvironment(unittest.TestCase):
         write_relief(delta, cls.plan, cls.clear)
         cls.relief = Surface(delta, cls.plan)
 
+    def test_metro_routes_and_access(self):
+        metro = self.plan["metro"]
+        self.assertEqual([(leg["start"],leg["end"]) for leg in metro["legs"]],[
+            ("south-base","central"),("central","mall"),("west-factory","central"),("central","university")])
+        for leg in metro["legs"]:
+            hatches = [h for h in metro["hatches"] if h["leg"]==leg["id"]]
+            self.assertTrue(hatches)
+            for a,b in zip(hatches,hatches[1:]):
+                self.assertGreaterEqual(b["distance"]-a["distance"],399.9)
+                self.assertLessEqual(b["distance"]-a["distance"],500.1)
+            for h in hatches:
+                self.assertFalse(self.clear.allows(*h["xy"]))
+                self.assertLess(math.dist(h["xy"],h["rail_xy"]),165)
+            self.assertAlmostEqual(math.dist(leg["path"][0],metro["stops"][leg["start"]]["xy"]),16)
+            self.assertAlmostEqual(math.dist(leg["path"][-1],metro["stops"][leg["end"]]["xy"]),16)
+
     def test_crowns_form_cover_and_leave_gaps_in_a_stocked_stand(self):
         diameters = {"Spruce":6., "Alder":10.}
         names = list(diameters)
@@ -87,7 +103,7 @@ class RegionalEnvironment(unittest.TestCase):
         road = {"width_m":10, "segments":[{"start":(100,100),"end":(300,100)}]}
         parcel = {"id":"example", "plot_xy_m":(500,500), "footprint_m":(100,100)}
         plan = dict(self.plan, sites=[parcel], substations=[], communications=[],
-                    city_lots=[], m4_route=[road], rail={"tracks":[],"stops":[]},
+                    city_lots=[], m4_route=[road], metro={"stops":{},"hatches":[]},
                     rivers=[], lakes=[], fissure_m=[], depot_fissure_m=[],
                     grid={"spans":[]}, quarantine={"sections":[],"hazards":[]})
         plants = Clearances(plan, foundations=[(500,500,40,6,45)])

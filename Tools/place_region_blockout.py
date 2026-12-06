@@ -11,7 +11,7 @@ LEVEL = "/Game/Maps/L_CrossroadsRelief"
 def place():
     root = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
     plan = json.loads((root / "Saved" / "WorldBake" / "world.json").read_text(encoding="utf-8"))
-    if plan.get("version", 0) != 8:
+    if plan.get("version", 0) != 9:
         raise RuntimeError("Rebake Saved/WorldBake/world.json with Tools/generate_world.py before stamping the region.")
     site_tools = runpy.run_path(str(root / "Tools" / "place_region_sites.py"))
     northern = runpy.run_path(str(root / "Tools" / "northern_landmarks.py"))
@@ -41,6 +41,7 @@ def place():
 
     # Derive the top-left heightmap sample from the loaded Landscape bounds.
     bounds = [actor.get_actor_bounds(False) for actor in landscapes]
+    landscape_min_z = min(origin.z-extent.z for origin,extent in bounds)
     west = min(origin.x - extent.x for origin, extent in bounds)
     north = min(origin.y - extent.y for origin, extent in bounds)
     east = max(origin.x + extent.x for origin, extent in bounds)
@@ -228,7 +229,7 @@ def place():
     style_materials["concrete"] = concrete
     style_materials["asphalt"] = asphalt
 
-    regenerated = ("CrossroadsPavement_", "CrossroadsStreetBarrier_", "CrossroadsWreck_", "CrossroadsRail_")
+    regenerated = ("CrossroadsPavement_", "CrossroadsStreetBarrier_", "CrossroadsWreck_", "CrossroadsRail_", "CrossroadsMetroEntrance_")
     city_route_tags = tuple(f'CrossroadsRoute_{r["id"]}_' for r in plan["m4_route"]
                             if pavement["is_city_route"](r))
     previous_roads = {key for key in actor_tags if key.startswith(regenerated + city_route_tags)}
@@ -967,66 +968,6 @@ def place():
                     spawn(unreal.StaticMeshActor, f"{key}_rail_{side}", "Bridge parapet",
                           x-dy/horizontal*offset, y-dx/horizontal*offset, z+.45,
                           lambda actor: road_actor(actor, (length if continuous else length+.5, .24, .90), concrete))
-
-    def place_rail(rail):
-        art_path = source_art / "Rail"
-        rail_meshes = {name: import_asset(art_path / f"SM_{name}.glb", f"{world_art}/Rail/{name}", unreal.StaticMesh)
-                       for name in ("FreightTrack", "TramTrack", "SovietLocomotive", "CrossroadsTram")}
-        for name in ("SovietLocomotive", "CrossroadsTram"):
-            asset = rail_meshes[name]
-            if (not unreal.CrossroadsWorldBake.set_static_mesh_collision(asset)
-                    or not assets.save_loaded_asset(asset, only_if_is_dirty=True)):
-                raise RuntimeError(f"Could not prepare rail vehicle {name}.")
-
-        for track in rail["tracks"]:
-            key = f'CrossroadsRail_{track["id"]}'
-            freight = track["kind"] == "freight"
-            rail_mesh = rail_meshes["FreightTrack" if freight else "TramTrack"]
-            bounds = rail_mesh.get_bounding_box()
-            extent = bounds.max - bounds.min
-            pivot = unreal.Vector((bounds.min.x+bounds.max.x)/2, (bounds.min.y+bounds.max.y)/2, bounds.min.z)
-            along_x = extent.x >= extent.y
-            span = max(extent.x,extent.y)
-            place_ribbon(key+"_ballast", "Rail trackbed and bridge deck", dict(track, segments=[s for s in track["segments"] if not s.get("street")]), gravel)
-            segments = track["segments"]
-            for i in range(0,len(segments),32):
-                ox,oy,oz = segments[i]["start"]
-                tiles = []
-                for section in segments[i:i+32]:
-                    a,b = section["start"],section["end"]
-                    dx,dy,dz = b[0]-a[0],a[1]-b[1],b[2]-a[2]
-                    pitch = math.degrees(math.atan2(dz, math.hypot(dx,dy)))
-                    yaw = math.degrees(math.atan2(dy,dx))
-                    rotation = unreal.Rotator(pitch=pitch,yaw=yaw)
-                    if not along_x:
-                        rotation = unreal.MathLibrary.compose_rotators(unreal.Rotator(yaw=-90),rotation)
-                    factor = (100*math.hypot(dx,dy,dz)+4)/span
-                    scale = unreal.Vector(factor if along_x else 1, 1 if along_x else factor, 1)
-                    center = unreal.Vector(((a[0]+b[0])/2-ox)*100,
-                                           (oy-(a[1]+b[1])/2)*100, ((a[2]+b[2])/2-oz)*100)
-                    placement = unreal.Transform(unreal.Vector(),rotation,scale)
-                    location = center-unreal.MathLibrary.transform_location(placement,pivot)
-                    tiles.append(unreal.Transform(location,rotation,scale))
-                spawn(facade_class, key+f"_rails_{i//32}", "Instanced rail track", ox,oy,oz,
-                      lambda actor: actor.set_static_instances(rail_mesh,tiles), relocate=True,reconfigure=True)
-
-        rail_tools["stamp_infrastructure"](rail,box,sign,style_materials)
-        for item in rail["rolling_stock"]:
-            x,y,z = item["position"]
-            freight = item["kind"]=="freight"
-            mesh = rail_meshes["SovietLocomotive" if freight else "CrossroadsTram"]
-            dimensions = (12.5,2.93,4.18) if freight else (10.39,2.53,4.06)
-
-            def train(actor):
-                fitted_mesh(actor,mesh,dimensions,item["yaw"],align_long_axis=True)
-                yaw = actor.get_actor_rotation().yaw
-                rotated = unreal.MathLibrary.compose_rotators(
-                    unreal.Rotator(yaw=yaw-item["yaw"]),
-                    unreal.Rotator(yaw=item["yaw"],pitch=item["pitch"]))
-                actor.set_actor_rotation(rotated,False)
-            rail_top = .39 if freight else .176
-            spawn(unreal.StaticMeshActor, "CrossroadsRail_stock_"+item["id"], item["label"],
-                  x,y,z+rail_top+dimensions[2]/2,train,relocate=True,reconfigure=True)
 
     def place_hospital(key, x, y, floor):
         tower = key+"_medical_tower"
@@ -1979,7 +1920,16 @@ def place():
     remove_generated(*(previous_infill - touched_infill))
     for car in plan["wrecks"]:
         wreck("CrossroadsWreck_"+car["id"],car["x"],car["y"],car["z"],car["yaw"],car["model"])
-    place_rail(plan["rail"])
+    # Bounds include the actual loaded landscape, even when artists retained an older bake.
+    metro_floor = (landscape_min_z-z_zero)/100-30
+    def metro_world(x,y,z):
+        return unreal.Vector(west+100*x,north+100*(world_depth-y),z_zero+100*z)
+    surface = runpy.run_path(str(root/"Tools"/"biome_layout.py"))["Surface"](
+        root/"Saved"/"WorldBake"/"crossroads-height.r16",plan)
+    for access in (*plan["metro"]["stops"].values(), *plan["metro"]["hatches"]):
+        access["surface"] = surface(*access["xy"])
+    ports = rail_tools["access_layout"](plan["metro"],metro_floor)
+    rail_tools["surface_entries"](ports,spawn,box,sign,style_materials,metro_world)
     remove_generated(*(previous_roads - touched_roads))
     for checkpoint in plan["checkpoints"]:
         communications["stamp_checkpoint"](checkpoint, communications_art)
@@ -2029,7 +1979,10 @@ def place():
     if not levels.save_current_level():
         raise RuntimeError(f"Could not save {LEVEL}.")
     unreal.log(f"Stamped {LEVEL}. Saving external actors.")
+    return (root,plan["metro"],metro_floor,ports,metro_world,
+            {k:style_materials[k].get_path_name() for k in ("concrete","dark_trim","traffic","timber","petrol")},
+            crate_mesh.get_path_name())
 
 
 if __name__ == "__main__":
-    place()
+    runpy.run_path(str(Path(__file__).with_name("place_rail.py")))["bake_level"](*place())

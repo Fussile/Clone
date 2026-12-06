@@ -49,7 +49,8 @@ def prepare_if_needed():
                 digest.update(chunk)
     for path in sorted((project/"Content/Crossroads/Interiors").glob("BP_*.uasset")):
         digest.update(path.name.encode())
-    for pack in ("CitySampleBuildings", "OvergrownFactoryENV"):
+    metro = runpy.run_path(str(project/"Tools"/"place_rail.py"))
+    for pack in ("CitySampleBuildings", "OvergrownFactoryENV", *metro["pack_roots"](project)):
         for path in sorted((project / "Content" / pack).rglob("*.uasset")):
             digest.update(path.relative_to(project).as_posix().encode("utf-8"))
             stat = path.stat()
@@ -163,8 +164,7 @@ def prepare_if_needed():
         "BurnedSedan", "BurnedCompact", "RustedTruck", "SixTwelveShop", "SixTwelveCanopy",
         "StoneFacade", "OfficeFacade", "Storefront",
     ))
-    required += tuple(f"/Game/Art/Crossroads/World/Rail/{name}/SM_{name}"
-                      for name in ("FreightTrack", "TramTrack", "SovietLocomotive", "CrossroadsTram"))
+    required += (metro["LEVEL"],)
     required += tuple(f"/Game/Art/Crossroads/World/Parish/SM_{name}/SM_{name}"
                       for name in ("TimberLeaf", "GlazedLeaf", "ServiceLeaf", "RoofLadder", "ParishUpperChurch"))
     prop_materials = runpy.run_path(str(project / "Tools" / "world_prop_materials.py"))

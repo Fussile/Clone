@@ -46,6 +46,7 @@ try {
     & $editor $project "-ExecutePythonScript=$prepare" "-abslog=$editorLog" -unattended -nosplash -nullrhi
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $marker) -or
         (Get-Content -LiteralPath $marker -Raw).Trim() -ne '/Game/Maps/L_CrossroadsRelief' -or
+        -not (Test-Path -LiteralPath (Join-Path $projectRoot 'Content\Maps\L_CrossroadsMetro.umap') -PathType Leaf) -or
         -not (Test-Path -LiteralPath (Join-Path $projectRoot 'Content\Maps\L_CrossroadsRelief.umap') -PathType Leaf)) {
         throw "Crossroads preparation failed. Check $editorLog."
     }

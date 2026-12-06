@@ -13,7 +13,7 @@ def near_boundary(x,y,r):
 
 def perimeter(plan,height):
     sections, hazards = [], []
-    roads = [(s["start"],s["end"],r.get("width_m",5)) for r in plan["m4_route"]+plan["rail"]["tracks"]
+    roads = [(s["start"],s["end"],r.get("width_m",5)) for r in plan["m4_route"]
              for s in r["segments"] if near_boundary(*s["start"][:2],65)]
     def surface(x,y):
         z=height(x,y)
@@ -38,7 +38,7 @@ def perimeter(plan,height):
             for j in range(count):
                 span=(stop-cursor)/count;t=cursor+(j+.5)*span
                 x,y=ox+dx*t,oy+dy*t
-                ends=[surface(x+dx*u,y+dy*u) for u in (-span/2,0,span/2)]
+                ends=[height(x+dx*u,y+dy*u) for u in (-span/2,0,span/2)]
                 base=min(height(x+dx*u,y+dy*u) for u in (-span/2,0,span/2))-1.4
                 sections.append((x,y,base,max(ends)+4.4,span,dx,nx,ny,"wall"))
                 if j%4==2 and (gate is None or abs(t-gate)>45):

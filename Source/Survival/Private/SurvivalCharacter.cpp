@@ -481,8 +481,11 @@ void ASurvivalCharacter::UpdateWaterState(float DeltaSeconds)
     const double HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     const double Feet = Center.Z - HalfHeight;
     TArray<FHitResult> Hits;
-    GetWorld()->LineTraceMultiByChannel(Hits, Center + FVector(0, 0, 10000), FVector(Center.X, Center.Y, Feet),
-        ECC_GameTraceChannel3, FCollisionQueryParams(SCENE_QUERY_STAT(WaterSurface), false, this));
+    if (!ActorHasTag(TEXT("CrossroadsMetroPassenger")))
+    {
+        GetWorld()->LineTraceMultiByChannel(Hits, Center + FVector(0, 0, 10000), FVector(Center.X, Center.Y, Feet),
+            ECC_GameTraceChannel3, FCollisionQueryParams(SCENE_QUERY_STAT(WaterSurface), false, this));
+    }
     double Depth = 0.;
     FVector Flow = FVector::ZeroVector;
     for (const auto& Hit : Hits)

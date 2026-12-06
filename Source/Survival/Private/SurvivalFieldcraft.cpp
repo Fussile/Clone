@@ -1,5 +1,6 @@
 #include "SurvivalCharacter.h"
 #include "SurvivalAcoustics.h"
+#include "SurvivalMetroAccess.h"
 
 #include "CollisionQueryParams.h"
 #include "Engine/World.h"
@@ -79,6 +80,8 @@ FString ASurvivalCharacter::FieldPrompt() const
     FHitResult Hit;
     if (FindFieldHit(Hit) && IsValid(Hit.GetActor()))
     {
+        if (const auto* Access = Cast<ASurvivalMetroAccess>(Hit.GetActor()))
+            return GetNetMode() == NM_Standalone ? FString(TEXT("[E] ")) + Access->AccessLabel : FString{};
         if (const auto* Animal = Cast<ASurvivalWildlife>(Hit.GetActor()))
             return Animal->Prompt(GetHotbarItem(ActiveHotbarSlot));
         if (const auto* Resident = Cast<ASurvivalResident>(Hit.GetActor())) return Resident->IsRaider() ? Resident->Description() : TEXT("[E] Talk   ") + Resident->Description();
@@ -107,6 +110,11 @@ bool ASurvivalCharacter::FieldInteract()
     FHitResult Hit;
     if (FindFieldHit(Hit) && IsValid(Hit.GetActor()))
     {
+        if (auto* Access = Cast<ASurvivalMetroAccess>(Hit.GetActor()))
+        {
+            if (!Access->Use(*this)) FieldMessage(TEXT("Metro access unavailable."));
+            return true;
+        }
         if (auto* Animal = Cast<ASurvivalWildlife>(Hit.GetActor()); Animal && Animal->IsCarcass())
         {
             Animal->HarvestWith(*this,GetHotbarItem(ActiveHotbarSlot));

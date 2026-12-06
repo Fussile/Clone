@@ -136,7 +136,7 @@ class Clearances:
                     corridor(seg["start"],seg["end"],approach["width_m"]/2+(.4 if planting else 8))
         for lot in plan["city_lots"]:
             pad(lot["x"],lot["y"],lot["w"],lot["d"],yaw=lot["yaw"],margin=.35 if planting else 8)
-        for route in [*plan["m4_route"],*plan["rail"]["tracks"]]:
+        for route in plan["m4_route"]:
             for seg in route["segments"]:
                 corridor(seg["start"],seg["end"],route["width_m"]/2+(.6 if planting else 10))
         for river in plan["rivers"]:
@@ -164,8 +164,10 @@ class Clearances:
         airport=plan["facilities"]["airport"]
         from airfield_layout import RUNWAY_HALF, RUNWAY_Y
         pad(airport["x"],airport["y"]+RUNWAY_Y/2-14,2*RUNWAY_HALF+60,abs(RUNWAY_Y)+100)
-        for stop in plan["rail"]["stops"]:
-            pad(*stop["position"][:2],36,24,margin=10,yaw=stop["yaw"])
+        for stop in plan["metro"]["stops"].values():
+            pad(*stop["xy"],14,12,margin=2)
+        for hatch in plan["metro"]["hatches"]:
+            pad(*hatch["xy"],2,2,margin=1)
 
     def allows(self,x,y):
         return not any(test(x,y) for test in self.cells.get((int(x//64),int(y//64)),()))

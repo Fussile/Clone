@@ -156,6 +156,7 @@ void ASurvivalGameMode::TriggerHordeTest(ASurvivalCharacter& Player)
 void ASurvivalGameMode::UpdateEncounters(ASurvivalCharacter& Player)
 {
     const FVector Center = Player.GetActorLocation();
+    const bool bInMetro = Player.ActorHasTag(TEXT("CrossroadsMetroPassenger"));
     for (auto It = AmbientEnemies.CreateIterator(); It; ++It)
     {
         ASurvivalZombie* Enemy = It.Value().Get();
@@ -164,7 +165,8 @@ void ASurvivalGameMode::UpdateEncounters(ASurvivalCharacter& Player)
             ClearedEncounters.Add(It.Key());
             It.RemoveCurrent();
         }
-        else if (FVector::DistSquared(Center, Enemy->GetActorLocation()) > FMath::Square(13500.0))
+        else if (Enemy->ActorHasTag(TEXT("MetroEncounter")) != bInMetro ||
+            FVector::DistSquared(Center, Enemy->GetActorLocation()) > FMath::Square(13500.0))
         {
             Enemy->Destroy();
             It.RemoveCurrent();
@@ -176,7 +178,7 @@ void ASurvivalGameMode::UpdateEncounters(ASurvivalCharacter& Player)
     const int32 Slots=FMath::Min(8,2+Stage);
     for (TActorIterator<ATargetPoint> Marker(GetWorld()); Marker && AmbientEnemies.Num() < MaxAlive; ++Marker)
     {
-        if (!Marker->ActorHasTag(TEXT("EnemyEncounter")))
+        if (!Marker->ActorHasTag(TEXT("EnemyEncounter")) || Marker->ActorHasTag(TEXT("MetroEncounter")) != bInMetro)
         {
             continue;
         }
@@ -203,6 +205,7 @@ void ASurvivalGameMode::UpdateEncounters(ASurvivalCharacter& Player)
                 FVector::ForwardVector.RotateAngleAxis(FMath::FRandRange(0.f, 360.f), FVector::UpVector) * 180.0;
             if (ASurvivalZombie* Enemy = ASurvivalZombie::SpawnOnGround(*GetWorld(), Origin + Offset, Kind, Stage, false,Member.armor))
             {
+                if (bInMetro) Enemy->Tags.AddUnique(TEXT("MetroEncounter"));
                 AmbientEnemies.Add(Id, Enemy);
             }
         }
