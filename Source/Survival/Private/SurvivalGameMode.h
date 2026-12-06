@@ -59,6 +59,9 @@ private:
     UPROPERTY(Transient)
     TMap<FIntPoint, TObjectPtr<ASurvivalBuildChunk>> BuildChunks;
 
+    void WeatherPlayerBase();
+    TSet<int32> PlayerBuiltIds;
+    double NextWeathering = 0.;
     void UpdateScavengeCycle();
     void RefreshScavengeObject(ASurvivalSupplyCrate& Object) const;
 
@@ -76,6 +79,7 @@ private:
     void UpdateEncounters(ASurvivalCharacter& Player);
     TMap<FName, TWeakObjectPtr<ASurvivalZombie>> AmbientEnemies;
     TSet<FName> ClearedEncounters;
+    double NextWildlifeCheck = 0.;
     double NextEncounterCheck = 0.0;
     FSurvivalMaterials PlannedCost;
     FSurvivalStructure Structure;

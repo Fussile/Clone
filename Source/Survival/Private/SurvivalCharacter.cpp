@@ -53,6 +53,7 @@
 #include "SurvivalSupplyCrate.h"
 #include "SurvivalWorldDoor.h"
 #include "SurvivalZombie.h"
+#include "SurvivalWildlife.h"
 #include "SurvivalResident.h"
 
 namespace
@@ -948,6 +949,16 @@ void ASurvivalCharacter::ClientShowContainer_Implementation(ASurvivalSupplyCrate
     if (bIsOpen) bAimHeld = false;
     if (bWasOpen != bIsOpen)
     {
+        if (bIsOpen && Crate->IsPlayerStorage() && !bInventoryOpen)
+        {
+            bOpenedPackForStorage = true;
+            SetInventoryOpen(true);
+        }
+        if (!bIsOpen && bOpenedPackForStorage)
+        {
+            bOpenedPackForStorage = false;
+            SetInventoryOpen(false);
+        }
         if (APlayerController* Player = Cast<APlayerController>(GetController()))
             if (ASurvivalHUD* HUD = Cast<ASurvivalHUD>(Player->GetHUD()))
                 HUD->SetLootVisible(*this, bIsOpen);
@@ -1065,7 +1076,7 @@ void ASurvivalCharacter::ServerTakeContainerLoot_Implementation(ASurvivalSupplyC
         (PackTarget != INDEX_NONE && (PackTarget < 0 || PackTarget >= MaxPackCells || Indices.Num() != 1)))
         return;
 
-    const bool bApplyAppraisal = !Crate->IsDroppedLoot();
+    const bool bApplyAppraisal = !Crate->IsDroppedLoot() && !Crate->IsPlayerStorage();
     const auto Taken = Crate->TakeLoot(Indices);
     for (const auto& Loot : Taken)
         if (Loot.GearIndex != INDEX_NONE) for (int32 I=0; I<Loot.Count; ++I) OwnedGear.Emplace(Loot.GearIndex,FMath::Clamp(Loot.Quality,1,999),Loot.Dye);
@@ -1075,6 +1086,50 @@ void ASurvivalCharacter::ServerTakeContainerLoot_Implementation(ASurvivalSupplyC
     {
         ServerCloseContainer_Implementation();
     }
+}
+
+bool ASurvivalCharacter::DepositContainerLoot(int32 PackSlot, int32 Target, bool bHalf)
+{
+    auto* Crate = LootContainer.Get();
+    if (!HasAuthority() || !Crate || !Crate->IsPlayerStorage() || !ValidateContainer(Crate, ContainerRevision) ||
+        !Pack.IsValidIndex(PackSlot) || Pack[PackSlot].IsEmpty()) return false;
+    auto& Cell = Pack[PackSlot];
+    FSurvivalLootSlot Goods;
+    Goods.ItemId = static_cast<uint8>(Cell.Item);
+    Goods.Count = bHalf ? (Cell.Count + 1) / 2 : Cell.Count;
+    Goods.Quality = Cell.Quality;
+    Goods.GearIndex = Cell.GearIndex;
+    Goods.Dye = Cell.Dye;
+    if (IsWeaponItem(Cell.Item))
+    {
+        if (!WeaponItems.IsValidIndex(Cell.WeaponId)) return false;
+        const auto& Gun = WeaponItems[Cell.WeaponId];
+        Goods.Quality = Gun.Assembly.GetQuality();
+        Goods.Firearm = Gun.Firearm;
+        Goods.StoredAmmo = Gun.Ammo;
+        Goods.StoredLoad = static_cast<uint8>(Gun.Load);
+        Goods.InstalledMods = Gun.Mods;
+        for (int32 Index=0; Index<FSurvivalWeaponAssembly::SlotsFor(Cell.Item); ++Index)
+            Goods.StoredParts.Add(Gun.Assembly.GetPartQuality(Index));
+    }
+    if (!Crate->Deposit(Target, Goods)) return false;
+    if (IsWeaponItem(Cell.Item))
+    {
+        if (InspectedWeaponId == Cell.WeaponId) { InspectedWeaponId = INDEX_NONE; InspectedWeapon = ESurvivalItem::None; }
+        SelectedWeaponId = INDEX_NONE;
+        WeaponItems[Cell.WeaponId].Item = ESurvivalItem::None;
+        if (Cell.Item == ESurvivalItem::Sidearm) bHasSidearm = GetItemCount(Cell.Item) > 0;
+        if (Cell.Item == ESurvivalItem::Rifle) bHasRifle = GetItemCount(Cell.Item) > 0;
+    }
+    else if (Cell.GearIndex != INDEX_NONE)
+        for (int32 N=0; N<Goods.Count; ++N) OwnedGear.RemoveSingle(FIntVector(Cell.GearIndex,Cell.Quality,Cell.Dye));
+    else if (!IsAttachmentItem(Cell.Item) && !SurvivalItemHasQuality(Cell.Item))
+        ChangeItemCount(Cell.Item,-Goods.Count);
+    Cell.Count -= Goods.Count;
+    if (!Cell.Count) Cell = {};
+    SyncPack();
+    ShowContainer(*Crate,false);
+    return true;
 }
 
 void ASurvivalCharacter::MoveContainerLoot(int32 From, int32 To, bool bSplit)
@@ -1121,7 +1176,17 @@ void ASurvivalCharacter::StoreInventoryLoot(TConstArrayView<FSurvivalLootSlot> T
             Instance.Ammo = Item == ESurvivalItem::Sidearm || Definition.AutomaticInterval > 0.f
                 ? Definition.Capacity : Item == ESurvivalItem::Rifle ? 1 : 0;
             Instance.Assembly.Initialize(Item, Quality);
-            WeaponId = WeaponItems.Add(Instance);
+            if (Loot.StoredAmmo != INDEX_NONE)
+            {
+                Instance.Ammo = Loot.StoredAmmo;
+                Instance.Load = static_cast<ESurvivalItem>(Loot.StoredLoad);
+                Instance.Mods = Loot.InstalledMods;
+                for (int32 Part = 0; Part < Loot.StoredParts.Num(); ++Part)
+                    Instance.Assembly.SwapPart(Part, Loot.StoredParts[Part]);
+            }
+            WeaponId = WeaponItems.IndexOfByPredicate([](const auto& Entry){ return Entry.Item == ESurvivalItem::None; });
+            if (WeaponId == INDEX_NONE) WeaponId = WeaponItems.Add(Instance);
+            else WeaponItems[WeaponId] = Instance;
 
             if (Item == ESurvivalItem::Sidearm && !bHasSidearm)
             {
@@ -1388,7 +1453,7 @@ const FSurvivalFinishedPiece* ASurvivalCharacter::FindFinishedPiece() const
 void ASurvivalCharacter::EquipSidearm()
 {
     bHasSidearm = true;
-    Sidearm = GetWorld()->SpawnActor<ASurvivalSidearm>();
+    if (!IsValid(Sidearm)) Sidearm = GetWorld()->SpawnActor<ASurvivalSidearm>();
     if (ScopeTexture && Sidearm)
     {
         ScopeCapture->HideActorComponents(Sidearm.Get(), false);
@@ -2131,6 +2196,11 @@ void ASurvivalCharacter::UseFieldWeapon(ESurvivalItem Weapon)
     FieldReadyAt = Now + (HasWeaponMod(Weapon, KnifeWrap) ? .56 : .7) * FearRecoveryScale();
     FHitResult Hit;
     if (!FindWeaponHit(175., Hit) || !HasReachTo(Hit.ImpactPoint, 175.)) return;
+    if (auto* Animal = Cast<ASurvivalWildlife>(Hit.GetActor()); Animal && Animal->IsCarcass())
+    {
+        Animal->HarvestWith(*this,Weapon);
+        return;
+    }
     const float Damage = (18.f + .032f * GetWeaponAssembly(Weapon).GetQuality()) * (HasWeaponMod(Weapon, KnifeBalance) ? 1.15f : 1.f);
     if (auto* Zombie = Cast<ASurvivalZombie>(Hit.GetActor()))
     {
@@ -2883,6 +2953,7 @@ bool ASurvivalCharacter::CanUseItem(ESurvivalItem Item, bool bFromBelt) const
     case ESurvivalItem::SteelManual: return Progression.CanReadGuide(ETraining::Steelworking);
     case ESurvivalItem::FiberShirt: case ESurvivalItem::FiberPants: return !bFieldRequestPending;
     case ESurvivalItem::StrainedWater: case ESurvivalItem::RawWater: return Vitals.Thirst < FSurvivalVitals::Max;
+    case ESurvivalItem::RoastGame: case ESurvivalItem::GameStew:
     case ESurvivalItem::GrilledMeal: case ESurvivalItem::OvenMeal:
     case ESurvivalItem::Food: return Vitals.Hunger < FSurvivalVitals::Max;
     case ESurvivalItem::EmptyBottle:
@@ -2948,10 +3019,11 @@ void ASurvivalCharacter::UseItem(ESurvivalItem Item, int32 BeltSlot)
         Progression.ReadGuide(Item == ESurvivalItem::ToolManual ? ETraining::Workbench :
             Item == ESurvivalItem::ScienceManual ? ETraining::ChemistryStation : ETraining::Steelworking);
         break;
+    case ESurvivalItem::RoastGame: case ESurvivalItem::GameStew:
     case ESurvivalItem::GrilledMeal: case ESurvivalItem::OvenMeal:
         Acoustics->Action(ESurvivalSound::Eat);
         ChangeItemCount(Item, -1);
-        Vitals.Hunger = FMath::Min(FSurvivalVitals::Max, Vitals.Hunger + 54.f);
+        Vitals.Hunger = FMath::Min(FSurvivalVitals::Max, Vitals.Hunger + (Item == ESurvivalItem::RoastGame ? 26.f : Item == ESurvivalItem::GameStew ? 65.f : 54.f));
         break;
     case ESurvivalItem::Food:
         Acoustics->Action(ESurvivalSound::Eat);
@@ -3927,6 +3999,7 @@ bool ASurvivalCharacter::CanQuickSlot(ESurvivalItem Item)
 {
     return IsPharmaceuticalOrRecreational(Item) || IsWeaponItem(Item) || IsModernTool(Item) || ASurvivalStation::IsKit(Item) || Item == ESurvivalItem::Hammer
         || Item == ESurvivalItem::StoneAxe || Item == ESurvivalItem::StoneSpear || Item == ESurvivalItem::StrainedWater
+        || Item == ESurvivalItem::RoastGame || Item == ESurvivalItem::GameStew
         || Item == ESurvivalItem::RawWater || Item == ESurvivalItem::GrilledMeal || Item == ESurvivalItem::OvenMeal || Item == ESurvivalItem::Food
         || Item == ESurvivalItem::Water || Item == ESurvivalItem::EmptyBottle
         || Item == ESurvivalItem::Bandage || Item == ESurvivalItem::FieldDressing;

@@ -25,7 +25,7 @@ inline constexpr FSurvivalFirearm Arsenal[] = {
     {ESurvivalItem::WoodenBow, TEXT("WoodenBow"), TEXT("Wooden bow"), 0},
     {ESurvivalItem::CompoundBow, TEXT("CompoundBow"), TEXT("Compound bow"), 0},
     {ESurvivalItem::Crossbow, TEXT("Crossbow"), TEXT("Crossbow"), 0},
-    {ESurvivalItem::Knife, TEXT("Knife"), TEXT("Field knife"), 0},
+    {ESurvivalItem::Knife, TEXT("Knife"), TEXT("Hunting knife"), 0},
     {ESurvivalItem::Sidearm, TEXT("DesertEagle"), TEXT("Desert Eagle .50 AE"), 7},
     {ESurvivalItem::Rifle, TEXT("PumpShotgun"), TEXT("Pump shotgun"), 5},
 };

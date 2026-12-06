@@ -85,8 +85,30 @@ constexpr FWorkshopItem WorkshopItems[] = {
     {TEXT("Massive rifle APIHE"), 100},
     {TEXT("Shotgun Buckshot"), 100},
     {TEXT("Shotgun Incendiary"), 100},
+    {TEXT("Timber bed"), 1},
+    {TEXT("Chair"), 1},
+    {TEXT("Table"), 1},
+    {TEXT("Land claim block"), 1},
+    {TEXT("Small supply box"), 1},
+    {TEXT("Storage crate"), 1},
+    {TEXT("Tall locker"), 1},
+    {TEXT("Work lamp"), 1},
+    {TEXT("Battery kit"), 1},
+    {TEXT("Solar panel kit"), 1},
+    {TEXT("Generator kit"), 1},
+    {TEXT("Raw game meat"), 20},
+    {TEXT("Animal fat"), 40},
+    {TEXT("Bones"), 50},
+    {TEXT("Hide"), 30},
+    {TEXT("Fur"), 30},
+    {TEXT("Antler"), 20},
+    {TEXT("Feathers"), 50},
+    {TEXT("Snakeskin"), 30},
+    {TEXT("Infected tissue"), 30},
+    {TEXT("Roast game"), 15},
+    {TEXT("Game stew"), 10},
 };
-static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::ShotgunIncendiary) + 1);
+static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::GameStew) + 1);
 }
 
 const TCHAR* SurvivalItemName(ESurvivalItem Item)
@@ -122,7 +144,7 @@ const TCHAR* SurvivalItemName(ESurvivalItem Item)
     case ESurvivalItem::WoodenBow: return TEXT("Wooden bow");
     case ESurvivalItem::CompoundBow: return TEXT("Compound bow");
     case ESurvivalItem::Crossbow: return TEXT("Crossbow");
-    case ESurvivalItem::Knife: return TEXT("Field knife");
+    case ESurvivalItem::Knife: return TEXT("Hunting knife");
     case ESurvivalItem::Arrows: return TEXT("Arrows");
     case ESurvivalItem::Bolts: return TEXT("Crossbow bolts");
     case ESurvivalItem::WoodenStave: return TEXT("Wooden bow stave");
@@ -226,7 +248,7 @@ TConstArrayView<FSurvivalRecipe> GetSurvivalRecipes()
     static const FSurvivalRecipe Recipes[] = {
         {ESurvivalItem::PrimitiveBow, TEXT("Weapons"), TEXT("A simple bow. Uses arrows and needs no separate parts."),
             {{ESurvivalItem::Timber, 4}, {ESurvivalItem::PlantFiber, 2}}},
-        {ESurvivalItem::Knife, TEXT("Weapons"), TEXT("A one-piece field knife. Melee Weapon Crafting sets its quality."),
+        {ESurvivalItem::Knife, TEXT("Weapons"), TEXT("Harvests the greatest yield from carcasses. Melee Weapon Crafting sets its quality."),
             {{ESurvivalItem::Stone, 3}, {ESurvivalItem::Cloth, 1}}},
         {ESurvivalItem::Arrows, TEXT("Ammunition"), TEXT("Ammunition for handheld bows."), {{ESurvivalItem::Timber, 1}, {ESurvivalItem::Plastic, 1}}},
         {ESurvivalItem::Bolts, TEXT("Ammunition"), TEXT("Ammunition for crossbows."), {{ESurvivalItem::Timber, 1}, {ESurvivalItem::Stone, 1}}},
@@ -287,6 +309,38 @@ TConstArrayView<FSurvivalRecipe> GetSurvivalRecipes()
             {{Item::Steel, 5}, {Item::Gear, 3}, {Item::Plastic, 4}, {Item::FuelCell, 1}}},
         {Item::StoneSpear, TEXT("Fieldcraft"), TEXT("A close-range field weapon."),
             {{Item::Timber, 3}, {Item::Stone, 2}, {Item::PlantFiber, 2}}},
+        {Item::Arrows, TEXT("Ammunition"), TEXT("Fletch a timber shaft with salvaged feathers."),
+            {{Item::Timber, 1}, {Item::Feathers, 1}}},
+        {Item::Knife, TEXT("Weapons"), TEXT("Fit a hunting blade to an antler handle."),
+            {{Item::ScrapIron, 1}, {Item::Antler, 1}}},
+        {Item::Bedroll, TEXT("Fieldcraft"), TEXT("Make a field bedroll lined with fur."),
+            {{Item::Fur, 2}, {Item::Hide, 1}, {Item::PlantFiber, 3}}},
+        {Item::Bed, TEXT("Building"), TEXT("Rest to recover stamina."),
+            {{Item::Timber, 10}, {Item::Cloth, 5}, {Item::PlantFiber, 6}}},
+        {Item::Chair, TEXT("Building"), TEXT("A wooden seat for resting."),
+            {{Item::Timber, 4}}},
+        {Item::Table, TEXT("Building"), TEXT("A raised work surface."),
+            {{Item::Timber, 7}}},
+        {Item::ClaimBlock, TEXT("Building"), TEXT("Protect construction and storage within 32 metres from decay."),
+            {{Item::Timber, 6}, {Item::Stone, 8}, {Item::ScrapIron, 2}}},
+        {Item::SmallBox, TEXT("Storage"), TEXT("Eight storage slots."),
+            {{Item::Timber, 4}}},
+        {Item::StorageCrate, TEXT("Storage"), TEXT("Sixteen storage slots."),
+            {{Item::Timber, 8}, {Item::Fasteners, 2}}},
+        {Item::Locker, TEXT("Storage"), TEXT("Thirty-two storage slots."),
+            {{Item::ScrapIron, 10}, {Item::Fasteners, 4}}},
+        {Item::WorkLamp, TEXT("Electrical"), TEXT("Wire the lamp to a placed battery."),
+            {{Item::ScrapIron, 3}, {Item::CopperWire, 2}, {Item::Plastic, 2}}},
+        {Item::BaseBattery, TEXT("Electrical"), TEXT("Place a starter battery. Recharge it with solar or a generator."),
+            {{Item::FuelCell, 2}, {Item::ScrapIron, 4}, {Item::CopperWire, 2}}},
+        {Item::SolarKit, TEXT("Electrical"), TEXT("Place a solar charger and wire it to a battery."),
+            {{Item::Steel, 2}, {Item::CopperWire, 6}, {Item::Plastic, 5}}},
+        {Item::GeneratorKit, TEXT("Electrical"), TEXT("Place a generator. Add power cells and wire it to a battery."),
+            {{Item::ScrapIron, 12}, {Item::CopperWire, 4}, {Item::Gear, 2}}},
+        {Item::RoastGame, TEXT("Food"), TEXT("Roast fresh game over a campfire."),
+            {{Item::RawMeat, 1}, {Item::Timber, 1}}, ETraining::Count, Item::None, Item::Campfire},
+        {Item::GameStew, TEXT("Food"), TEXT("Simmer meat and fat in a campfire cooking pot."),
+            {{Item::RawMeat, 2}, {Item::AnimalFat, 1}, {Item::Water, 1}, {Item::Timber, 1}}, ETraining::Count, Item::None, Item::Campfire, Item::Pot},
         {Item::Bedroll, TEXT("Fieldcraft"), TEXT("Place on level ground and interact to rest."),
             {{Item::PlantFiber, 8}, {Item::Cloth, 2}}},
         {Item::FiberShirt, TEXT("Fieldcraft"), TEXT("Wear as a torso garment."),

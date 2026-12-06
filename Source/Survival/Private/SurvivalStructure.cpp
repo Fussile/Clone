@@ -1,5 +1,21 @@
 #include "SurvivalStructure.h"
 
+void FSurvivalStructure::IncludeLoadBearingSupports(TSet<int32>& Protected) const
+{
+    auto Pending = Protected.Array();
+    while (!Pending.IsEmpty())
+    {
+        const auto* Node = Nodes.Find(Pending.Pop(EAllowShrinking::No));
+        if (!Node || Node->bGrounded) continue;
+        for (const auto& Link : Node->Supports)
+        {
+            if (Protected.Contains(Link.Id) || GetBudget(Link.Id) < Link.Cost) continue;
+            Protected.Add(Link.Id);
+            Pending.Add(Link.Id);
+        }
+    }
+}
+
 int32 FSurvivalStructure::GetBudget(int32 Id) const
 {
     const FNode* Node = Nodes.Find(Id);

@@ -1,5 +1,6 @@
 #include "SurvivalZombie.h"
 #include "SurvivalThreat.h"
+#include "SurvivalWildlife.h"
 #include "SurvivalAcoustics.h"
 
 #include "Animation/AnimSequence.h"
@@ -437,6 +438,7 @@ void ASurvivalZombie::Tick(float DeltaSeconds)
 
 void ASurvivalZombie::HitByShot(ASurvivalCharacter* Shooter, int32 Damage)
 {
+    if (Health<=0 || Damage<=0) return;
     if (Shooter)
     {
         Shooter->RecordEnemyContact(this);
@@ -451,6 +453,8 @@ void ASurvivalZombie::HitByShot(ASurvivalCharacter* Shooter, int32 Damage)
     }
     if (Health <= 0)
     {
+        if (HasAuthority()) ASurvivalWildlife::LeaveZombieBody(*GetMesh(),
+            GetActorLocation()-FVector(0,0,GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
         Destroy();
     }
 }

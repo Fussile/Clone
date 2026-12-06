@@ -2,6 +2,8 @@
 #include "SurvivalThreat.h"
 #include "SurvivalBicycle.h"
 #include "SurvivalPower.h"
+#include "SurvivalStation.h"
+#include "Engine/DamageEvents.h"
 #include "Components/BoxComponent.h"
 #include "GameFramework/PlayerStart.h"
 
@@ -15,6 +17,7 @@
 #include "SurvivalCharacter.h"
 #include "SurvivalHUD.h"
 #include "SurvivalZombie.h"
+#include "SurvivalWildlife.h"
 #include "SurvivalPlayerController.h"
 #include "SurvivalWorldState.h"
 
@@ -105,6 +108,7 @@ void ASurvivalGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     UpdateScavengeCycle();
+    WeatherPlayerBase();
 
     const double Now = GetWorld()->GetTimeSeconds();
     if (Now < NextEncounterCheck)
@@ -113,7 +117,15 @@ void ASurvivalGameMode::Tick(float DeltaSeconds)
     }
     NextEncounterCheck = Now + 2.0;
     auto* Player = Cast<ASurvivalCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
-    if (Player && Player->GetHealthPoints() > 0) UpdateEncounters(*Player);
+    if (Player && Player->GetHealthPoints() > 0)
+    {
+        UpdateEncounters(*Player);
+        if (Now >= NextWildlifeCheck)
+        {
+            NextWildlifeCheck = Now + 6.;
+            ASurvivalWildlife::Populate(*Player);
+        }
+    }
     const FString MapName = GetWorld()->GetMapName();
     const bool bCrossroads = MapName.EndsWith(TEXT("L_SouthernCrossroads")) || MapName.EndsWith(TEXT("L_Crossroads"))
         || MapName.EndsWith(TEXT("L_CrossroadsRelief"));
@@ -224,6 +236,41 @@ void ASurvivalGameMode::RefreshScavengeObject(ASurvivalSupplyCrate& Object) cons
     Object.SetLootCycle(static_cast<int32>(Seed), ScavengeState.Find(Id));
 }
 
+void ASurvivalGameMode::WeatherPlayerBase()
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    const double Interval = GetDayLengthSeconds();
+    if (NextWeathering == 0.) NextWeathering = Now + Interval;
+    if (Now < NextWeathering) return;
+    NextWeathering = Now + Interval;
+
+    TArray<FVector> Claims;
+    for (TActorIterator<ASurvivalStation> It(GetWorld()); It; ++It)
+        if (It->Kind() == ESurvivalItem::ClaimBlock) Claims.Add(It->GetActorLocation());
+    const auto Protected = [&Claims](const FVector& Point)
+    {
+        return Claims.ContainsByPredicate([&Point](const FVector& Center){
+            return FVector::DistSquared(Point, Center) <= FMath::Square(3200.);
+        });
+    };
+    // Collapse can remove multiple entries from the support graph in one call.
+    TSet<int32> ProtectedPieces;
+    for (int32 Id : PlayerBuiltIds)
+        if (const auto* Piece = RegisteredPieces.Find(Id); Piece && Protected(Piece->Placement.Base))
+            ProtectedPieces.Add(Id);
+    Structure.IncludeLoadBearingSupports(ProtectedPieces);
+    const auto Candidates = PlayerBuiltIds.Array();
+    for (int32 Id : Candidates)
+    {
+        const auto* Piece = RegisteredPieces.Find(Id);
+        if (!Piece || !Piece->Chunk.IsValid()) { PlayerBuiltIds.Remove(Id); continue; }
+        if (!ProtectedPieces.Contains(Id)) Piece->Chunk->ApplyWeathering(Id);
+    }
+    for (TActorIterator<ASurvivalSupplyCrate> It(GetWorld()); It; ++It)
+        if (It->IsPlayerStorage() && !Protected(It->GetActorLocation()))
+            It->TakeDamage(6.f, FDamageEvent(), nullptr, nullptr);
+}
+
 void ASurvivalGameMode::UpdateScavengeCycle()
 {
     // This clock advances with world play time and is independent of developer time-of-day changes.
@@ -283,7 +330,9 @@ ASurvivalBuildChunk* ASurvivalGameMode::FindOrCreateChunk(const FVector& Base)
     if (!IsValid(Chunk))
     {
         const FVector Origin(Key.X * BuildChunkSize, Key.Y * BuildChunkSize, 0.0);
-        Chunk = GetWorld()->SpawnActor<ASurvivalBuildChunk>(Origin, FRotator::ZeroRotator);
+        FActorSpawnParameters Params;
+        Params.OverrideLevel = GetWorld()->PersistentLevel;
+        Chunk = GetWorld()->SpawnActor<ASurvivalBuildChunk>(Origin, FRotator::ZeroRotator, Params);
         if (Chunk)
         {
             BuildChunks.Add(Key, Chunk);
@@ -445,6 +494,7 @@ bool ASurvivalGameMode::FinishPlan(const FSurvivalPlanTarget& Target, FSurvivalM
 
     ++NextStructureId;
     RegisterPiece(Id, *Target.Chunk, Placement, bGrounded, Supports, Dependents);
+    PlayerBuiltIds.Add(Id);
     Inventory.Spend(Cost);
     PlannedCost.Spend(Cost);
     return true;

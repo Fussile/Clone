@@ -84,6 +84,11 @@ struct FSurvivalLootSlot
     UPROPERTY()
     uint64 InstalledMods = 0;
 
+    // A stored weapon retains its load, magazine and each removable part (including missing parts).
+    UPROPERTY() int32 StoredAmmo = INDEX_NONE;
+    UPROPERTY() uint8 StoredLoad = static_cast<uint8>(ESurvivalItem::None);
+    UPROPERTY() TArray<int32> StoredParts;
+
     ESurvivalItem Item() const { return static_cast<ESurvivalItem>(ItemId); }
     bool IsEmpty() const { return Count <= 0; }
     FSurvivalPackCell ToPackCell() const { return {Item(), Count, Quality, GearIndex, INDEX_NONE, Dye}; }
@@ -110,6 +115,9 @@ public:
     int32 GetLootSeed() const { return LootSeed; }
     bool IsSearchable() const { return bSearchable; }
     bool HasBeenSearched() const { return bWasSearched; }
+    void InitializeStorage(ESurvivalItem Kind);
+    bool IsPlayerStorage() const { return StorageKind != static_cast<uint8>(ESurvivalItem::None); }
+    bool Deposit(int32 Index, const FSurvivalLootSlot& Goods);
     bool IsDroppedLoot() const { return bDropped; }
     bool IsDepleted() const
     {
@@ -197,6 +205,10 @@ private:
     UPROPERTY(EditAnywhere, Category = "Scavenging")
     FString LootName;
 
+    UFUNCTION() void RefreshStorageModel();
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> StorageModel;
+    UPROPERTY(ReplicatedUsing=RefreshStorageModel)
+    uint8 StorageKind = static_cast<uint8>(ESurvivalItem::None);
     int32 LootRevision = 0;
     int32 LootSeed = 0;
 
