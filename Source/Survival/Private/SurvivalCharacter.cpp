@@ -3866,7 +3866,7 @@ void ASurvivalCharacter::ShowWeaponPortrait(bool bWeapon, bool bCharacter)
 {
     bCharacterPortrait = bInventoryOpen && bCharacter;
     if (!bCharacterPortrait)
-        for (auto* Pin : WoundPins) if (Pin) Pin->SetVisibility(false);
+        for (UTextRenderComponent* Pin : WoundPins) if (Pin) Pin->SetVisibility(false);
     const bool bCapture = bInventoryOpen && (bWeapon || bCharacterPortrait);
     PortraitCapture->bCaptureEveryFrame = bCapture;
     GetMesh()->SetOwnerNoSee(!bThirdPerson && !bCharacterPortrait);
@@ -3881,7 +3881,7 @@ void ASurvivalCharacter::ShowWeaponPortrait(bool bWeapon, bool bCharacter)
         PortraitCapture->TextureTarget = PortraitTexture;
     }
     PortraitCapture->ClearShowOnlyComponents();
-    for (auto* Pin : WoundPins) if (bCharacterPortrait && Pin) PortraitCapture->ShowOnlyComponent(Pin);
+    for (UTextRenderComponent* Pin : WoundPins) if (bCharacterPortrait && Pin) PortraitCapture->ShowOnlyComponent(Pin);
     FVector Focus = GetMesh()->Bounds.Origin;
     double Distance = 225;
     const int32 Id = GetWeaponId(InspectedWeapon);
