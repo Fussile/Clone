@@ -47,6 +47,12 @@ void ASurvivalHUD::BeginPlay()
         const FString Path = FString::Printf(TEXT("/Game/Art/Crossroads/Interface/T_UI_%s.T_UI_%s"), Arsenal[Model].Asset, Arsenal[Model].Asset);
         ServiceIcons.Add(Model, LoadObject<UTexture2D>(nullptr, *Path));
     }
+    const TCHAR* PropIcons[]={TEXT("TraumaKit"),TEXT("Epinephrine"),TEXT("Amphetamines"),TEXT("Vicodin"),TEXT("EnergyDrink"),TEXT("Cigarettes"),TEXT("Beer")};
+    for (int32 I=0; I<UE_ARRAY_COUNT(PropIcons); ++I)
+    {
+        const FString Path=FString::Printf(TEXT("/Game/Art/Crossroads/Consumables/Icons/Icon%s.Icon%s"),PropIcons[I],PropIcons[I]);
+        ConsumableIcons.Add(uint8(ESurvivalItem::TraumaKit)+I,LoadObject<UTexture2D>(nullptr,*Path));
+    }
     static const TCHAR* Names[] = {
         TEXT("Sidearm"), TEXT("Food"), TEXT("Water"), TEXT("Bandage"), TEXT("Timber"),
         TEXT("Stone"), TEXT("Cloth"), TEXT("Rounds"), TEXT("TimberDoor"),
@@ -64,6 +70,7 @@ void ASurvivalHUD::BeginPlay()
 
 UTexture2D* ASurvivalHUD::GetItemIcon(ESurvivalItem Item, int32 Model) const
 {
+    if (const auto* Icon=ConsumableIcons.Find(uint8(Item))) return Icon->Get();
     if (Item>=ESurvivalItem::Splint && Item<=ESurvivalItem::TraumaKit) Item=ESurvivalItem::FieldDressing;
     if (Item==ESurvivalItem::Benzine) Item=ESurvivalItem::FuelCell;
     if (Item==ESurvivalItem::PedalAssist) Item=ESurvivalItem::TouringGears;
@@ -86,6 +93,7 @@ UTexture2D* ASurvivalHUD::GetItemIcon(ESurvivalItem Item, int32 Model) const
 
 FBox2f ASurvivalHUD::GetItemIconUV(ESurvivalItem Item, int32 Model) const
 {
+    if (ConsumableIcons.Contains(uint8(Item))) return FBox2f(FVector2f(0,0),FVector2f(1,1));
     if (Item>=ESurvivalItem::Splint && Item<=ESurvivalItem::TraumaKit) Item=ESurvivalItem::FieldDressing;
     if (Item==ESurvivalItem::Benzine) Item=ESurvivalItem::FuelCell;
     if (Item==ESurvivalItem::PedalAssist) Item=ESurvivalItem::TouringGears;

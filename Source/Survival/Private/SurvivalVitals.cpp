@@ -69,8 +69,9 @@ constexpr FWorkshopItem WorkshopItems[] = {
     {TEXT(".50 AE cartridges"), 50}, {TEXT("12-gauge slugs"), 40},
     {TEXT("Benzine can"), 10}, {TEXT("Pedal-assist kit"), 1}, {TEXT("Electric drive kit"), 1},
     {TEXT("Splint"), 5}, {TEXT("Reinforced cast"), 5}, {TEXT("Antibiotics"), 5}, {TEXT("Trauma kit"), 5},
+    {TEXT("Epinephrine injector"), 3}, {TEXT("Amphetamine tablets"), 10}, {TEXT("Vicodin tablets"), 10}, {TEXT("Energy drink"), 5}, {TEXT("Cigarettes"), 12}, {TEXT("Beer"), 5},
 };
-static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::TraumaKit) + 1);
+static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::Beer) + 1);
 }
 
 const TCHAR* SurvivalItemName(ESurvivalItem Item)

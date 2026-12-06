@@ -18,6 +18,7 @@
 #include "CollisionQueryParams.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InputComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -126,6 +127,16 @@ ASurvivalCharacter::ASurvivalCharacter()
 
     WeaponSwayRoot = CreateDefaultSubobject<USceneComponent>(TEXT("WeaponSway"));
     WeaponSwayRoot->SetupAttachment(FirstPersonCamera);
+    ConsumptionProp=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Consumable"));
+    ConsumptionProp->SetupAttachment(FirstPersonCamera);
+    ConsumptionHand=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ConsumptionHand"));
+    ConsumptionHand->SetupAttachment(ConsumptionProp);
+    for (auto* Part : {ConsumptionProp.Get(),ConsumptionHand.Get()})
+    {
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetCastShadow(false);
+        Part->SetVisibility(false);
+    }
     PrimitiveToolRoot = CreateDefaultSubobject<USceneComponent>(TEXT("PrimitiveToolPose"));
     PrimitiveToolRoot->SetupAttachment(WeaponSwayRoot);
     PrimitiveHandle = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FieldToolHandle"));
@@ -341,6 +352,8 @@ void ASurvivalCharacter::Tick(float DeltaSeconds)
         }
     }
     UpdateVitals(DeltaSeconds);
+    UpdateConsumption(DeltaSeconds);
+    if (bCharacterPortrait) UpdateWoundPins();
     UpdateFear(DeltaSeconds);
     if (IsLocallyControlled()) WeaponSwayRoot->SetRelativeRotation(WeaponSway());
     UpdateRifle();
@@ -356,6 +369,7 @@ void ASurvivalCharacter::Tick(float DeltaSeconds)
 
 void ASurvivalCharacter::UpdateSurvivorAnimation(float DeltaSeconds)
 {
+    if (Consuming!=ESurvivalItem::None && ConsumptionClip) return;
     const FVector Velocity = GetVelocity();
     const double SpeedSquared = Velocity.SizeSquared2D();
     const bool bMoving = SpeedSquared > FMath::Square(20.0);
@@ -594,7 +608,7 @@ void ASurvivalCharacter::Landed(const FHitResult& Hit)
         const int32 Damage=SurvivalInjury::FallDamage(FallPeak-GetActorLocation().Z);
         if (Damage>0)
         {
-            if (Damage<HealthPoints) Injuries.land(Damage,FMath::FRand(),FMath::FRand());
+            if (Damage<HealthPoints) Injuries.land(Damage,FMath::FRand(),FMath::FRand(),FMath::RandBool());
             TakeSurvivalDamage(Damage);
             if (!IsLocallyControlled()) ClientReceiveSurvivalDamage(Damage);
         }
@@ -1374,9 +1388,9 @@ void ASurvivalCharacter::UpdateSidearmView()
     RefreshPrimitiveTool();
     UpdateFirearmModel();
     UpdateRifleView();
-    HeldWeaponSurface->SetHiddenInGame(!HeldWeaponSurface->GetStaticMesh() || MountedBike || bThirdPerson || bBuildMode
+    HeldWeaponSurface->SetHiddenInGame(!HeldWeaponSurface->GetStaticMesh() || Consuming!=ESurvivalItem::None || MountedBike || bThirdPerson || bBuildMode
         || bInventoryOpen || HealthPoints <= 0 || !IsWeaponItem(GetHotbarItem(ActiveHotbarSlot)));
-    const bool bVisible = !MountedBike && IsSidearmSelected() && !bBuildMode && !bInventoryOpen && HealthPoints > 0;
+    const bool bVisible = Consuming==ESurvivalItem::None && !MountedBike && IsSidearmSelected() && !bBuildMode && !bInventoryOpen && HealthPoints > 0;
     SidearmViewmodel->SetHiddenInGame(!bVisible || bThirdPerson || !bViewmodelReady);
     RefreshAttachments();
     if (!Sidearm)
@@ -1977,6 +1991,7 @@ void ASurvivalCharacter::ReleaseAutomatic()
 
 void ASurvivalCharacter::PrimaryAction()
 {
+    if (Consuming!=ESurvivalItem::None) return;
     if (HealthPoints <= 0 || bInventoryOpen || HasOpenContainer())
     {
         return;
@@ -2291,7 +2306,7 @@ void ASurvivalCharacter::LoadRifleViewmodel()
 
 void ASurvivalCharacter::UpdateRifleView()
 {
-    const bool bVisible = !MountedBike && ((bHasRifle && IsRifleSelected()) || IsFieldWeapon(GetHotbarItem(ActiveHotbarSlot))) && !bBuildMode && !bInventoryOpen && HealthPoints > 0;
+    const bool bVisible = Consuming==ESurvivalItem::None && !MountedBike && ((bHasRifle && IsRifleSelected()) || IsFieldWeapon(GetHotbarItem(ActiveHotbarSlot))) && !bBuildMode && !bInventoryOpen && HealthPoints > 0;
     RifleViewmodel->SetHiddenInGame(!bVisible || bThirdPerson || !RifleHold);
     RifleWorldMesh->SetHiddenInGame(!bVisible || !bThirdPerson ||
         !GetMesh()->DoesSocketExist(FName(TEXT("RightHand"))));
@@ -2593,7 +2608,7 @@ void ASurvivalCharacter::ReceiveStrike(int32 Amount, SurvivalInjury::Source Weap
         if (Region==Zone::Head && FString(SurvivalGear[Index].Slot)==TEXT("Helmet") &&
             Id!=TEXT("caraqule_military_hat_ushanka")) Armor=Protection::Impact;
     }
-    Amount=Injuries.strike(Weapon,Region,Armor,Amount,Threat,[]{return FMath::FRand();});
+    Amount=Injuries.strike(Weapon,Region,Armor,Amount,Threat,[]{return FMath::FRand();},Local.Y>=0);
     TakeSurvivalDamage(Amount,true);
     if (!IsLocallyControlled()) ClientReceiveSurvivalDamage(Amount);
 }
@@ -2603,8 +2618,19 @@ FString ASurvivalCharacter::InjuryStatus() const
     static const TCHAR* Names[]={TEXT("Ankle sprain"),TEXT("Broken leg"),TEXT("Infection"),TEXT("Contusion"),TEXT("Bleeding"),TEXT("Laceration"),TEXT("Concussion"),TEXT("Internal bleeding"),TEXT("Shock"),TEXT("Lung wound"),TEXT("Hypoxia"),TEXT("Hypotension"),TEXT("Broken arm")};
     static_assert(UE_ARRAY_COUNT(Names)==SurvivalInjury::Count);
     TArray<FString> Lines;
+    static const TCHAR* Sites[]={TEXT("Head"),TEXT("Chest"),TEXT("Abdomen"),TEXT("Left arm"),TEXT("Right arm"),TEXT("Left leg"),TEXT("Right leg")};
     for (int32 I=0; I<SurvivalInjury::Count; ++I)
-        if (Injuries.seconds[I]>0) Lines.Add(FString::Printf(TEXT("%s (%ds)"),Names[I],FMath::CeilToInt(Injuries.seconds[I])));
+    {
+        if (Injuries.seconds[I]<=0) continue;
+        bool Localized=false;
+        for (int32 S=0; S<SurvivalInjury::SiteCount; ++S)
+        {
+            if (Injuries.wounds[S][I]<=0) continue;
+            Lines.Add(FString::Printf(TEXT("[%d] %s · %s (%ds)"),S+1,Sites[S],Names[I],FMath::CeilToInt(Injuries.wounds[S][I])));
+            Localized=true;
+        }
+        if (!Localized) Lines.Add(FString::Printf(TEXT("%s (%ds)"),Names[I],FMath::CeilToInt(Injuries.seconds[I])));
+    }
     if (Injuries.armSupport) Lines.Add(Injuries.armSupport==2 ? TEXT("Arm cast fitted") : TEXT("Arm splinted"));
     if (Injuries.support) Lines.Add(Injuries.support==2 ? TEXT("Cast fitted") : TEXT("Splinted"));
     using C=SurvivalInjury::Condition;
@@ -2615,6 +2641,7 @@ FString ASurvivalCharacter::InjuryStatus() const
     if (Injuries.has(C::Lung)||Injuries.has(C::Shock)||Injuries.has(C::Concussion)||Injuries.has(C::Hypoxia)||
         Injuries.has(C::InternalBleed)||Injuries.has(C::Hypotension)) Lines.Add(TEXT("Treatment: trauma kit"));
     if (Injuries.blood<99.f) Lines.Add(FString::Printf(TEXT("Blood volume %.0f%%"),Injuries.blood));
+    AppendPharmaceuticalStatus(Lines);
     return FString::Join(Lines,TEXT("\n"));
 }
 
@@ -2646,6 +2673,9 @@ void ASurvivalCharacter::UpdateVitals(float DeltaSeconds)
     const int32 Damage = Vitals.Advance(DeltaSeconds, bSprinting, Effort, EffectiveTemperature,
         Progression.Effect(ETraining::Athletics), Progression.Effect(ETraining::Recovery),
         Progression.Effect(ETraining::Nutrition), Progression.Effect(ETraining::Hydration));
+    Vitals.Stamina=FMath::Clamp(Vitals.Stamina+Pharmacology.staminaRate(bSprinting)*DeltaSeconds,0.f,100.f);
+    if (Pharmacology.active(SurvivalPharma::Effect::Amphetamines)) Vitals.Thirst=FMath::Max(0.f,Vitals.Thirst-.05f*DeltaSeconds);
+    Pharmacology.advance(DeltaSeconds);
     if (bSprinting)
     {
         constexpr float PracticeInterval = 8.0f;
@@ -2662,8 +2692,8 @@ void ASurvivalCharacter::UpdateVitals(float DeltaSeconds)
     if (bSprinting && (Injuries.has(SurvivalInjury::Condition::ArmFracture) || Injuries.has(SurvivalInjury::Condition::Hypoxia)))
         Vitals.Stamina=FMath::Max(0.f,Vitals.Stamina-4.f*DeltaSeconds);
     const float NormalSpeed = bSprintAllowed && Vitals.CanSprint() ? SprintSpeed : WalkSpeed;
-    GetCharacterMovement()->MaxWalkSpeed = bDevSpeedActive ? DevWalkSpeed : NormalSpeed*Injuries.speed();
-    GetCharacterMovement()->MaxWalkSpeedCrouched=(Stance==EStance::Prone ? ProneSpeed : CrouchSpeed)*Injuries.speed();
+    GetCharacterMovement()->MaxWalkSpeed = bDevSpeedActive ? DevWalkSpeed : NormalSpeed*Pharmacology.mobility(Injuries.speed());
+    GetCharacterMovement()->MaxWalkSpeedCrouched=(Stance==EStance::Prone ? ProneSpeed : CrouchSpeed)*Pharmacology.mobility(Injuries.speed());
     if (Damage > 0)
     {
         TakeSurvivalDamage(Damage);
@@ -2786,6 +2816,9 @@ bool ASurvivalCharacter::CanUseItem(ESurvivalItem Item, bool bFromBelt) const
     {
         return false;
     }
+    if (Consuming!=ESurvivalItem::None) return false;
+    if (IsPharmaceuticalOrRecreational(Item))
+        return !Pharmacology.active(static_cast<SurvivalPharma::Effect>(int(Item)-int(ESurvivalItem::Epinephrine)));
     auto Preview=Injuries;
     if (ApplyCare(Preview,Item)) return true;
     if (ASurvivalStation::IsKit(Item)) return bFromBelt && !bInventoryOpen && !bFieldRequestPending && !HasOpenContainer();
@@ -2826,6 +2859,12 @@ void ASurvivalCharacter::UseItem(ESurvivalItem Item, int32 BeltSlot)
         return;
     }
     if (bFromBelt && --Toolbelt[BeltSlot].Count == 0) Toolbelt[BeltSlot] = {};
+    if (IsPharmaceuticalOrRecreational(Item))
+    {
+        ChangeItemCount(Item,-1);
+        BeginConsumption(Item);
+        return;
+    }
     ApplyCare(Injuries,Item);
     switch (Item)
     {
@@ -3767,6 +3806,8 @@ void ASurvivalCharacter::RefreshViewmodelGear(USkeletalMeshComponent* Viewmodel)
 void ASurvivalCharacter::ShowWeaponPortrait(bool bWeapon, bool bCharacter)
 {
     bCharacterPortrait = bInventoryOpen && bCharacter;
+    if (!bCharacterPortrait)
+        for (auto* Pin : WoundPins) if (Pin) Pin->SetVisibility(false);
     const bool bCapture = bInventoryOpen && (bWeapon || bCharacterPortrait);
     PortraitCapture->bCaptureEveryFrame = bCapture;
     GetMesh()->SetOwnerNoSee(!bThirdPerson && !bCharacterPortrait);
@@ -3781,6 +3822,7 @@ void ASurvivalCharacter::ShowWeaponPortrait(bool bWeapon, bool bCharacter)
         PortraitCapture->TextureTarget = PortraitTexture;
     }
     PortraitCapture->ClearShowOnlyComponents();
+    for (auto* Pin : WoundPins) if (bCharacterPortrait && Pin) PortraitCapture->ShowOnlyComponent(Pin);
     FVector Focus = GetMesh()->Bounds.Origin;
     double Distance = 225;
     const int32 Id = GetWeaponId(InspectedWeapon);
@@ -3820,7 +3862,7 @@ void ASurvivalCharacter::RotateCharacterPortrait(float Degrees)
 
 bool ASurvivalCharacter::CanQuickSlot(ESurvivalItem Item)
 {
-    return IsWeaponItem(Item) || IsModernTool(Item) || ASurvivalStation::IsKit(Item) || Item == ESurvivalItem::Hammer
+    return IsPharmaceuticalOrRecreational(Item) || IsWeaponItem(Item) || IsModernTool(Item) || ASurvivalStation::IsKit(Item) || Item == ESurvivalItem::Hammer
         || Item == ESurvivalItem::StoneAxe || Item == ESurvivalItem::StoneSpear || Item == ESurvivalItem::StrainedWater
         || Item == ESurvivalItem::RawWater || Item == ESurvivalItem::GrilledMeal || Item == ESurvivalItem::OvenMeal || Item == ESurvivalItem::Food
         || Item == ESurvivalItem::Water || Item == ESurvivalItem::EmptyBottle
@@ -4400,7 +4442,7 @@ void ASurvivalCharacter::RefreshPrimitiveTool()
     }
     PrimitiveHandle->SetOnlyOwnerSee(!IsModernTool(Item));
     const bool bTool = IsModernTool(Item) || Item == ESurvivalItem::Hammer || Item == ESurvivalItem::StoneAxe || Item == ESurvivalItem::StoneSpear;
-    const bool bShow = !MountedBike && bTool && !bInventoryOpen && !bBuildMode && HealthPoints > 0;
+    const bool bShow = Consuming==ESurvivalItem::None && !MountedBike && bTool && !bInventoryOpen && !bBuildMode && HealthPoints > 0;
     const bool bShowChain = bShow && Item == ESurvivalItem::Chainsaw;
     UpperChain->SetVisibility(bShowChain);
     LowerChain->SetVisibility(bShowChain);

@@ -459,6 +459,23 @@ def import_characters():
         SOURCE / "Enemy" / "zombie_rigged__animated.glb", generated / "StationZombie.glb", "prepare_zombie_glb")
 
 
+def import_consumables():
+    folder = SOURCE / "Consumables"
+    dest = ART + "/Consumables"
+    for mesh in sorted(folder.glob("*.glb")):
+        if mesh.stem != "UseActions":
+            import_asset(mesh, dest + "/" + mesh.stem, unreal.StaticMesh, refresh_if_source_changed=True)
+    for icon in sorted(folder.glob("Icon*.png")):
+        import_asset(icon, dest + "/Icons", unreal.Texture2D, refresh_if_source_changed=True)
+    actions = dest + "/UseActions"
+    import_skeletal_pack(actions, ("UseBody", "Sip", "Smoke", "Swallow", "Inject"), folder / "UseActions.glb")
+    assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
+    body = assets.load_asset(PLAYER + "/SK_Survivor").get_editor_property("skeleton")
+    source = assets.load_asset(actions + "/UseBody").get_editor_property("skeleton")
+    body.add_compatible_skeleton(source)
+    assets.save_loaded_asset(body)
+
+
 def import_interface():
     tools = ("Pick", "Hatchet", "FireAxe", "Shovel", "Chainsaw")
     output = TOOLS.parent / "Saved" / "GeneratedArt" / "FieldTools"
@@ -535,7 +552,7 @@ def prepare(force_structures=False, force_biomes=False):
         equipment_art.prepare()
     for label, action in (("vehicles", import_vehicles), ("viewmodel cloth", import_viewmodel_cloth),
                           ("sidearm", import_sidearm), ("rifle", import_rifle), ("arsenal", import_arsenal), ("bows and knife", import_archery),
-                          ("characters", import_characters), ("interface", import_interface)):
+                          ("characters", import_characters), ("consumables", import_consumables), ("interface", import_interface)):
         unreal.log(f"Crossroads: importing {label}.")
         try:
             action()

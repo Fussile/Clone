@@ -1378,7 +1378,7 @@ void SSurvivalInventoryMenu::Construct(const FArguments& Args)
                             .Visibility_Lambda([ModifyOpen]{ return ModifyOpen() ? EVisibility::Visible : EVisibility::Collapsed; })
                             [ModifyPanel]]
                         + SHorizontalBox::Slot().AutoWidth()
-                        [SNew(SBox).WidthOverride(150).Padding(8).Visibility_Lambda([this]{return Page == EPage::Gear ? EVisibility::Visible : EVisibility::Collapsed;})[Profile]]
+                        [SNew(SBox).WidthOverride(150).Padding(8).Visibility_Lambda([this]{return Page == EPage::Gear ? EVisibility::Visible : EVisibility::Collapsed;})[SNew(SScrollBox)+SScrollBox::Slot()[Profile]]]
                     ]
                 ]
             ]

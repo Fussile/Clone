@@ -126,13 +126,15 @@ void ASurvivalCharacter::UpdateFear(float DeltaSeconds)
     }
     FearState.Advance(Elapsed, Threat, StressLoad, Fatigue, Shots, Targets,
         Now - LastEnemyStrike <= CombatWindow, Now - LastCrowdSeen <= CombatWindow);
+    if (Pharmacology.active(SurvivalPharma::Effect::Cigarettes))
+        FearState.Value=FMath::Max(0.f,FearState.Value-.35f*Elapsed);
     FearPercent = FMath::RoundToInt(FearState.Value);
 }
 
 FRotator ASurvivalCharacter::WeaponSway() const
 {
     const auto Held = GetHotbarItem(ActiveHotbarSlot);
-    const float Scale = SurvivalFear::Handling(FearPercent);
+    const float Scale = SurvivalFear::Handling(FearPercent)+Pharmacology.handlingPenalty();
     if (Scale <= 0.f || HealthPoints <= 0 || bBuildMode || bInventoryOpen || FitModel != INDEX_NONE ||
         (!IsWeaponItem(Held) && !IsModernTool(Held) && Held != ESurvivalItem::StoneSpear && Held != ESurvivalItem::StoneAxe))
         return FRotator::ZeroRotator;
