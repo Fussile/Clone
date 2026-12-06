@@ -23,9 +23,27 @@ inline double FallRisk(int damage)
 {
     return std::clamp((damage-1.)/(MaxHealth-1.),0.,1.);
 }
+enum class Site { Head, Chest, Abdomen, LeftArm, RightArm, LeftLeg, RightLeg, Count };
+constexpr int SiteCount=static_cast<int>(Site::Count);
+inline Site hitSite(Zone zone,bool right)
+{
+    if (zone==Zone::Arm) return right ? Site::RightArm : Site::LeftArm;
+    if (zone==Zone::Leg) return right ? Site::RightLeg : Site::LeftLeg;
+    return static_cast<Site>(zone);
+}
 struct State
 {
     std::array<float,Count> seconds{};
+    std::array<std::array<float,Count>,SiteCount> wounds{};
+    void wound(Condition c,float duration,Site site)
+    {
+        give(c,duration);
+        if (has(c) && c!=Condition::Shock && c!=Condition::Infection)
+        {
+            auto& timer=wounds[int(site)][int(c)];
+            timer=std::max(timer,duration);
+        }
+    }
     int support = 0;
     int armSupport = 0;
     float blood = 100.f, lungDelay = 0.f, strain = 0.f, damageDebt = 0.f;
@@ -38,16 +56,18 @@ struct State
         if (c==Condition::Fracture)
         {
             time(Condition::Sprain)=0;
+            for (auto& site:wounds) site[int(Condition::Sprain)]=0;
             support=0;
         }
         time(c)=std::max(time(c),duration);
     }
-    void land(int damage, double injuryRoll, double breakRoll)
+    void land(int damage, double injuryRoll, double breakRoll,bool right=false)
     {
         const double risk=FallRisk(damage);
         if (damage>=MaxHealth || injuryRoll>=risk) return;
-        if (breakRoll<risk) give(Condition::Fracture,720);
-        else give(Condition::Sprain,300);
+        const auto site=hitSite(Zone::Leg,right);
+        if (breakRoll<risk) wound(Condition::Fracture,720,site);
+        else wound(Condition::Sprain,300,site);
     }
     float speed() const
     {
@@ -70,7 +90,7 @@ struct State
             return true;
         }
         bool changed=false;
-        auto clear=[&](C c){ if (has(c)) { time(c)=0; changed=true; } };
+        auto clear=[&](C c){ if (has(c)) { time(c)=0; for (auto& site:wounds) site[int(c)]=0; changed=true; } };
         if (care==Care::Antibiotics) clear(C::Infection);
         if (care==Care::Bandage || care==Care::Dressing || care==Care::TraumaKit) clear(C::Bleeding);
         if (care==Care::Dressing || care==Care::TraumaKit) { clear(C::Cut); clear(C::Contusion); }
@@ -83,9 +103,10 @@ struct State
         return changed;
     }
     template<class Roll>
-    int strike(Source weapon, Zone zone, Protection armor, int damage, float threat, Roll roll)
+    int strike(Source weapon, Zone zone, Protection armor, int damage, float threat, Roll roll,bool right=false)
     {
         using C=Condition;
+        const auto inflict=[&](C c,float duration){wound(c,duration,hitSite(zone,right));};
         bool bullet=weapon==Source::Handgun || weapon==Source::Rifle;
         bool stopped=bullet && (armor==Protection::Plate || (armor==Protection::Soft && weapon==Source::Handgun));
         float exposure=1.f;
@@ -94,26 +115,26 @@ struct State
         auto chance=[&](float p){return roll()<std::clamp(p*exposure,0.f,1.f);};
         if (weapon==Source::Zombie)
         {
-            if (chance(.13f*threat)) give(C::Bleeding,90);
-            if (chance(.08f*threat)) give(C::Infection,720);
-            if (chance(.22f*threat)) give(C::Contusion,120);
+            if (chance(.13f*threat)) inflict(C::Bleeding,90);
+            if (chance(.08f*threat)) inflict(C::Infection,720);
+            if (chance(.22f*threat)) inflict(C::Contusion,120);
             if ((zone==Zone::Leg || zone==Zone::Arm) && chance(.09f*threat))
-                give(zone==Zone::Leg ? C::Fracture : C::ArmFracture,720);
+                inflict(zone==Zone::Leg ? C::Fracture : C::ArmFracture,720);
         }
         else if (weapon==Source::Blunt || stopped)
         {
-            if (chance(.62f) || stopped) give(C::Contusion,120);
-            if (zone==Zone::Head && chance(.4f)) give(C::Concussion,240);
+            if (chance(.62f) || stopped) inflict(C::Contusion,120);
+            if (zone==Zone::Head && chance(.4f)) inflict(C::Concussion,240);
             if ((zone==Zone::Leg || zone==Zone::Arm) && chance(.24f))
-                give(zone==Zone::Leg ? C::Fracture : C::ArmFracture,720);
+                inflict(zone==Zone::Leg ? C::Fracture : C::ArmFracture,720);
         }
         else
         {
-            if (chance(bullet ? .97f : .80f)) give(C::Bleeding,120);
-            if (chance(.48f)) give(C::Cut,210);
-            if ((zone==Zone::Chest || zone==Zone::Abdomen) && chance(.25f)) give(C::InternalBleed,240);
-            if (bullet && chance(.20f)) give(C::Shock,100);
-            if (bullet && zone==Zone::Chest && chance(.30f)) give(C::Lung,180);
+            if (chance(bullet ? .97f : .80f)) inflict(C::Bleeding,120);
+            if (chance(.48f)) inflict(C::Cut,210);
+            if ((zone==Zone::Chest || zone==Zone::Abdomen) && chance(.25f)) inflict(C::InternalBleed,240);
+            if (bullet && chance(.20f)) inflict(C::Shock,100);
+            if (bullet && zone==Zone::Chest && chance(.30f)) inflict(C::Lung,180);
         }
         return std::max(1,static_cast<int>(std::round(damage*(stopped ? .30f : exposure)*(zone==Zone::Head ? 1.2f : 1.f))));
     }
@@ -135,7 +156,11 @@ struct State
                 strain-=8;
                 if (roll()<(support==1 ? .04 : .16))
                 {
-                    if (has(C::Sprain)) give(C::Fracture,720);
+                    if (has(C::Sprain))
+                    {
+                        const auto side=wounds[int(Site::RightLeg)][int(C::Sprain)]>0 ? Site::RightLeg : Site::LeftLeg;
+                        wound(C::Fracture,720,side);
+                    }
                     else { time(C::Fracture)=std::min(900.f,time(C::Fracture)+15.f); damageDebt+=1; }
                 }
             }
@@ -147,6 +172,7 @@ struct State
             if (i==int(C::ArmFracture)) rate=1.f+.6f*armSupport;
             if (leg && sprinting) rate=0;
             seconds[i]=std::max(0.f,seconds[i]-dt*rate);
+            for (auto& site:wounds) site[i]=std::min(seconds[i],std::max(0.f,site[i]-dt*rate));
         }
         if (!has(C::Sprain)&&!has(C::Fracture)) {support=0; strain=0;}
         if (!has(C::ArmFracture)) armSupport=0;

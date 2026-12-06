@@ -7,11 +7,13 @@
 #include "SurvivalVitals.h"
 #include "SurvivalFear.h"
 #include "SurvivalInjuries.h"
+#include "SurvivalPharmacology.h"
 #include "SurvivalProgression.h"
 #include "SurvivalHordePressure.h"
 #include "SurvivalSupplyCrate.h"
 #include "SurvivalCharacter.generated.h"
 
+class UTextRenderComponent;
 class ASurvivalPower;
 class ASurvivalBicycle;
 class ASurvivalStation;
@@ -627,6 +629,17 @@ private:
     FVector ViewmodelHip = FVector::ZeroVector;
     FVector ViewmodelAim = FVector::ZeroVector;
     SurvivalInjury::State Injuries;
+    SurvivalPharma::State Pharmacology;
+    ESurvivalItem Consuming=ESurvivalItem::None;
+    float UseElapsed=0;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> ConsumptionProp;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> ConsumptionHand;
+    UPROPERTY() TArray<TObjectPtr<UTextRenderComponent>> WoundPins;
+    UPROPERTY() TObjectPtr<UAnimSequence> ConsumptionClip;
+    void BeginConsumption(ESurvivalItem Item);
+    void UpdateConsumption(float Dt);
+    void UpdateWoundPins();
+    void AppendPharmaceuticalStatus(TArray<FString>& Lines) const;
     double FallPeak = 0;
     int32 HealthPoints = SurvivalInjury::MaxHealth;
     double HitMarkerUntil = -1.0;

@@ -40,6 +40,8 @@ private:
     TArray<TObjectPtr<UTexture2D>> ItemIcons;
 
     UPROPERTY(Transient)
+    TMap<uint8,TObjectPtr<UTexture2D>> ConsumableIcons;
+    UPROPERTY(Transient)
     TObjectPtr<UTexture2D> ItemAtlas;
     UPROPERTY(Transient)
     TObjectPtr<UTexture2D> WorkshopAtlas;

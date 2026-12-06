@@ -128,6 +128,7 @@ constexpr FItemValue Values[] = {
     {EItem::ExtendedTube, 32, 0}, {EItem::PumpActionKit, 38, 0},
     {EItem::Benzine, 12, 0}, {EItem::PedalAssist, 68, 0}, {EItem::ElectricDrive, 92, 0},
     {EItem::Splint, 14, 0}, {EItem::Cast, 38, 0}, {EItem::Antibiotics, 32, 0}, {EItem::TraumaKit, 55, 0},
+    {EItem::Epinephrine, 34, 0}, {EItem::Amphetamines, 28, 0}, {EItem::Vicodin, 32, 0}, {EItem::EnergyDrink, 12, 0}, {EItem::Cigarettes, 8, 0}, {EItem::Beer, 10, 0},
 };
 static_assert(UE_ARRAY_COUNT(Values) == static_cast<int32>(EItem::Count));
 static_assert([]{
@@ -144,6 +145,7 @@ struct FPoolEntry
 };
 
 constexpr FPoolEntry General[] = {
+    {EItem::Cigarettes,8}, {EItem::EnergyDrink,4}, {EItem::Beer,4},
     {EItem::Food, 24, 3}, {EItem::Water, 23, 3}, {EItem::Cloth, 16, 10},
     {EItem::EmptyBottle, 9, 2}, {EItem::Plastic, 6, 3}, {EItem::Bandage, 8, 2},
     {EItem::Knife, 7}, {EItem::WoodenBow, 5}, {EItem::CompoundBow, 2}, {EItem::Crossbow, 2},
@@ -152,6 +154,7 @@ constexpr FPoolEntry General[] = {
     {EItem::None, 8}, {EItem::ScavengerNotes, 3}
 };
 constexpr FPoolEntry Food[] = {
+    {EItem::EnergyDrink,10}, {EItem::Beer,9},
     {EItem::EmptyBottle, 12, 3},
     {EItem::Food, 45, 5}, {EItem::Water, 40, 5}, {EItem::Cloth, 8, 7}
 };
@@ -166,6 +169,7 @@ constexpr FPoolEntry Building[] = {
     {EItem::TimberDoor, 9, 3}, {EItem::BuilderGuide, 4}
 };
 constexpr FPoolEntry Medical[] = {
+    {EItem::Epinephrine,5}, {EItem::Amphetamines,5}, {EItem::Vicodin,6},
     {EItem::Splint,12}, {EItem::Cast,7}, {EItem::Antibiotics,10}, {EItem::TraumaKit,6}, {EItem::Bandage, 36, 4}, {EItem::FieldDressing, 16, 3}, {EItem::Water, 14, 4},
     {EItem::Cloth, 12, 12}, {EItem::DressingSchematic, 4}
 };
