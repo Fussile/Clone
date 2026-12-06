@@ -32,6 +32,11 @@ void ASurvivalSupplyCrate::BeginPlay()
     Super::BeginPlay();
     if (IsPlayerStorage()) RefreshStorageModel();
     if (bDropped || IsPlayerStorage()) return;
+    // Resource parcels in existing maps predate the salvage property.
+    const FString Parcel = GetLootId().ToString();
+    if (Parcel.StartsWith(TEXT("CrossroadsForage_")))
+        Salvage = Parcel.EndsWith(TEXT("_stone")) ? ESurvivalSalvage::Geode : ESurvivalSalvage::Wood;
+
     const UStaticMesh* CrateAsset = Mesh->GetStaticMesh();
     if ((bContainsSidearm || bContainsRifle) && CrateAsset &&
         CrateAsset->GetPathName() == TEXT("/Engine/BasicShapes/Cube.Cube"))
@@ -148,15 +153,6 @@ FSurvivalLoot ASurvivalSupplyCrate::GetAuthoredLoot() const
         Loot.Items.Food = FMath::Max(0, FoodAmount);
         Loot.Items.Water = FMath::Max(0, WaterAmount);
         Loot.Items.Cloth = FMath::Max(0, ClothAmount);
-        // Existing baked forage actors already have stable parcel IDs. Ore follows the parcel across loot cycles.
-        const FString SourceId = GetLootId().ToString();
-        if (SourceId.StartsWith(TEXT("CrossroadsForage_")) && SourceId.EndsWith(TEXT("_wood")))
-            Loot.Items.WorkshopStacks[WorkshopIndex(ESurvivalItem::PlantFiber)] = 5;
-        if (SourceId.StartsWith(TEXT("CrossroadsForage_")) && SourceId.EndsWith(TEXT("_stone")))
-        {
-            const auto Ore = FCrc::StrCrc32(*SourceId) % 2 ? ESurvivalItem::IronOre : ESurvivalItem::CopperOre;
-            Loot.Items.WorkshopStacks[WorkshopIndex(Ore)] = 4;
-        }
     }
     Loot.Items.BuilderGuides = FMath::Max(0, BuilderGuideAmount);
     Loot.Items.ScavengerNotes = FMath::Max(0, ScavengerNotesAmount);
@@ -297,7 +293,7 @@ void ASurvivalSupplyCrate::PopulateSlots(const FSurvivalLoot& Loot)
 
 bool ASurvivalSupplyCrate::FinishSearch(int32 GameStage)
 {
-    if (!bSearchable || !HasAuthority() || !bWorldPresent || bWasSearched) return false;
+    if (!IsSearchable() || !HasAuthority() || !bWorldPresent || bWasSearched) return false;
     FRandomStream Random(LootSeed);
     Random.RandRange(1, 100); // Match the occupancy draw at the start of this loot cycle.
     PopulateSlots(GetAuthoredLoot());
@@ -331,6 +327,11 @@ void ASurvivalSupplyCrate::SetLootCycle(int32 Seed, const FSurvivalScavengeState
     const bool bOccupied = Random.RandRange(1, 100) <= SpawnChancePercent;
     State = Previous ? *Previous : FSurvivalScavengeState{};
     if (!Previous) State.Health = MaxHealth;
+    if (!IsSearchable())
+    {
+        State.Slots.Reset();
+        State.bSearched = false;
+    }
     bWorldPresent = bOccupied && State.Health > 0.0f;
     bWasSearched = State.bSearched;
     bLootAvailable = State.Slots.ContainsByPredicate([](const auto& Slot){ return !Slot.IsEmpty(); });
@@ -461,6 +462,38 @@ TArray<FSurvivalLootSlot> ASurvivalSupplyCrate::TakeLoot(const TArray<int32>& In
     return Taken;
 }
 
+FSurvivalLoot ASurvivalSupplyCrate::GetBreakdown() const
+{
+    FSurvivalLoot Loot;
+    switch (Salvage)
+    {
+    case ESurvivalSalvage::Wood:
+        Loot.Materials.Timber = 2;
+        if (GetLootId().ToString().StartsWith(TEXT("CrossroadsForage_")))
+            *Loot.StackCount(ESurvivalItem::PlantFiber) = 1;
+        break;
+    case ESurvivalSalvage::Masonry: Loot.Materials.Stone = 2; break;
+    case ESurvivalSalvage::Geode:
+    {
+        Loot.Materials.Stone = 1;
+        const auto Ore = FCrc::StrCrc32(*GetLootId().ToString()) % 2 ? ESurvivalItem::IronOre : ESurvivalItem::CopperOre;
+        *Loot.StackCount(Ore) = 1;
+        break;
+    }
+    case ESurvivalSalvage::Trash:
+        *Loot.StackCount(ESurvivalItem::Plastic) = 2;
+        *Loot.StackCount(ESurvivalItem::ScrapIron) = 1;
+        break;
+    case ESurvivalSalvage::Machinery:
+        *Loot.StackCount(ESurvivalItem::MachineSpring) = 1;
+        *Loot.StackCount(ESurvivalItem::ScrapIron) = 2;
+        break;
+    case ESurvivalSalvage::Metal: *Loot.StackCount(ESurvivalItem::ScrapIron) = 1; break;
+    default: break;
+    }
+    return Loot;
+}
+
 float ASurvivalSupplyCrate::TakeDamage(float Damage, const FDamageEvent&, AController*, AActor*)
 {
     if (!HasAuthority() || !bWorldPresent || !FMath::IsFinite(Damage) || Damage <= 0.0f)
@@ -475,6 +508,13 @@ float ASurvivalSupplyCrate::TakeDamage(float Damage, const FDamageEvent&, AContr
         ++LootRevision;
         bWorldPresent = bLootAvailable = false;
         OnRep_WorldPresence();
+        if (Salvage != ESurvivalSalvage::None)
+        {
+            FVector Base = Mesh->Bounds.Origin;
+            Base.Z += 14.f - Mesh->Bounds.BoxExtent.Z;
+            SpawnDrop(GetWorld(), FTransform(FQuat::Identity, Base, FVector(.3,.3,.24)),
+                GetBreakdown(), nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+        }
     }
     if (IsPlayerStorage())
     {
@@ -497,8 +537,14 @@ bool ASurvivalSupplyCrate::Drop(ACharacter& Owner, const FSurvivalLoot& Loot)
         !World->LineTraceSingleByChannel(Hit, Ahead, Ahead - FVector(0,0,250), ECC_Visibility, Query))
         return false;
     const FTransform Pose(FQuat::Identity, Hit.ImpactPoint + FVector(0,0,12), FVector(.3,.3,.24));
-    auto* Crate = World->SpawnActorDeferred<ASurvivalSupplyCrate>(StaticClass(), Pose, nullptr, &Owner,
-        ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding);
+    return SpawnDrop(World, Pose, Loot, &Owner, ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding);
+}
+
+bool ASurvivalSupplyCrate::SpawnDrop(UWorld* World, const FTransform& Pose, const FSurvivalLoot& Loot,
+    APawn* InstigatorPawn, ESpawnActorCollisionHandlingMethod CollisionHandling)
+{
+    auto* Crate = World->SpawnActorDeferred<ASurvivalSupplyCrate>(StaticClass(), Pose, nullptr,
+        InstigatorPawn, CollisionHandling);
     if (!Crate) return false;
     Crate->bDropped = true;
     Crate->LootProfile = ESurvivalLootProfile::Dropped;

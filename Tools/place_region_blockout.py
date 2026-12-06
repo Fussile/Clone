@@ -279,8 +279,22 @@ def place():
         if old and isinstance(old, unreal.StaticMeshActor):
             remove_generated(key)
 
+        searchable = label in {"Floor safe", "Document safe", "Kitchen refrigerator"}
+        name = label.lower()
+        salvage = "METAL"
+        if any(word in name for word in ("trash", "waste bin", "garbage")):
+            salvage = "TRASH"
+        elif any(word in name for word in ("machinery", "lathe", "pump", "generator", "forklift", "switchgear")):
+            salvage = "MACHINERY"
+        elif any(word in name for word in ("timber", "boarded", "pallet", "wooden", "cargo crate", "crated cargo", "dresser")):
+            salvage = "WOOD"
+        elif "masonry" in name:
+            salvage = "MASONRY"
+
         def setup(actor):
             configure(actor)
+            actor.set_editor_property("searchable", searchable)
+            actor.set_editor_property("salvage", getattr(unreal.SurvivalSalvage, "NONE" if searchable else salvage))
             actor.set_editor_property("max_health", health)
             actor.set_editor_property("loot_name", label.lower())
             actor.set_editor_property("loot_profile", getattr(unreal.SurvivalLootProfile, profile))
@@ -369,7 +383,8 @@ def place():
         unreal.log(f"Crossroads selected {len(city_panels)} City Sample wall modules.")
     unpowered = local_art["dark_materials"](prepare_art, style_materials)
     panel_materials = {}
-    factory = local_art["factory_props"](local_art["pack_meshes"](root, "OvergrownFactoryENV"))
+    factory_variants = {}
+    factory = local_art["factory_props"](local_art["pack_meshes"](root, "OvergrownFactoryENV"), factory_variants)
     unreal.log("Crossroads Overgrown Factory meshes: " +
                (", ".join(f"{role}={mesh.get_name()}" for role, mesh in factory.items()) or "none"))
 
@@ -854,7 +869,11 @@ def place():
                   "Records and supplies", "Mixed supplies")
         randomizer = random.Random(f"{plan['seed']}:{key}")
         types = randomizer.choices(range(len(profiles)), weights=weights, k=len(positions))
+        selected = randomizer.randrange(len(positions)) if positions else None
         for index, ((dx, dy), kind) in enumerate(zip(positions, types, strict=True)):
+            if index != selected:
+                remove_generated(f"{key}_loot_{index}")
+                continue
             cache(f"{key}_loot_{index}", labels[kind], x+dx, y+dy, floor,
                   profile=profiles[kind], chance=chance)
 
@@ -1146,8 +1165,7 @@ def place():
     def furnishing(key, label, mesh_name, x, y, floor, size, yaw):
         def configure(actor):
             fitted_mesh(actor, interior_meshes[mesh_name], size, yaw, align_long_axis=True)
-        spawn(unreal.StaticMeshActor, key, label, x, y, floor+size[2]/2, configure,
-              relocate=True, reconfigure=True)
+        prop_kind(key, label, 80, "BUILDING", x, y, floor+size[2]/2, configure)
 
     def dress_industrial(key, x, y, floor, width, depth, warehouse=False, bridge_side=None):
         if warehouse:
@@ -1169,11 +1187,11 @@ def place():
                 if machine:
                     def fit_machine(actor):
                         fitted_mesh(actor, machine, (3.2,1.65,2.15), 90, align_long_axis=True)
-                    spawn(unreal.StaticMeshActor, f"{key}_machine_{side}", "Workshop machinery",
-                          px, py, floor+1.075, fit_machine, relocate=True, reconfigure=True)
+                    prop_kind(f"{key}_machine_{side}", "Workshop machinery", 180, "BUILDING",
+                              px, py, floor+1.075, fit_machine)
                 else:
                     district_mesh(f"{key}_machine_{side}", "Electrical switchgear", "SubstationSwitchgear",
-                                  px, py, floor, (3.2,1.65,2.15), yaw=90)
+                                  px, py, floor, (3.2,1.65,2.15), yaw=90, health=180)
             for index, (kind, dx, dy, dims) in enumerate((
                 ("drum",7,12,(.65,.65,.94)), ("drum",7.8,12.2,(.65,.65,.94)),
                 ("drum",7.3,13,(.65,.65,.94)), ("debris",12,14,(2.3,1.2,.27)),
@@ -1184,11 +1202,72 @@ def place():
                         comp = fitted_mesh(actor,factory[kind],dims,index*31,align_long_axis=True)
                         if kind in {"spill","debris"}:
                             comp.set_collision_profile_name("NoCollision")
-                    spawn(unreal.StaticMeshActor,f"{key}_detail_{index}",kind.title(),x+dx,y+dy,
-                          floor+.035+dims[2]/2,detail,relocate=True,reconfigure=True)
+                    pos = (x+dx, y+dy, floor+.035+dims[2]/2)
+                    if kind == "drum":
+                        prop_kind(f"{key}_detail_{index}", "Industrial drum", 65, "BUILDING", *pos, detail)
+                    else:
+                        spawn(unreal.StaticMeshActor,f"{key}_detail_{index}",kind.title(),*pos,
+                              detail,relocate=True,reconfigure=True)
             cache(key+"_service_parts", "Repair parts", x+width*.18, y+depth*.35,
                   floor, profile="BUILDING")
         desired = set()
+        if bridge_side is not None:
+            rng = random.Random(key + "_factory_dressing")
+
+            def place_pack_piece(slot, role, label, dx, dy, height=0, yaw=0, scenic=False):
+                choices = factory_variants.get(role)
+                if not choices:
+                    return
+                mesh = rng.choice(choices)
+                extent = mesh.get_bounding_box().max - mesh.get_bounding_box().min
+                dims = (max(extent.x, extent.y)/100, min(extent.x, extent.y)/100, extent.z/100)
+                tag = f"{key}_fab_{slot}"
+                desired.add(tag)
+                def fit(actor):
+                    comp = fitted_mesh(actor, mesh, dims, yaw, align_long_axis=True)
+                    if scenic:
+                        comp.set_collision_profile_name("NoCollision")
+                position = (x+dx, y+dy, floor+height+dims[2]/2)
+                if scenic:
+                    spawn(unreal.StaticMeshActor, tag, label, *position, fit, relocate=True, reconfigure=True)
+                else:
+                    prop_kind(tag, label, 160 if role in {"machine","truck"} else 60, "BUILDING", *position, fit)
+
+            # Exposed portal frames break up the hall volume and support the roof.
+            for frame in range(4):
+                line = y + (frame - 1.5) * depth / 4
+                for side in (-1, 1):
+                    box(f"{key}_column_{frame}_{side}", "Steel portal column",
+                        x + side*(width/2-.45), line, floor, .38, .44, 7.84,
+                        material=style_materials["dark_trim"])
+                box(f"{key}_girder_{frame}", "Roof girder", x, line, floor+7.84,
+                    width-.5, .42, .48, material=style_materials["dark_trim"])
+
+            # Receiving follows the loading door. The middle aisle and bridge ramp stay open.
+            place_pack_piece("delivery", "truck", "Delivery truck", -10, -depth/2-6, yaw=15)
+            place_pack_piece("dock_canopy", "awning", "Dock awning", 0, -depth/2-1, 4.6, scenic=True)
+            place_pack_piece("handtruck", "jack", "Pallet jack", -5, -depth/2+2, yaw=66)
+            place_pack_piece("dock_bin", "bin", "Trash can", 6, -depth/2-1)
+            place_pack_piece("vent", "ac", "Ventilation unit", -8, depth/2-1, 4.2, scenic=True)
+            for i in range(3):
+                place_pack_piece(f"cone_{i}", "cone", "Dock traffic cone", 4+i*.85, -depth/2-2, yaw=i*19)
+            for bay, dy in enumerate((-13, -6, 1)):
+                dx = -bridge_side * 12
+                machining = bridge_side == 1
+                role = "machine" if machining else "crate"
+                place_pack_piece(f"bay_{bay}", role, "Workshop machinery" if machining else "Wooden freight crate",
+                                 dx, dy, yaw=90 if machining else 0)
+                place_pack_piece(f"stock_{bay}", "drum" if machining else "pallet",
+                                 "Service drum" if machining else "Shipping pallet", dx+3, dy, yaw=15)
+            # Debris collects at wall feet and by equipment, away from the clear walking lane.
+            for side in (-1, 1):
+                for index in range(9):
+                    dx = side*rng.uniform(5.5, 15)
+                    dy = rng.choice((-15, -8, 3, 10, 15)) + rng.uniform(-.8,.8)
+                    place_pack_piece(f"litter_{side}_{index}", "debris", "Scattered factory debris",
+                                     dx, dy, .045, rng.randrange(360), scenic=True)
+                place_pack_piece(f"tires_{side}", "tire", "Discarded tire", side*14, 15, yaw=45)
+
         if "wall" in factory:
             skin = factory["wall"]
             bounds = skin.get_bounding_box()

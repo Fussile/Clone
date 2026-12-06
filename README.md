@@ -40,7 +40,7 @@ Loot rolls when the first player finishes searching a container. The **Character
 
 Item values, pools, and profile defaults are in `Source/Survival/Private/SurvivalLootBudget.cpp` and `SurvivalGear.h`. A placed crate can raise its minimum with `MinimumLootValue` and change the regional scaling with `LootDifficultyMultiplier`. Authored contents count toward the budget and duplicate limit. A second copy of a non-stackable item rolls at one-eighth weight, regardless of quality. Random loot stops at two copies per item. Precise spending depends on the available loot and grid space.
 
-Press **E** to scavenge containers and props. Destroying a prop forfeits its contents until the next refresh. Leaving and returning to a World Partition cell preserves remaining loot and slot arrangement until the shared server refresh, every three in-game days of active world time by default. Set `LootRefreshDays` in `Config/DefaultGame.ini` to change the interval.
+Press **E** to search marked supply containers, refrigerators and safes. Break environmental props for small material drops. Geodes yield stone and ore, while machinery yields scrap and a spring. Leaving and returning to a World Partition cell preserves remaining loot and slot arrangement until the shared server refresh, every three in-game days of active world time by default. Set `LootRefreshDays` in `Config/DefaultGame.ini` to change the interval.
 
 ## Building and hunting in single-player
 

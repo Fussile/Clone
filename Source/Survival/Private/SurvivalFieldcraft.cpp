@@ -382,7 +382,12 @@ void ASurvivalCharacter::ServerPrimitiveHit_Implementation(AActor* Target, FVect
     const float Damage = Modern ? FieldTool(Tool).Damage : Tool == I::StoneSpear ? 24.f : 18.f;
     const double Interval = (Modern ? FieldTool(Tool).Interval : .85) * FearRecoveryScale();
     const int32 Wood = Modern ? FieldTool(Tool).Timber : Tool == I::StoneAxe ? 4 : Tool == I::None ? 1 : 0;
-    if (Tool == I::Pick && Hit.Item != INDEX_NONE && Target->Tags.ContainsByPredicate([](FName Tag)
+    if (auto* Prop = Cast<ASurvivalSupplyCrate>(Target); Prop && !Prop->IsSearchable())
+    {
+        NextServerFieldAction = Now + Interval;
+        UGameplayStatics::ApplyDamage(Prop, Damage, GetController(), this, nullptr);
+    }
+    else if (Tool == I::Pick && Hit.Item != INDEX_NONE && Target->Tags.ContainsByPredicate([](FName Tag)
         {
             const FString Name = Tag.ToString();
             return Name.StartsWith(TEXT("CrossroadsVegetation_")) &&

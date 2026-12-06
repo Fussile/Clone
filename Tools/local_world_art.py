@@ -76,8 +76,16 @@ def dark_materials(prepare_art, palette):
     return without_emission
 
 
-def factory_props(entries):
+def factory_props(entries, variants=None):
     patterns = {
+        "crate": (r"crate|wood.*box", r"lid|decal|piece", (30, 25, 20), (240, 230, 220)),
+        "jack": (r"pallet.*jack|hand.*truck", r"wheel|handle", (75, 32, 40), (240, 130, 180)),
+        "tire": (r"tire|tyre", r"truck|forklift", (25, 12, 8), (175, 140, 140)),
+        "bin": (r"trash|garbage|waste.*bin", r"bag|decal|lid", (25, 20, 35), (200, 140, 185)),
+        "truck": (r"delivery.*truck|truck.*delivery|^sm_truck", r"wheel|door|tire|pallet|part", (325, 120, 130), (1100, 400, 520)),
+        "awning": (r"awning|canopy", r"post|pillar", (100, 50, 5), (900, 500, 240)),
+        "ac": (r"air.*cond|ac.?unit", r"pipe|fanblade", (40, 22, 30), (400, 180, 220)),
+        "cone": (r"traffic.*cone|road.*cone", r"decal", (12, 12, 20), (85, 85, 120)),
         "wall": (r"wall|facade|façade", r"corner|door|wind|roof|pill|decal|broken|hole", (170, 2, 190), (1400, 100, 900)),
         "rack": (r"shel[fv]|shelves|racks?", r"broken|decal", (65, 30, 95), (500, 210, 410)),
         "debris": (r"debris|rubble|scrap.?pile", r"wall|roof|decal", (35, 20, 3), (360, 240, 85)),
@@ -100,6 +108,8 @@ def factory_props(entries):
             size = bounds.max-bounds.min
             dims = (max(size.x, size.y), min(size.x, size.y), size.z)
             if all(lo <= value <= hi for value, lo, hi in zip(dims, minimum, maximum)):
-                selected[kind] = mesh
-                break
+                selected.setdefault(kind, mesh)
+                if variants is None or kind == "wall":
+                    break
+                variants.setdefault(kind, []).append(mesh)
     return selected

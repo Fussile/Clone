@@ -27,6 +27,12 @@ enum class ESurvivalLootProfile : uint8
     PoliceArmory
 };
 
+UENUM()
+enum class ESurvivalSalvage : uint8
+{
+    None, Metal, Wood, Masonry, Geode, Machinery, Trash
+};
+
 USTRUCT()
 struct FSurvivalLoot
 {
@@ -113,7 +119,7 @@ public:
     const TArray<FSurvivalLootSlot>& GetSlots() const { return State.Slots; }
     int32 GetLootRevision() const { return LootRevision; }
     int32 GetLootSeed() const { return LootSeed; }
-    bool IsSearchable() const { return bSearchable; }
+    bool IsSearchable() const { return bSearchable && Salvage == ESurvivalSalvage::None; }
     bool HasBeenSearched() const { return bWasSearched; }
     void InitializeStorage(ESurvivalItem Kind);
     bool IsPlayerStorage() const { return StorageKind != static_cast<uint8>(ESurvivalItem::None); }
@@ -192,6 +198,13 @@ private:
 
     UPROPERTY(EditAnywhere, Category = "Scavenging")
     bool bSearchable = true;
+
+    UPROPERTY(EditAnywhere, Category = "Scavenging")
+    ESurvivalSalvage Salvage = ESurvivalSalvage::None;
+
+    FSurvivalLoot GetBreakdown() const;
+    static bool SpawnDrop(UWorld* World, const FTransform& Pose, const FSurvivalLoot& Loot,
+        APawn* InstigatorPawn, ESpawnActorCollisionHandlingMethod CollisionHandling);
 
     UPROPERTY(ReplicatedUsing = OnRep_WorldPresence)
     bool bWorldPresent = true;

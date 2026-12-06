@@ -835,7 +835,7 @@ ASurvivalSupplyCrate* ASurvivalCharacter::FindSupplyCrate(FVector* ImpactPoint) 
 
 bool ASurvivalCharacter::CanReachLoot(const ASurvivalSupplyCrate* Crate, FVector ImpactPoint) const
 {
-    if (HealthPoints <= 0 || !IsValid(Crate) || ImpactPoint.ContainsNaN()) return false;
+    if (HealthPoints <= 0 || !IsValid(Crate) || !Crate->IsSearchable() || ImpactPoint.ContainsNaN()) return false;
 
     const FVector Eyes = FirstPersonCamera->GetComponentLocation();
     const FVector ToCrate = ImpactPoint - Eyes;
