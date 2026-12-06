@@ -12,6 +12,7 @@
 #include "GameFramework/PlayerController.h"
 #include "SurvivalBuildChunk.h"
 #include "SurvivalArsenal.h"
+#include "SurvivalWheelDirection.h"
 #include "SurvivalCharacter.h"
 #include "SurvivalWorldState.h"
 #include "SurvivalInventoryMenu.h"
@@ -281,6 +282,72 @@ void ASurvivalHUD::DrawHotbar(const ASurvivalCharacter& Character)
     DrawText(Active, FLinearColor::White, (Canvas->SizeX - LabelWidth) * 0.5f, Y - LabelHeight - 7.0f);
 }
 
+void ASurvivalHUD::DrawAmmoWheel(const ASurvivalCharacter& Character)
+{
+    using Load = SurvivalImpact::Load;
+    const auto Options = Character.GetAmmoWheelItems();
+    const int32 Selected = Character.GetAmmoWheelSelection();
+    const float Scale = FMath::Clamp(Canvas->SizeY / 900.f, .75f, 1.5f);
+    for (int32 Index = 0; Index < Options.Num(); ++Index)
+    {
+        const auto* Option = FindAmmoLoad(Options[Index]);
+        if (!Option) continue;
+        const auto Dir = SurvivalWheelDirection::Icon(Index, Options.Num());
+        const float X = Canvas->SizeX * .5f + float(Dir.X) * 53.f * Scale;
+        const float Y = Canvas->SizeY * .5f + float(Dir.Y) * 53.f * Scale;
+        const bool Available = Character.GetItemCount(Option->Item) > 0;
+        const FLinearColor Ink = Available ? FLinearColor(.94f,.88f,.73f) : FLinearColor(.47f,.48f,.45f);
+        const FLinearColor Paper(.016f,.018f,.016f,.91f);
+        const auto Box = [&](float Left, float Top, float W, float H, FLinearColor Color)
+        {
+            DrawRect(Color, X+Left*Scale, Y+Top*Scale, W*Scale, H*Scale);
+        };
+        const auto Stroke = [&](float AX, float AY, float BX, float BY)
+        {
+            DrawLine(X+AX*Scale,Y+AY*Scale,X+BX*Scale,Y+BY*Scale,Ink,2.f*Scale);
+        };
+        if (Index == Selected) Box(-19,-23,38,46,Alloy);
+        Box(-17,-21,34,42,Paper);
+        Box(-5,-1,10,6,Ink);
+        Box(-7,5,14,2,Ink);
+
+        const TCHAR* Mark = TEXT("");
+        switch (Option->Load)
+        {
+        case Load::FMJ:
+            Mark = TEXT("FMJ");
+            Stroke(-4,-1,-3,-7); Stroke(-3,-7,0,-10); Stroke(0,-10,3,-7); Stroke(3,-7,4,-1);
+            break;
+        case Load::HP:
+            Mark = TEXT("HP");
+            Stroke(-4,-1,-4,-9); Stroke(-4,-9,0,-5); Stroke(0,-5,4,-9); Stroke(4,-9,4,-1);
+            break;
+        case Load::AP: case Load::API: case Load::APIHE:
+            Mark = Option->Load == Load::AP ? TEXT("AP") : Option->Load == Load::API ? TEXT("AP-I") : TEXT("APIHE");
+            Stroke(-4,-1,0,-12); Stroke(0,-12,4,-1);
+            if (Option->Load != Load::AP) Box(-5,0,10,1.5f,Paper);
+            if (Option->Load == Load::APIHE) Box(-5,3,10,1.5f,Paper);
+            break;
+        case Load::Slug:
+            Mark = TEXT("SLUG");
+            Box(-4,-10,8,8,Ink);
+            break;
+        case Load::Buckshot:
+            Mark = TEXT("BUCK");
+            Box(-2,-12,4,4,Ink); Box(-6,-6,4,4,Ink); Box(2,-6,4,4,Ink);
+            break;
+        case Load::Incendiary:
+            Mark = TEXT("FIRE");
+            Stroke(-5,-2,-1,-9); Stroke(-1,-9,0,-5); Stroke(0,-5,4,-13); Stroke(4,-13,4,-2);
+            break;
+        }
+        float Width=0.f, Height=0.f;
+        const float TextScale = .72f * Scale;
+        GetTextSize(Mark,Width,Height,nullptr,TextScale);
+        DrawText(Mark,Ink,X-Width*.5f,Y+13.f*Scale-Height*.5f,nullptr,TextScale);
+    }
+}
+
 void ASurvivalHUD::DrawRifleScope(const ASurvivalCharacter& Character, float CenterX, float CenterY)
 {
     const float OpenBlend = Character.GetOpenSightBlend();
@@ -395,7 +462,8 @@ void ASurvivalHUD::DrawHUD()
         for (int32 I=0; I<Lines.Num(); ++I) DrawText(Lines[I],FLinearColor::White,24,Y+6+I*22);
         return;
     }
-    if (!bScoped && !Character->IsAimingSidearm() && !Character->IsInventoryOpen() && !Character->HasOpenContainer())
+    if (!Character->GetAmmoWheelItems().IsEmpty()) DrawAmmoWheel(*Character);
+    else if (!bScoped && !Character->IsAimingSidearm() && !Character->IsInventoryOpen() && !Character->HasOpenContainer())
     {
         FVector2D Dot(CenterX, CenterY);
         if (SurvivalFear::Handling(Character->GetFear()) > 0.f)

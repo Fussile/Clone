@@ -143,6 +143,7 @@ void ASurvivalCharacter::ServerDriveVehicle_Implementation(ASurvivalBicycle* Veh
 
 void ASurvivalCharacter::EndPlay(const EEndPlayReason::Type Reason)
 {
+    CancelReloadGesture();
     if (HasAuthority() && MountedBike) MountedBike->Park();
     CloseBicycleMenu();
     Super::EndPlay(Reason);

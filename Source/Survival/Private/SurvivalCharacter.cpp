@@ -281,6 +281,7 @@ void ASurvivalCharacter::Tick(float DeltaSeconds)
     UpdateAttachmentFitting();
 #endif
     BikeTick();
+    UpdateReloadGesture();
     if (IsLocallyControlled())
     {
         const bool Rifle = IsRifleSelected() && IsRifleReloading();
@@ -462,6 +463,7 @@ void ASurvivalCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
     PlayerInputComponent->BindAction(TEXT("HotbarSix"), IE_Pressed, this, &ASurvivalCharacter::HotbarSix);
     PlayerInputComponent->BindAction(TEXT("ToggleBuildMode"), IE_Pressed, this, &ASurvivalCharacter::ToggleBuildMode);
     PlayerInputComponent->BindAction(TEXT("RotatePiece"), IE_Pressed, this, &ASurvivalCharacter::RotatePiece);
+    PlayerInputComponent->BindAction(TEXT("RotatePiece"), IE_Released, this, &ASurvivalCharacter::FinishReloadGesture);
     PlayerInputComponent->BindAction(TEXT("NextPiece"), IE_Pressed, this, &ASurvivalCharacter::NextPiece);
     PlayerInputComponent->BindAction(TEXT("PreviousPiece"), IE_Pressed, this, &ASurvivalCharacter::PreviousPiece);
     PlayerInputComponent->BindAction(TEXT("AimWeapon"), IE_Pressed, this, &ASurvivalCharacter::PressAim);
@@ -970,6 +972,7 @@ void ASurvivalCharacter::ClientShowContainer_Implementation(ASurvivalSupplyCrate
 
 void ASurvivalCharacter::CloseContainer()
 {
+    CancelReloadGesture();
     if (!HasOpenContainer() && !bViewingContainer) return;
     if (!HasAuthority())
         ClientShowContainer_Implementation(nullptr, TArray<FSurvivalLootSlot>{}, 0, false);
@@ -1834,6 +1837,7 @@ bool ASurvivalCharacter::IsAimingSidearm() const
 
 void ASurvivalCharacter::PressAim()
 {
+    if (WheelMouse.IsValid()) return;
     if (!bInventoryOpen && HealthPoints > 0 && GetHotbarItem(ActiveHotbarSlot) == ESurvivalItem::Hammer)
     {
         HammerUpgrade();
@@ -2048,6 +2052,7 @@ bool ASurvivalCharacter::ShowHitMarker() const
 
 void ASurvivalCharacter::PressTrigger()
 {
+    if (WheelMouse.IsValid()) return;
     if (MountedBike) return;
     if (TriggerWeapon != INDEX_NONE) return;
     const bool bAutomaticRifle = IsRifleSelected() && ActiveAutomaticInterval() > 0.f;
@@ -2831,6 +2836,7 @@ void ASurvivalCharacter::SetInventoryOpen(bool bOpen)
 {
     FieldDrawAt = -1.;
     ReleaseTrigger();
+    if (bOpen) CancelReloadGesture();
     if (bInventoryOpen == bOpen)
     {
         return;
@@ -2983,11 +2989,7 @@ void ASurvivalCharacter::UseItem(ESurvivalItem Item, int32 BeltSlot)
     if (!CanUseItem(Item, bFromBelt)) return;
     if (FindAmmoLoad(Item))
     {
-        auto& Gun=WeaponItems[GetToolbeltWeaponId(ActiveHotbarSlot)];
-        if (Gun.Ammo) ChangeItemCount(ActiveAmmo(),Gun.Ammo);
-        Gun.Ammo=0;
-        Gun.Load=Item;
-        SyncPack();
+        SetWeaponLoad(Item);
         return;
     }
     if (ASurvivalStation::IsKit(Item))
@@ -3567,6 +3569,7 @@ void ASurvivalCharacter::ChangeItemCount(ESurvivalItem Item, int32 Delta)
 
 void ASurvivalCharacter::ToggleBuildMode()
 {
+    CancelReloadGesture();
     if (MountedBike) return;
     SetInventoryOpen(false);
     bBuildMode = HealthPoints > 0 && !bBuildMode;
@@ -3584,14 +3587,12 @@ void ASurvivalCharacter::RotatePiece()
     {
         QuarterTurns = (QuarterTurns + 1) % 4;
     }
-    else if (IsRifleSelected())
+    else if (CanChooseLoad() && GetAimCamera().GetForwardVector().Z <= -.70710678)
     {
-        ReloadRifle();
+        WheelWeaponId = GetToolbeltWeaponId(ActiveHotbarSlot);
+        WheelOpensAt = GetWorld()->GetRealTimeSeconds() + .22;
     }
-    else
-    {
-        StartReload();
-    }
+    else ReloadHeldFirearm();
 }
 
 void ASurvivalCharacter::NextPiece()
@@ -4093,6 +4094,7 @@ void ASurvivalCharacter::SelectToolbeltItem(int32 Slot)
 void ASurvivalCharacter::CancelWeaponReloadOnSwitch(int32 PreviousWeaponId)
 {
     if (PreviousWeaponId == Toolbelt[ActiveHotbarSlot].WeaponId) return;
+    CancelReloadGesture();
     FieldDrawAt = FieldActionAt = RifleShotEndsAt = -1.;
     ReleaseTrigger();
     ReloadCompleteAt = -1.0;
@@ -4542,6 +4544,7 @@ void ASurvivalCharacter::ServerActOnPlan_Implementation(ASurvivalBuildChunk* Chu
 
 void ASurvivalCharacter::OpenRegionMap()
 {
+    CancelReloadGesture();
     if (HealthPoints <= 0 || bInventoryOpen || HasOpenContainer() || BikeWidget.IsValid()) return;
     if (auto* PC = Cast<APlayerController>(GetController()))
         if (auto* HUD = Cast<ASurvivalHUD>(PC->GetHUD()))

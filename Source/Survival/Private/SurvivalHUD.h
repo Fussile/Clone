@@ -30,6 +30,7 @@ protected:
 private:
     void DrawHUD() override;
     void DrawRifleScope(const ASurvivalCharacter& Character, float CenterX, float CenterY);
+    void DrawAmmoWheel(const ASurvivalCharacter& Character);
     void DrawHotbar(const ASurvivalCharacter& Character);
     void RemoveMenuRoot();
     void RefreshMenuRoot(const TSharedPtr<SWidget>& Focus);
