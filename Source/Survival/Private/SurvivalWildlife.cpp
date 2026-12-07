@@ -2,14 +2,12 @@
 #include "SurvivalCharacter.h"
 #include "SurvivalWorldState.h"
 #include "Components/BoxComponent.h"
-#include "Components/StaticMeshComponent.h"
+#include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 
 namespace
@@ -18,7 +16,7 @@ using namespace SurvivalFauna;
 using I = ESurvivalItem;
 constexpr I Products[]{I::RawMeat,I::AnimalFat,I::Bone,I::Hide,I::Fur,I::Antler,I::Feathers,I::Snakeskin,I::InfectedTissue};
 static_assert(UE_ARRAY_COUNT(Products) == static_cast<int>(Harvest::Count));
-bool IsBird(Species Kind) { return Kind==Species::Chicken || Kind==Species::Crow || Kind==Species::Pheasant; }
+bool IsBird(Species Kind) { return Kind==Species::Rooster || Kind==Species::Dove || Kind==Species::Bluebird || Kind==Species::Pigeon; }
 
 bool FindFloor(UWorld& World, const FVector& Point, double Rise, double Drop, FHitResult& Hit, const AActor* Ignore)
 {
@@ -89,6 +87,7 @@ void ASurvivalWildlife::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ASurvivalWildlife,Kind);
     DOREPLIFETIME(ASurvivalWildlife,bDead);
+    DOREPLIFETIME(ASurvivalWildlife,bFlying);
     DOREPLIFETIME(ASurvivalWildlife,CorpseMesh);
 }
 
@@ -97,8 +96,7 @@ void ASurvivalWildlife::RefreshBody()
     using K=SurvivalFauna::Species;
     const K Type=Species();
     const auto& P=Info(Type);
-    Legs.Reset();
-    Wings.Reset();
+
     TArray<USceneComponent*> PreviousParts;
     Figure->GetChildrenComponents(false,PreviousParts);
     for (auto* PartComponent : PreviousParts) PartComponent->DestroyComponent();
@@ -106,7 +104,8 @@ void ASurvivalWildlife::RefreshBody()
     const double Depth=bDead ? FMath::Min(Size.Y,Size.Z) : Size.Z;
     Bounds->SetBoxExtent(FVector(Size.X, bDead ? FMath::Max(Size.Y,Size.Z) : Size.Y, Depth)*.5);
     Figure->SetRelativeRotation(bDead && Type!=K::Zombie ? FRotator(0,0,90) : FRotator::ZeroRotator);
-    if (Type==K::Zombie && CorpseMesh)
+    if (Type==K::Zombie && !CorpseMesh) return;
+    if (Type==K::Zombie)
     {
         auto* Body=NewObject<USkeletalMeshComponent>(this);
         AddInstanceComponent(Body);
@@ -122,50 +121,31 @@ void ASurvivalWildlife::RefreshBody()
         Body->RegisterComponent();
         return;
     }
-    UStaticMesh* Sphere=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-    const FLinearColor Coat=Type==K::Crow ? FLinearColor(.045,.05,.065) : Type==K::Bear ? FLinearColor(.14,.08,.045) :
-        Type==K::Chicken ? FLinearColor(.85,.76,.59) : Type==K::Snake ? FLinearColor(.22,.27,.12) :
-        Type==K::Cougar ? FLinearColor(.64,.43,.24) : FLinearColor(.38,.26,.17);
-    const auto Part=[&](FVector Pos,FVector Shape,FLinearColor Color,FRotator Angle=FRotator::ZeroRotator)
+    const bool Flight = bFlying && !bDead && IsBird(Type);
+    const FString Asset = FString(ANSI_TO_TCHAR(P.Asset)) + (Flight ? TEXT("Flight") : TEXT(""));
+    const FString Directory = TEXT("/Game/Art/Crossroads/Wildlife/") + Asset + TEXT("/");
+    auto* Mesh = LoadObject<USkeletalMesh>(nullptr, *(Directory + TEXT("Body.Body")));
+    auto* Move = LoadObject<UAnimSequence>(nullptr, *(Directory + TEXT("WildMove.WildMove")));
+    if (!Mesh || !Move)
     {
-        auto* PartMesh=NewObject<UStaticMeshComponent>(this);
-        AddInstanceComponent(PartMesh);
-        PartMesh->SetupAttachment(Figure);
-        PartMesh->SetStaticMesh(Sphere);
-        PartMesh->SetRelativeLocation(Pos*Size);
-        PartMesh->SetRelativeScale3D(Shape*Size/100.);
-        PartMesh->SetRelativeRotation(Angle);
-        PartMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        if (auto* Mat=PartMesh->CreateDynamicMaterialInstance(0)) Mat->SetVectorParameterValue(TEXT("Color"),Color);
-        PartMesh->RegisterComponent();
-        return PartMesh;
-    };
-    if (Type==K::Snake)
-    {
-        for (int N=0; N<6; ++N)
-            Part({-.40+N*.15,.18*FMath::Sin(N*1.55),0},{.24,N==5 ? .52 : .36,.58},Coat);
+        if (HasAuthority()) Destroy();
         return;
     }
-    const bool Bird=IsBird(Type);
-    Part({-.07,0,.01},{.75,.88,.54},Coat);
-    Part({.34,0,.23},{.28,.56,.33},Coat);
-    Part({.46,0,.20},{.17,.32,.13},Bird ? FLinearColor(.75,.52,.13) : Coat);
-    for (int Side : {-1,1})
-    {
-        Legs.Add(Part({Bird ? .02 : .21,Side*.23,-.28},{.10,.14,.43},Coat));
-        if (!Bird) Legs.Add(Part({-.29,Side*.23,-.28},{.11,.16,.44},Coat));
-        if (Bird) Wings.Add(Part({-.10,Side*.39,.03},{.56,.27,.35},Coat));
-        if (Type==K::Boar) Part({.44,Side*.15,.19},{.05,.08,.17},{.84f,.78f,.60f},FRotator(25,0,0));
-        if (!Bird) Part({.30,Side*.16,.40},{.09,.18,.19},Coat);
-        if (Type==K::Elk)
-        {
-            Part({.27,Side*.23,.48},{.05,.10,.32},{.65,.53,.38},FRotator(-25,0,Side*28));
-            Part({.23,Side*.28,.52},{.12,.08,.09},{.65,.53,.38});
-        }
-    }
-    if (Type==K::Chicken) Part({.35,0,.43},{.16,.10,.16},{.67,.06,.03});
-    if (Type==K::Cougar || Type==K::Coyote || Bird)
-        Part({-.44,0,.05},{.36,.17,.15},Coat,FRotator(-18,0,0));
+    auto* Body = NewObject<USkeletalMeshComponent>(this);
+    AddInstanceComponent(Body);
+    Body->SetupAttachment(Figure);
+    Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Body->SetSkeletalMesh(Mesh);
+    Body->RegisterComponent();
+    Body->RefreshBoneTransforms(nullptr);
+    const FVector Base = Body->GetSocketTransform(TEXT("AnimalBase"), RTS_Component).GetLocation();
+    const FVector Nose = Body->GetSocketTransform(TEXT("AnimalNose"), RTS_Component).GetLocation() - Base;
+    const FVector Up = Body->GetSocketTransform(TEXT("AnimalUp"), RTS_Component).GetLocation() - Base;
+    const FQuat Facing = FRotationMatrix::MakeFromXZ(Nose, Up).ToQuat().Inverse();
+    const double Scale = P.Length / FMath::Max(.01, Nose.Size());
+    const FVector Offset = bDead ? FVector(0,0,-Size.Z*.5) : FVector(0,0,-Bounds->GetUnscaledBoxExtent().Z);
+    Body->SetRelativeTransform(FTransform(Facing, Offset - Facing.RotateVector(Base*Scale), FVector(Scale)));
+    if (!bDead) Body->PlayAnimation(Move,true);
 }
 
 void ASurvivalWildlife::Tick(float Seconds)
@@ -199,22 +179,21 @@ void ASurvivalWildlife::Tick(float Seconds)
     const FVector Ahead=Here+Heading*(P.Speed*(Alert ? 1. : .22)*Seconds);
     FHitResult Floor;
     if (!FindFloor(*GetWorld(),Ahead,40,360,Floor,this)) { NextTurn=0; return; }
-    const double Hover=Species()==SurvivalFauna::Species::Crow && Alert ? 170. : 0.;
+    const bool Bird = IsBird(Species());
+    const double Hover = Bird && Alert ? (Species()==SurvivalFauna::Species::Rooster ? 45. : 170.) : 0.;
     const double Height=Floor.ImpactPoint.Z+P.Height*.5+2.+Hover;
-    if (FMath::Abs(Height-Here.Z)>55 && Species()!=SurvivalFauna::Species::Crow) { NextTurn=0; return; }
+    if (FMath::Abs(Height-Here.Z)>55 && !Bird) { NextTurn=0; return; }
     const FVector Target(Ahead.X,Ahead.Y,FMath::FInterpConstantTo(Here.Z,Height,Seconds,280.));
     FHitResult Block;
     SetActorLocationAndRotation(Target,Heading.Rotation(),true,&Block);
     if (Block.bBlockingHit) NextTurn=0;
-    const double Travel=FVector::Dist2D(Here,GetActorLocation());
-    StridePhase=FMath::Fmod(StridePhase+float(Travel/FMath::Max(10.,P.Length*.20)),2.f*PI);
-    const float Swing=FMath::Sin(StridePhase)*(Alert ? 28.f : 14.f);
-    for (int32 Index=0; Index<Legs.Num(); ++Index)
-        if (Legs[Index].IsValid())
-            Legs[Index]->SetRelativeRotation(FRotator(Index==0 || Index==3 ? Swing : -Swing,0,0));
-    for (int32 Index=0; Index<Wings.Num(); ++Index)
-        if (Wings[Index].IsValid())
-            Wings[Index]->SetRelativeRotation(FRotator(0,0,Hover>0 ? (Index==0 ? Swing : -Swing) : 0.f));
+    const bool Airborne = Bird && GetActorLocation().Z - Floor.ImpactPoint.Z > P.Height*.5 + 12.;
+    if (bFlying != Airborne)
+    {
+        bFlying = Airborne;
+        RefreshBody();
+        ForceNetUpdate();
+    }
 }
 
 float ASurvivalWildlife::TakeDamage(float Amount,const FDamageEvent&,AController*,AActor*)

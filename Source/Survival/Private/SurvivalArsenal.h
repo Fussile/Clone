@@ -30,6 +30,7 @@ inline constexpr FSurvivalFirearm Arsenal[] = {
     {ESurvivalItem::Rifle, TEXT("PumpShotgun"), TEXT("Pump shotgun"), 5},
 };
 
+inline constexpr int32 PythonModel = 3;
 inline constexpr int32 DesertEagleModel = 14;
 inline constexpr int32 PumpShotgunModel = 15;
 

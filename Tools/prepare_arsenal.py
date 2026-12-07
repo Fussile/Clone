@@ -1,4 +1,5 @@
 """Prepare source-branch firearm rigs and wearable weapon meshes in the editor."""
+import json
 import lzma
 import runpy
 import zipfile
@@ -50,7 +51,7 @@ def import_rig(source, directory, clips):
     animations = sorted((obj for obj in objects.values() if isinstance(obj, unreal.AnimSequence)), key=lambda obj: obj.get_path_name())
     if directory.endswith("/Unified") and (len(rigs) != 1 or len(animations) != 1):
         raise RuntimeError(f"Expected one combined rig and take in {directory}, found {len(rigs)} and {len(animations)}")
-    if directory.endswith(("/Actions", "/SightActions", "/SightedViewmodel")) and (len(rigs) != 1 or len(animations) != len(clips)):
+    if directory.endswith(("/Actions", "/SightActions", "/SurvivorGrip")) and (len(rigs) != 1 or len(animations) != len(clips)):
         raise RuntimeError(f"Expected one held rig and {len(clips)} actions in {directory}")
     if not rigs:
         raise RuntimeError(f"No skeletal mesh imported from {source.name}")
@@ -214,7 +215,7 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
 
     def rig_dir(name):
         if name in SERVICE_MODELS:
-            return f"{dest}/{name}/SightedViewmodel"
+            return f"{dest}/{name}/SurvivorGrip"
         if name in portable:
             return f"{dest}/{name}/SightActions"
         if name == "ScrapRifle":
@@ -323,6 +324,8 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
         directory = rig_dir(name)
         geometry = geometry_dir(name)
         clips = {role: "Game" + role for role in ("Idle", "Walk", "Fire", "Reload")}
+        if name == "Python357":
+            clips.update({f"Insert{i}": f"Insert{i}" for i in range(1,6)})
         if assets.does_asset_exist(geometry + "/World") and all(
                 assets.does_asset_exist(f"{directory}/{alias}") for alias in ("Rig0", "Presentation0", *clips)):
             return
@@ -331,8 +334,17 @@ def prepare(tools, source, art, import_asset, import_skeletal_pack):
         held = output / "Held.glb"
         held.write_bytes(lzma.decompress((source / "ServiceFirearms" / (name + ".xz")).read_bytes()))
         model, binary = glb["read_glb"](held)
-        prepare_held = runpy.run_path(str(tools / "fit_service_viewmodels.py"))["prepare_held"]
-        prepare_held(name, model, binary, glb["add_sight"])
+        fitting = runpy.run_path(str(tools / "fit_service_viewmodels.py"))
+        fitting["prepare_held"](name, model, binary, glb["add_sight"])
+        if name == "Python357":
+            fitting["python_actions"](model, binary)
+        else:
+            donor_path = output / "SurvivorArms.glb"
+            donor_path.write_bytes(lzma.decompress((source / "ServiceFirearms/Python357.xz").read_bytes()))
+            donor, donor_data = glb["read_glb"](donor_path)
+            fits = json.loads((source / "ServiceFirearms/HandFits.json").read_text())[name]
+            fitting["survivor_hands"](model, binary, donor, donor_data, fits, skin,
+                                     gear["read_accessor"], arms["append_sections"])
         fitted = output / "Sighted.glb"
         glb["write_glb"](fitted, model, binary)
         import_rig(fitted, directory, clips)
