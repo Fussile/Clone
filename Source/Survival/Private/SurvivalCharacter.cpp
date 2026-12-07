@@ -1632,10 +1632,10 @@ void ASurvivalCharacter::UpdateFirearmModel()
         if (bPistol ? !bViewmodelReady : !RifleHold) UseStaticSurface();
         return;
     }
-    const auto Path = [Model](const TCHAR* Name)
+    const bool bService = Model == 3 || Model == DesertEagleModel || Model == PumpShotgunModel;
+    const auto Path = [Model, bService](const TCHAR* Name)
     {
-        const TCHAR* Folder = (Model == DesertEagleModel || Model == PumpShotgunModel) ? TEXT("ServiceViewmodel") :
-            Model == 3 ? TEXT("ServiceActions") : Model >= 5 ? TEXT("SightActions") :
+        const TCHAR* Folder = bService ? TEXT("SightedViewmodel") : Model >= 5 ? TEXT("SightActions") :
             Model == 4 ? TEXT("CombinedArms") : TEXT("OpticArms");
         return FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/%s.%s"), Arsenal[Model].Asset, Folder, Name, Name);
     };
@@ -1689,19 +1689,34 @@ void ASurvivalCharacter::UpdateFirearmModel()
         const FVector Front = View->GetSocketTransform(TEXT("GunFront"), RTS_Component).GetLocation();
         const FVector Top = View->GetSocketTransform(TEXT("GunTop"), RTS_Component).GetLocation();
         const FVector Barrel = Front - Rear;
-        const FVector Up = Top - Rear;
-        if (!FVector::CrossProduct(Barrel, Up).IsNearlyZero())
+        FVector SightRear = Top;
+        FVector Forward = Barrel;
+        FVector Up = Top - Rear;
+        if (bService)
         {
-            const FQuat Alignment = FRotationMatrix::MakeFromXZ(Barrel, Up).ToQuat().Inverse();
+            // GunRear/GunFront measure overall length. The replacement meshes
+            // have a separate sight axis, particularly the canted Python.
+            if (!View->DoesSocketExist(TEXT("RearSight")) || !View->DoesSocketExist(TEXT("FrontSight")) ||
+                !View->DoesSocketExist(TEXT("SightUp")))
+            {
+                UseStaticSurface();
+                return;
+            }
+            SightRear = View->GetSocketTransform(TEXT("RearSight"), RTS_Component).GetLocation();
+            Forward = View->GetSocketTransform(TEXT("FrontSight"), RTS_Component).GetLocation() - SightRear;
+            Up = View->GetSocketTransform(TEXT("SightUp"), RTS_Component).GetLocation() - SightRear;
+        }
+        if (!FVector::CrossProduct(Forward, Up).IsNearlyZero() && !Barrel.IsNearlyZero())
+        {
+            const FQuat Alignment = FRotationMatrix::MakeFromXZ(Forward, Up).ToQuat().Inverse();
             const double Lengths[] = {0, 0, 16, 22, 77, 59, 60, 30, 41};
-            const double FitScale = (Model == 3 || Model >= DesertEagleModel ? FirearmLength[Model] : Lengths[Model]) / Barrel.Size();
+            const double FitScale = (bService ? FirearmLength[Model] : Lengths[Model]) / Barrel.Size();
             const bool bAutomatic = Arsenal[Model].AutomaticInterval > 0.f;
             FVector HipEye = bAutomatic ? FVector(35, 16, -16) : FVector(bPistol ? 37 : 18, 12, -13);
-            if (Model == DesertEagleModel) HipEye = FVector(43, 12, -10);
-            if (Model == PumpShotgunModel) HipEye = FVector(28, 12, -11);
+            if (Model == PumpShotgunModel) HipEye = FVector(-35, 12, -12);
             const FVector HipPose = HipEye - Alignment.RotateVector(Rear * FitScale);
-            const double EyeRelief = bPistol ? 42. : Model == PumpShotgunModel ? 26. : 16.;
-            FVector AimPose = FVector(EyeRelief, 0, 0) - Alignment.RotateVector(Top * FitScale);
+            const double EyeRelief = bPistol ? (bService ? SidearmEyeRelief : 42.) : (Model == PumpShotgunModel ? 14. : 16.);
+            FVector AimPose = FVector(EyeRelief, 0, 0) - Alignment.RotateVector(SightRear * FitScale);
             if (bAutomatic)
             {
                 // Rear aperture and front post in the ready-pose mesh frame, in cm.
@@ -1913,7 +1928,7 @@ void ASurvivalCharacter::UpdateWeaponAim(float DeltaSeconds)
     if (bViewmodelReady && (AimBlend > 0.0f || PreviousAim > 0.0f))
     {
         // Track the idle pose. Leave the last alignment in place during recoil.
-        if (CurrentViewmodelAnimation == ViewmodelIdle)
+        if (CurrentViewmodelAnimation == ViewmodelIdle && EquippedFirearm != DesertEagleModel)
         {
             UpdateSidearmSightAlignment();
         }

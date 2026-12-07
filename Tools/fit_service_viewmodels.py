@@ -1,4 +1,4 @@
-"""Restore the arm scale and animation pivots of the two mixed-unit FPS bakes."""
+"""Fit first-person service weapon rigs in the coordinate frame of the visible mesh."""
 
 import math
 import struct
@@ -13,6 +13,15 @@ FITS = {
                     (1., 1., 1.)),
 }
 RECEIVERS = {"DesertEagle": "Weapon_0726", "PumpShotgun": "Base_060"}
+
+
+# Center of the rear notch, tip of the front post and local up in the
+# flattened GLB bind pose (meters). GunRear/GunFront still measure model length.
+IRON_SIGHTS = {
+    "Python357": ((.11396, .02174, .00121), (.29347, -.02562, -.01036), (.27143, .96229, -.01795)),
+    "PumpShotgun": ((.42359, .05613, .00216), (1.00586, .04050, .00683), (0., 1., 0.)),
+    "DesertEagle": ((.04295, .02614, 0.), (.25685, .02626, 0.), (0., 1., 0.)),
+}
 
 
 def add(a, b):
@@ -69,6 +78,45 @@ def append_floats(model, data, rows, kind):
     return len(accessors) - 1
 
 
+def prepare_held(name, model, data, add_sight):
+    if name in FITS:
+        fit(name, model, data)
+    rear, front, up = IRON_SIGHTS[name]
+    receiver = RECEIVERS.get(name, "R48_J0")
+    parent = next(i for i, node in enumerate(model["nodes"]) if node["name"] == receiver)
+    for marker, point in (("RearSight", rear), ("FrontSight", front), ("SightUp", add(rear, scale(up, .02)))):
+        add_sight(model, data, parent, marker, point)
+
+
+def eagle_receiver(action, time, duration):
+    # Move the receiver about the firing grip. The donor's world translation
+    # switches origins between takes and cannot supply camera-space motion.
+    phase = time / duration
+    pitch = 0.
+    offset = (0., 0., 0.)
+    if action == "GameFire":
+        kick = math.sin(math.pi * min(phase / .38, 1.)) ** 2
+        pitch = math.radians(6.) * kick
+        offset = (-.015 * kick, 0., 0.)
+    elif action == "GameWalk":
+        offset = (0., .003 * math.sin(2. * math.pi * phase), 0.)
+    elif action == "GameReload":
+        dip = math.sin(math.pi * phase) ** 2
+        pitch = math.radians(-6.) * dip
+        offset = (-.012 * dip, -.018 * dip, 0.)
+    return (0., 0., math.sin(pitch / 2.), math.cos(pitch / 2.)), offset
+
+
+def smooth_reload_arm(values):
+    weights = (1, 2, 3, 4, 5, 4, 3, 2, 1)
+    padded = [values[0]] * 4 + values + [values[-1]] * 4
+    result = [values[0]]
+    for i in range(1, len(values) - 1):
+        window = padded[i:i + len(weights)]
+        result.append(tuple(sum(w * x for w, x in zip(weights, axis)) / 25. for axis in zip(*window)))
+    return result + [values[-1]]
+
+
 def fit(name, model, data):
     old_center, center, arm_scale, signs = FITS[name]
     receiver = next(i for i, node in enumerate(model["nodes"]) if node.get("name") == RECEIVERS[name])
@@ -111,7 +159,8 @@ def fit(name, model, data):
         translations = motion(clip, tracks, receiver, "translation", count, (0., 0., 0.))
         travel_limit = .045 if clip["name"] == "GameReload" else .022
         root_motion = []
-        for q, t in zip(rotations, translations):
+        times = [row[0] for row in read_floats(model, data, source)]
+        for q, t, time in zip(rotations, translations, times):
             if q[3] < 0:
                 q = scale(q, -1.)
             # Limit rotation around the corrected pivot while keeping authored
@@ -120,7 +169,23 @@ def fit(name, model, data):
             bounded = (*swing, math.sqrt(1. - sum(x*x for x in swing)))
             displacement = sub(add(rotate(q, old_center), t), old_center)
             offset = limit(scale(orient(displacement), arm_scale), travel_limit)
-            root_motion.append((bounded, add(center, offset), conjugate(q)))
+            pivot = add(center, offset)
+            weight = 1.
+            if name == "DesertEagle":
+                bounded, offset = eagle_receiver(clip["name"], time, times[-1])
+                grip = (.060, -.060, 0.)
+                pivot = add(add(grip, offset), rotate(bounded, sub(center, grip)))
+                # Idle and walk hold a single grip. Ease the articulated action
+                # back to that same grip before the game switches clips.
+                weight = 0.
+                if clip["name"] in ("GameFire", "GameReload"):
+                    fade_in, fade_out = (.18, .32) if clip["name"] == "GameReload" else (.065, .12)
+                    edge = min(1., time / fade_in, (times[-1] - time) / fade_out)
+                    weight = edge * edge * (3. - 2. * edge)
+            elif clip["name"] == "GameWalk":
+                # The shotgun's walk bob was authored in meters after retargeting.
+                pivot = add(center, displacement)
+            root_motion.append((bounded, pivot, conjugate(q), weight))
 
         for node in sorted(i for i, path in tracks if path == "rotation"):
             translations_at_joint = motion(clip, tracks, node, "translation", count, (0., 0., 0.))
@@ -133,23 +198,37 @@ def fit(name, model, data):
             # Preserve the firing grip. Only the support arm makes the larger
             # independent gesture in the reload take.
             arm_motion = .48 if clip["name"] == "GameReload" and support else .10
-            for q, t, base_t, (bounded, pivot, inverse) in zip(
+            for q, t, base_t, (bounded, pivot, inverse, weight) in zip(
                     rotations_at_joint, translations_at_joint, translations, root_motion):
                 delta_rotation = multiply(inverse, normalized(q))
                 delta_offset = sub(add(rotate(delta_rotation, old_center), rotate(inverse, sub(t, base_t))),
                                    old_center)
                 local = (*orient(delta_rotation[:3]), delta_rotation[3])
                 local_offset = limit(scale(orient(delta_offset), arm_scale), .28 if arm_joint else .18)
-                if arm_joint:
+                influence = weight * (arm_motion if arm_joint else 1.)
+                if name == "DesertEagle" and arm_joint:
+                    # The support wrist crosses 180 degrees during reload. Use
+                    # the continuous signed sine of the turn for the partial
+                    # gesture so neighboring frames cannot flip the elbow.
+                    local = normalized((*scale(local[:3], local[3] * influence), 1.))
+                    local_offset = scale(local_offset, influence)
+                elif influence < 1.:
                     if local[3] < 0.:
                         local = scale(local, -1.)
-                    local = normalized((*scale(local[:3], arm_motion), 1. + (local[3] - 1.) * arm_motion))
-                    local_offset = scale(local_offset, arm_motion)
+                    local = normalized((*scale(local[:3], influence), 1. + (local[3] - 1.) * influence))
+                    local_offset = scale(local_offset, influence)
                 turn = multiply(bounded, local)
                 if rotation_out and sum(a*b for a, b in zip(rotation_out[-1], turn)) < 0:
                     turn = scale(turn, -1.)
                 rotation_out.append(turn)
                 translation_out.append(sub(add(pivot, rotate(bounded, local_offset)), rotate(turn, center)))
+
+            if name == "DesertEagle" and clip["name"] == "GameReload" and arm_joint:
+                # A cut in the source reload jumps the support fingers between
+                # poses in one key. Filter the arm tracks together at the 30 Hz
+                # bake rate, preserving the shared ready pose at either end.
+                rotation_out = [normalized(q) for q in smooth_reload_arm(rotation_out)]
+                translation_out = smooth_reload_arm(translation_out)
 
             for path, values, kind in (("rotation", rotation_out, "VEC4"), ("translation", translation_out, "VEC3")):
                 sampler = clip["samplers"][tracks[node, path]]
