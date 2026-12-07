@@ -153,6 +153,7 @@ FSurvivalLoot ASurvivalSupplyCrate::GetAuthoredLoot() const
         Loot.Items.Food = FMath::Max(0, FoodAmount);
         Loot.Items.Water = FMath::Max(0, WaterAmount);
         Loot.Items.Cloth = FMath::Max(0, ClothAmount);
+        Loot.Items.Bandages = FMath::Max(0, BandageAmount);
     }
     Loot.Items.BuilderGuides = FMath::Max(0, BuilderGuideAmount);
     Loot.Items.ScavengerNotes = FMath::Max(0, ScavengerNotesAmount);

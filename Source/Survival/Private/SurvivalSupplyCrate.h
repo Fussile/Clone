@@ -172,6 +172,9 @@ private:
     UPROPERTY(EditAnywhere, Category = "Scavenging", meta = (ClampMin = "0"))
     int32 ClothAmount = 0;
 
+    UPROPERTY(EditAnywhere, Category = "Scavenging", meta = (ClampMin = "0"))
+    int32 BandageAmount = 0;
+
     UPROPERTY(EditAnywhere, Category = "Scavenging")
     bool bContainsRifle = false;
 

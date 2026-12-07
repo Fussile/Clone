@@ -1979,9 +1979,15 @@ def place():
     if not levels.save_current_level():
         raise RuntimeError(f"Could not save {LEVEL}.")
     unreal.log(f"Stamped {LEVEL}. Saving external actors.")
+    loco_dir = world_art+"/Rail/SovietLocomotive"
+    loco_package = loco_dir+"/SM_SovietLocomotive"
+    loco_source = source_art/"Rail"/"SM_SovietLocomotive.glb"
+    engine = assets.load_asset(loco_package) if assets.does_asset_exist(loco_package) else None
+    if not engine and loco_source.is_file():
+        engine = import_asset(loco_source,loco_dir,unreal.StaticMesh)
     return (root,plan["metro"],metro_floor,ports,metro_world,
-            {k:style_materials[k].get_path_name() for k in ("concrete","dark_trim","traffic","timber","petrol")},
-            crate_mesh.get_path_name())
+            {k:style_materials[k].get_path_name() for k in ("concrete","dark_trim","traffic","timber","petrol","linen")},
+            crate_mesh.get_path_name(), engine.get_path_name() if engine else None, detail_meshes["QuarantineMine"].get_path_name())
 
 
 if __name__ == "__main__":

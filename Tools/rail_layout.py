@@ -89,4 +89,28 @@ def bake_metro(plan, height, dry_clear):
                     raise ValueError(f"No dry manhole along {leg['id']} at {target:.0f} m")
                 hatches.append(dict(id=f"{leg['id']}_{j}", leg=leg["id"], distance=distance,
                                     xy=[x,y], rail_xy=[rx,ry], surface=height(x,y), segment=k))
-    return dict(stops=stops, legs=legs, hatches=hatches)
+    plant = sites["water-treatment"]
+    px,py = plant["plot_xy_m"]
+    w,d = plant["footprint_m"]
+    candidates = [(px+side*(w/2+margin),py+dy)
+                  for margin in range(3,90,3) for side in (-1,1)
+                  for dy in (0,-d/3,d/3,-d/2,d/2)]
+    # The outlet belongs to the plant yard. clear() also excludes adjacent buildings and roads.
+    outlet = next((pt for pt in candidates if clear(*pt,2)), None)
+    if outlet is None:
+        raise ValueError("No dry maintenance hatch at the wastewater plant")
+    leg = next(l for l in legs if l["start"]=="south-base")
+    path = leg["path"]
+    gates = []
+    for target_y in (outlet[1]-105,outlet[1]+105):
+        occupied = {h["segment"] for h in hatches if h["leg"]==leg["id"]}
+        k = min((i for i in range(len(path)-1) if all(abs(i-j)>1 for j in occupied)),
+                key=lambda i:abs((path[i][1]+path[i+1][1])/2-target_y))
+        a,b = path[k:k+2]
+        length=math.dist(a,b)
+        gates.append(dict(segment=k, xy=[(a[0]+b[0])/2+4*(b[1]-a[1])/length,
+                                        (a[1]+b[1])/2-4*(b[0]-a[0])/length]))
+    sewer = dict(leg=leg["id"], gates=gates, outlet=outlet,
+                 gallery_x=max(g["xy"][0] for g in gates)+16)
+    hatches.append(dict(id="wastewater_outfall",leg="sewer",xy=outlet,surface=height(*outlet)))
+    return dict(stops=stops, legs=legs, hatches=hatches, sewer=sewer)
