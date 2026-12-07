@@ -170,8 +170,11 @@ def place_water(plan, height, actors, existing, west, north, base_z, shore_mater
     for prop in ("source_river_water_bodies","sink_river_water_bodies"):
         if list(sim_comp.get_editor_property(prop)) != [reach]:
             sim_comp.set_editor_property(prop,[reach])
+    contours = list(sim_comp.get_editor_property("bottom_contour_actors"))
+    if new_sim or any(actor is None for actor in contours):
+        # Saved PIE paths cannot resolve in the editor world. Rebind the generated boulders.
+        sim_comp.set_editor_property("bottom_contour_actors", rocks)
     if new_sim:
-        sim_comp.set_editor_property("bottom_contour_actors",rocks)
         sim_comp.set_editor_property("bottom_contour_landscape_actors",[a for a in existing if isinstance(a,unreal.Landscape)])
         sim_comp.set_editor_property("resolution_max_axis",512)
         sim_comp.set_editor_property("render_state",unreal.ShallowWaterRenderState.WATER_COMPONENT)

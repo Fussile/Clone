@@ -30,7 +30,7 @@ USTRUCT()
 struct FClearedSnowCell
 {
     GENERATED_BODY()
-    UPROPERTY() FIntPoint Cell;
+    UPROPERTY() FIntPoint Cell = FIntPoint::ZeroValue;
     UPROPERTY() float SnowfallAtClear=0;
 };
 

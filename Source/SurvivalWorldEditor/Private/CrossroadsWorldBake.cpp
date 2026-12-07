@@ -15,6 +15,7 @@
 #include "Modules/ModuleManager.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "StaticMeshAttributes.h"
+#include "StaticMeshCompiler.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "WorldPartition/WorldPartition.h"
@@ -125,6 +126,46 @@ bool UCrossroadsWorldBake::SetStaticMeshCollision(UStaticMesh* Mesh)
     return true;
 }
 
+bool UCrossroadsWorldBake::RebuildFastBuiltMesh(UStaticMesh* Mesh)
+{
+    if (!Mesh)
+    {
+        return false;
+    }
+    FStaticMeshCompilingManager::Get().FinishCompilation({Mesh});
+    if (!Mesh->IsMeshDescriptionValid(0))
+    {
+        return false;
+    }
+    if (!Mesh->bDoFastBuild)
+    {
+        return true;
+    }
+
+    Mesh->Modify();
+    Mesh->bDoFastBuild = false;
+    // The fast build cache path can leave render bounds uninitialized on reload.
+    // Recommit the source so the full build cannot reuse the fast build cache entry.
+    for (int32 LOD = 0; LOD < Mesh->GetNumSourceModels(); ++LOD)
+    {
+        if (Mesh->GetMeshDescription(LOD))
+        {
+            Mesh->CommitMeshDescription(LOD);
+        }
+    }
+    TArray<FText> Errors;
+    Mesh->Build(true, &Errors);
+    FStaticMeshCompilingManager::Get().FinishCompilation({Mesh});
+    const FBoxSphereBounds Bounds = Mesh->GetBounds();
+    if (!Errors.IsEmpty() || Bounds.ContainsNaN() || Bounds.SphereRadius <= 0.0)
+    {
+        UE_LOG(LogTemp, Error, TEXT("Could not rebuild %s with valid bounds: %s"), *Mesh->GetPathName(), *Bounds.ToString());
+        return false;
+    }
+    Mesh->MarkPackageDirty();
+    return true;
+}
+
 UStaticMesh* UCrossroadsWorldBake::CreateRoadMesh(const FString& PackagePath,
     const TArray<FVector>& Positions, const TArray<FVector2D>& UVs, const TArray<int32>& Indices,
     UMaterialInterface* Material)
@@ -187,7 +228,6 @@ UStaticMesh* UCrossroadsWorldBake::CreateRoadMesh(const FString& PackagePath,
     UStaticMesh* Mesh = NewObject<UStaticMesh>(Package, AssetName, RF_Public | RF_Standalone);
     Mesh->GetStaticMaterials().Emplace(Material, SurfaceName, SurfaceName);
     UStaticMesh::FBuildMeshDescriptionsParams Params;
-    Params.bFastBuild = true;
     Params.bCommitMeshDescription = true;
     Params.bAllowCpuAccess = true;
     Params.bBuildSimpleCollision = false;

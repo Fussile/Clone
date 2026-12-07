@@ -32,6 +32,9 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Crossroads World Bake")
     static bool SetStaticMeshCollision(UStaticMesh* Mesh);
 
+    UFUNCTION(BlueprintCallable, Category = "Crossroads World Bake")
+    static bool RebuildFastBuiltMesh(UStaticMesh* Mesh);
+
     UFUNCTION(BlueprintCallable, Category = "Crossroads Weapon Bake")
     static bool PrepareOpticWindow(UStaticMesh* Optic);
     UFUNCTION(BlueprintCallable, Category = "Crossroads World Bake")
