@@ -57,7 +57,9 @@ void ASurvivalWildlife::Populate(ASurvivalCharacter& Player)
     const auto& P=Info(Type);
     for (int32 Attempt=0; Attempt<3; ++Attempt)
     {
-        const FVector Offset=FVector::ForwardVector.RotateAngleAxis(FMath::FRandRange(0,360),FVector::UpVector)*FMath::FRandRange(2700,6900);
+        const float SpawnYaw = FMath::FRandRange(0.f, 360.f);
+        const float SpawnDistance = FMath::FRandRange(2700.f, 6900.f);
+        const FVector Offset = FVector::ForwardVector.RotateAngleAxis(SpawnYaw, FVector::UpVector) * SpawnDistance;
         FHitResult Floor;
         if (!FindFloor(World,Player.GetActorLocation()+Offset,1500,2400,Floor,nullptr)) continue;
         const AActor* Surface=Floor.GetActor();
@@ -66,7 +68,7 @@ void ASurvivalWildlife::Populate(ASurvivalCharacter& Player)
         const auto* Climate=World.GetGameState<ASurvivalWorldState>();
         if (Climate && Climate->IsUnderWater(Floor.ImpactPoint)) continue;
         const FVector Half(P.Length*.5,P.Width*.5,P.Height*.5);
-        const FTransform Pose(FRotator(0,FMath::FRandRange(-180,180),0),Floor.ImpactPoint+FVector(0,0,Half.Z+2));
+        const FTransform Pose(FRotator(0,FMath::FRandRange(-180.f,180.f),0),Floor.ImpactPoint+FVector(0,0,Half.Z+2));
         if (World.OverlapBlockingTestByChannel(Pose.GetLocation(),Pose.GetRotation(),ECC_Pawn,FCollisionShape::MakeBox(Half))) continue;
         auto* Animal=World.SpawnActorDeferred<ASurvivalWildlife>(StaticClass(),Pose,nullptr,nullptr,ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
         if (Animal) { Animal->Kind=static_cast<uint8>(Type); Animal->FinishSpawning(Pose); }
@@ -181,9 +183,9 @@ void ASurvivalWildlife::Tick(float Seconds)
     if (Alert) Heading=Delta.GetSafeNormal2D()*(Aggressive ? 1. : -1.);
     else if (Now>=NextTurn)
     {
-        NextTurn=Now+FMath::FRandRange(2,5);
+        NextTurn=Now+FMath::FRandRange(2.f,5.f);
         Heading=FVector::DistSquared2D(Here,Home)>FMath::Square(1100.) ? (Home-Here).GetSafeNormal2D() :
-            FVector::ForwardVector.RotateAngleAxis(FMath::FRandRange(-180,180),FVector::UpVector);
+            FVector::ForwardVector.RotateAngleAxis(FMath::FRandRange(-180.f,180.f),FVector::UpVector);
     }
     if (Aggressive && Delta.Size2D()<P.Length*.5+55 && FMath::Abs(Delta.Z)<P.Height+80 && Now>=NextStrike)
     {
