@@ -278,7 +278,9 @@ bool UCrossroadsWorldBake::PrepareOpticWindow(UStaticMesh* Optic)
     const FStaticMeshConstAttributes Attributes(*Mesh);
     const auto Positions = Attributes.GetVertexPositions();
     const auto SlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
-    FVector Center, Forward, Up;
+    FVector Center = FVector::ZeroVector;
+    FVector Forward = FVector::ForwardVector;
+    FVector Up = FVector::UpVector;
     double Radius = 0.;
     TArray<FVector> Glass;
     for (const FPolygonGroupID Group : Mesh->PolygonGroups().GetElementIDs())

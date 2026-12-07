@@ -196,7 +196,7 @@ ASurvivalCharacter::ASurvivalCharacter()
     HeldWeaponSurface->SetHiddenInGame(true);
 
     RifleWorldMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RifleWorldMesh"));
-    RifleWorldMesh->SetupAttachment(GetMesh(), FName(TEXT("RightHand")));
+    RifleWorldMesh->SetupAttachment(GetMesh());
     RifleWorldMesh->SetRelativeRotation(FRotator(0, 0, 90));
     RifleWorldMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     RifleWorldMesh->SetHiddenInGame(true);
@@ -248,6 +248,11 @@ void ASurvivalCharacter::BeginPlay()
 
     USkeletalMeshComponent* Body = GetMesh();
     Body->SetSkeletalMesh(SurvivorMesh);
+    const FName RightHand(TEXT("RightHand"));
+    if (Body->DoesSocketExist(RightHand))
+    {
+        RifleWorldMesh->AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform, RightHand);
+    }
     // The equipment portrait and follower meshes also need the owner's current bone transforms.
     Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
     const FBoxSphereBounds Bounds = SurvivorMesh->GetBounds();
