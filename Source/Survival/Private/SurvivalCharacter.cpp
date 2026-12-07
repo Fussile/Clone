@@ -1632,10 +1632,10 @@ void ASurvivalCharacter::UpdateFirearmModel()
         if (bPistol ? !bViewmodelReady : !RifleHold) UseStaticSurface();
         return;
     }
-    const bool bService = Model == 3 || Model == DesertEagleModel || Model == PumpShotgunModel;
+    const bool bService = Model == PythonModel || Model == DesertEagleModel || Model == PumpShotgunModel;
     const auto Path = [Model, bService](const TCHAR* Name)
     {
-        const TCHAR* Folder = bService ? TEXT("SightedViewmodel") : Model >= 5 ? TEXT("SightActions") :
+        const TCHAR* Folder = bService ? TEXT("SurvivorGrip") : Model >= 5 ? TEXT("SightActions") :
             Model == 4 ? TEXT("CombinedArms") : TEXT("OpticArms");
         return FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/%s.%s"), Arsenal[Model].Asset, Folder, Name, Name);
     };
@@ -1830,12 +1830,33 @@ void ASurvivalCharacter::PlaySidearmAnimation(UAnimSequence* Sequence, bool bLoo
 void ASurvivalCharacter::UpdateSidearmAnimation()
 {
     const double Now = GetWorld()->GetTimeSeconds();
-    if (IsSidearmSelected() && IsReloading() && Now >= ReloadCompleteAt)
+    if (IsSidearmSelected() && IsReloading())
     {
-        const int32 Transfer = FMath::Min(GetReserveAmmo(), FMath::Max(0, WeaponCapacity(ESurvivalItem::Sidearm) - GetAmmo()));
-        WeaponItems[Toolbelt[ActiveHotbarSlot].WeaponId].Ammo += Transfer;
-        ChangeItemCount(ActiveAmmo(), -Transfer);
-        ReloadCompleteAt = -1.0;
+        int32 Due = 0;
+        if (EquippedFirearm == PythonModel)
+        {
+            // The partial clips retain these original insertion frames before
+            // blending into the close. A cancelled reload keeps seated rounds.
+            constexpr double SeatedAt[] = {1.66, 2.50, 3.34, 4.19, 5.06, 6.05};
+            const double ClipTime = (Now - (ReloadCompleteAt - SidearmReloadDuration)) * PythonReloadRate;
+            while (PythonInsertsPlayed < PythonReloadRounds &&
+                   (Now >= ReloadCompleteAt || ClipTime >= SeatedAt[PythonInsertsPlayed]))
+            {
+                ++PythonInsertsPlayed;
+                ++Due;
+            }
+        }
+        else if (Now >= ReloadCompleteAt)
+        {
+            Due = WeaponCapacity(ESurvivalItem::Sidearm);
+        }
+        const int32 Transfer = FMath::Min3(Due, GetReserveAmmo(), FMath::Max(0, WeaponCapacity(ESurvivalItem::Sidearm) - GetAmmo()));
+        if (Transfer > 0)
+        {
+            WeaponItems[Toolbelt[ActiveHotbarSlot].WeaponId].Ammo += Transfer;
+            ChangeItemCount(ActiveAmmo(), -Transfer);
+        }
+        if (Now >= ReloadCompleteAt) ReloadCompleteAt = -1.0;
     }
     if (IsSidearmSelected() && !IsReloading() && Now >= NextShotAt)
     {
@@ -2053,8 +2074,18 @@ void ASurvivalCharacter::StartReload()
     {
         Clip = ViewmodelReloadEmpty.Get();
     }
+    PythonReloadRounds = FMath::Min3(6, WeaponCapacity(ESurvivalItem::Sidearm) - GetAmmo(), GetReserveAmmo());
+    PythonInsertsPlayed = 0;
+    if (EquippedFirearm == PythonModel && PythonReloadRounds < 6)
+    {
+        const FString Path = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/Python357/SurvivorGrip/Insert%d.Insert%d"),
+            PythonReloadRounds, PythonReloadRounds);
+        Clip = LoadObject<UAnimSequence>(nullptr, *Path);
+    }
     const float Rate = (HasWeaponMod(ESurvivalItem::Sidearm, QuickMagazine) ? 1.35f : 1.0f) / FearRecoveryScale();
-    SidearmReloadDuration = (Clip ? Clip->GetPlayLength() : 1.4f) / Rate;
+    PythonReloadRate = Rate;
+    const float Fallback = EquippedFirearm == PythonModel ? 1.88f + .85f * PythonReloadRounds : 1.4f;
+    SidearmReloadDuration = (Clip ? Clip->GetPlayLength() : Fallback) / Rate;
     ReloadCompleteAt = Now + SidearmReloadDuration;
     PlaySidearmAnimation(Clip, false);
     SidearmViewmodel->SetPlayRate(Rate);

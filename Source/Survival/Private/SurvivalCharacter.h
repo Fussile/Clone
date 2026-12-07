@@ -631,6 +631,9 @@ private:
     FSurvivalPackCell Toolbelt[HotbarSize];
     float CharacterPortraitYaw = 0.0f;
     double SidearmReloadDuration = 0.;
+    int32 PythonReloadRounds = 0;
+    int32 PythonInsertsPlayed = 0;
+    float PythonReloadRate = 1.f;
     double ReloadCompleteAt = -1.0;
     double NextShotAt = 0.0;
     double SidearmAimedShotAt = -1.0;

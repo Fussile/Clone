@@ -19,7 +19,7 @@ RECEIVERS = {"DesertEagle": "Weapon_0726", "PumpShotgun": "Base_060"}
 # flattened GLB bind pose (meters). GunRear/GunFront still measure model length.
 IRON_SIGHTS = {
     "Python357": ((.11396, .02174, .00121), (.29347, -.02562, -.01036), (.27143, .96229, -.01795)),
-    "PumpShotgun": ((.42359, .05613, .00216), (1.00586, .04050, .00683), (0., 1., 0.)),
+    "PumpShotgun": ((.42359, .05096, .00216), (1.00586, .03914, .00683), (0., 1., 0.)),
     "DesertEagle": ((.04295, .02614, 0.), (.25685, .02626, 0.), (0., 1., 0.)),
 }
 
@@ -234,3 +234,86 @@ def fit(name, model, data):
                 sampler = clip["samplers"][tracks[node, path]]
                 sampler["input"] = source
                 sampler["output"] = append_floats(model, data, values, kind)
+
+
+def survivor_hands(model, data, donor, donor_data, fits, skin, read, append_sections):
+    # The Python already wears the survivor's bare arm and fingernail meshes.
+    # Rebind those vertices in the target grip, discarding all donor clothing.
+    mesh = model["meshes"][0]
+    mesh["primitives"] = [p for p in mesh["primitives"]
+                          if model["materials"][p["material"]]["name"].startswith("GunPart")]
+    sections = []
+    for p in donor["meshes"][0]["primitives"]:
+        material = donor["materials"][p["material"]]
+        name = material["name"]
+        if not name.startswith("Viewmodel"):
+            continue
+        attrs = {k:read(donor, donor_data, idx, {"POSITION":3,"NORMAL":3,"TEXCOORD_0":2,"JOINTS_0":4,"WEIGHTS_0":4}[k])
+                 for k,idx in p["attributes"].items()}
+        for i,(pos,normal,js,ws) in enumerate(zip(attrs["POSITION"],attrs["NORMAL"],attrs["JOINTS_0"],attrs["WEIGHTS_0"])):
+            xyz = [0.,0.,0.]
+            direction = [0.,0.,0.]
+            weights = {}
+            for joint,weight in zip(js,ws):
+                if weight <= 0.: continue
+                target, affine = fits[joint]
+                weights[target] = weights.get(target,0.)+weight
+                for axis,row in enumerate(affine):
+                    xyz[axis] += weight*(sum(a*b for a,b in zip(row,pos))+row[3])
+                    direction[axis] += weight*sum(a*b for a,b in zip(row,normal))
+            attrs["POSITION"][i] = xyz
+            attrs["NORMAL"][i] = scale(direction,1./max(1.e-9,math.hypot(*direction)))
+            attrs["JOINTS_0"][i] = list(weights)+[0]*(4-len(weights))
+            attrs["WEIGHTS_0"][i] = list(weights.values())+[0.]*(4-len(weights))
+        nails = material["pbrMetallicRoughness"]["baseColorTexture"]["index"] == 1
+        sections.append(("ViewmodelGlovesNails" if nails else name, skin/("Std_Nails.jpg" if nails else "Std_Skin_Arm.jpg"),
+                         attrs, [i for i, in read(donor,donor_data,p["indices"],1)]))
+    append_sections(model,data,mesh,sections,"Service")
+
+
+def python_actions(model, data):
+    import copy
+    nodes = {n["name"]:i for i,n in enumerate(model["nodes"])}
+    fire = next(c for c in model["animations"] if c["name"]=="GameFire")
+    receiver = {ch["target"]["path"]:ch["sampler"] for ch in fire["channels"] if ch["target"]["node"]==nodes["R48_J0"]}
+    for ch in fire["channels"]:
+        if ch["target"]["node"] in (nodes["R48_J2"],nodes["R48_J9"]):
+            ch["sampler"] = receiver[ch["target"]["path"]]
+
+    # Each cut follows a completed insertion in the source take. Blend into
+    # the same close-cylinder gesture after the last requested cartridge.
+    full = next(c for c in model["animations"] if c["name"]=="GameReload")
+    source = max((s["input"] for s in full["samplers"]),key=lambda i:model["accessors"][i]["count"])
+    times = [t for t, in read_floats(model,data,source)]
+    close = min(range(len(times)), key=lambda i:abs(times[i]-6.12))
+    for count,cut in enumerate((1.73,2.57,3.42,4.27,5.13),1):
+        end = min(range(len(times)),key=lambda i:abs(times[i]-cut))
+        indexes = [*range(end+1), *range(close,len(times))]
+        blend_keys = 4
+        timeline = [*times[:end+1], *(times[end]+i/30 for i in range(1,blend_keys+1)),
+                    *(times[end]+(blend_keys+1)/30+t-times[close] for t in times[close:])]
+        ti = append_floats(model,data,[(t,) for t in timeline],"SCALAR")
+        clip=copy.deepcopy(full)
+        clip["name"]="Insert"+str(count)
+        for sampler in clip["samplers"]:
+            values=read_floats(model,data,sampler["output"])
+            if len(values)==2 and values[0]==values[-1]:
+                sampler["input"]=append_floats(model,data,[(0.,),(timeline[-1],)],"SCALAR")
+                continue
+            if sampler["input"]!=source and read_floats(model,data,sampler["input"])!=[(t,) for t in times]:
+                raise ValueError("Unexpected Python reload timeline")
+            kept=[values[i] for i in indexes]
+            qa,qb=values[end],values[close]
+            quaternion=len(qa)==4
+            if quaternion and sum(x*y for x,y in zip(qa,qb))<0:
+                kept[end+1:]=[scale(q,-1.) for q in kept[end+1:]]
+                qb=kept[end+1]
+            blend=[]
+            for i in range(1,blend_keys+1):
+                t=i/(blend_keys+1)
+                v=tuple(a+(b-a)*t for a,b in zip(qa,qb))
+                blend.append(scale(v,1./math.hypot(*v)) if quaternion else v)
+            kept[end+1:end+1]=blend
+            sampler["input"]=ti
+            sampler["output"]=append_floats(model,data,kept,"VEC4" if quaternion else "VEC3")
+        model["animations"].append(clip)

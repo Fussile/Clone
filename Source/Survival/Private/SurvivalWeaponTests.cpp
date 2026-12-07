@@ -22,7 +22,7 @@ bool FSurvivalHeldFirearmActions::RunTest(const FString& Parameters)
         TestEqual(Model + TEXT(" default automatic fire"), Weapon.AutomaticInterval > 0.f, bAutomatic);
         if (!bAutomatic && Model != TEXT("Python357") && Model != TEXT("DesertEagle") && Model != TEXT("PumpShotgun")) continue;
 
-        const TCHAR* Actions = bAutomatic ? TEXT("SightActions") : TEXT("SightedViewmodel");
+        const TCHAR* Actions = bAutomatic ? TEXT("SightActions") : TEXT("SurvivorGrip");
         const FString Folder = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/"), Weapon.Asset, Actions);
         const auto* Rig = LoadObject<USkeletalMesh>(nullptr, *(Folder + TEXT("Rig0.Rig0")));
         if (!TestNotNull(Model + TEXT(" held rig"), Rig)) continue;
@@ -30,6 +30,20 @@ bool FSurvivalHeldFirearmActions::RunTest(const FString& Parameters)
         {
             for (const TCHAR* Marker : {TEXT("RearSight"), TEXT("FrontSight"), TEXT("SightUp")})
                 TestTrue(Model + TEXT(" contains ") + Marker, Rig->GetRefSkeleton().FindBoneIndex(FName(Marker)) != INDEX_NONE);
+        }
+        if (Model == TEXT("Python357"))
+        {
+            float Previous = 0.f;
+            for (int32 Count = 1; Count <= 6; ++Count)
+            {
+                const FString ClipName = Count == 6 ? FString(TEXT("Reload")) : FString::Printf(TEXT("Insert%d"), Count);
+                const FString Path = Folder + ClipName + TEXT(".") + ClipName;
+                const auto* Reload = LoadObject<UAnimSequence>(nullptr, *Path);
+                if (!TestNotNull(Path, Reload)) continue;
+                TestTrue(Path + TEXT(" loads the held skeleton"), Reload->GetSkeleton() == Rig->GetSkeleton());
+                TestTrue(Path + TEXT(" adds one insertion"), Reload->GetPlayLength() > Previous);
+                Previous = Reload->GetPlayLength();
+            }
         }
         TSet<const UAnimSequence*> Distinct;
         for (const TCHAR* Role : {TEXT("Idle"), TEXT("Walk"), TEXT("Fire"), TEXT("Reload")})

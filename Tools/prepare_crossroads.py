@@ -1,6 +1,7 @@
 """Import the starter art and prepare the editable playtest map in UE5.8."""
 
 import hashlib
+import lzma
 import os
 from pathlib import Path
 import re
@@ -442,6 +443,15 @@ def import_rifle():
 
 
 def import_characters():
+    assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
+    for animal in sorted((SOURCE / "Wildlife").glob("*.xz")):
+        directory = f"{ART}/Wildlife/{animal.stem}"
+        if all(assets.does_asset_exist(f"{directory}/{asset}") for asset in ("Body", "WildMove")):
+            continue
+        path = TOOLS.parent / "Saved" / "GeneratedArt" / "Wildlife" / (animal.stem + ".glb")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(lzma.decompress(animal.read_bytes()))
+        import_skeletal_pack(directory, ("Body", "WildMove"), path)
     for model in ("Ellis","Mack","Kit","Pax","Ash","Rowan","Hood","Brick","Track"):
         clips = ("Body","ResidentIdle","ResidentWalk") if model in ("Hood","Brick","Track") else ("Body","ResidentIdle")
         import_skeletal_pack(f"{ART}/Residents/{model}", clips, SOURCE/"Residents"/(model+".glb"))

@@ -8,7 +8,6 @@
 class ASurvivalCharacter;
 class USkeletalMeshComponent;
 class UBoxComponent;
-class UStaticMeshComponent;
 
 UCLASS()
 class ASurvivalWildlife : public AActor
@@ -31,9 +30,7 @@ private:
     virtual void Tick(float Seconds) override;
     UFUNCTION() void RefreshBody();
     void Settle();
-    TArray<TWeakObjectPtr<UStaticMeshComponent>> Legs;
-    TArray<TWeakObjectPtr<UStaticMeshComponent>> Wings;
-    float StridePhase = 0.f;
+    UPROPERTY(ReplicatedUsing=RefreshBody) bool bFlying = false;
     SurvivalFauna::Species Species() const { return static_cast<SurvivalFauna::Species>(Kind); }
     UPROPERTY() TObjectPtr<UBoxComponent> Bounds;
     UPROPERTY() TObjectPtr<USceneComponent> Figure;

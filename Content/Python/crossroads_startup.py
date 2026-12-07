@@ -133,6 +133,9 @@ def prepare_if_needed():
     required += tuple(f"/Game/Art/Crossroads/Arsenal/{name}/{name}" for name in
                       ("ReflexWindow", "InfraredWindow", "VariableEyepiece", "RailReflex", "HoloWindow", "ThermalSight", "Foregrip", "ExtendedTube"))
     required += ("/Game/Art/Crossroads/Interface/T_UI_GearAtlas", "/Game/Art/Crossroads/Arsenal/M_RemovedPart")
+    for animal in ("Pig", "Bear", "Wolf", "Elk", "Snake", "Rooster", "Dove", "Pigeon", "Bluebird",
+                   "RoosterFlight", "DoveFlight", "PigeonFlight", "BluebirdFlight"):
+        required += tuple(f"/Game/Art/Crossroads/Wildlife/{animal}/{asset}" for asset in ("Body", "WildMove"))
     for model in ("PrimitiveBow", "WoodenBow", "CompoundBow", "Crossbow", "Knife"):
         required += tuple(f"/Game/Art/Crossroads/Arsenal/{model}/FieldHands/{asset}" for asset in ("World", "Rig0", "Presentation0"))
     for model in ("Sidearm", "Sniper", "AK12", "HK416", "MP7", "Scorpion", "Python357", "Makarov", "ScrapRifle", "DesertEagle", "PumpShotgun"):
@@ -145,11 +148,13 @@ def prepare_if_needed():
         elif model == "ScrapRifle":
             geometry,rigs = "SightSurface","CombinedArms"
         elif model in ("Python357", "DesertEagle", "PumpShotgun"):
-            geometry, rigs = "ServiceSurface", "SightedViewmodel"
+            geometry, rigs = "ServiceSurface", "SurvivorGrip"
         elif model in ("Makarov","Sidearm"):
             geometry,rigs = "OpticSurface","OpticArms"
         else:
             geometry,rigs = "Assembly/Geometry","FittedArms"
+        if model == "Python357":
+            required += tuple(f"{directory}/{rigs}/Insert{i}" for i in range(1,6))
         if portable:
             required += tuple(f"{directory}/{rigs}/{role}" for role in ("Idle", "Walk", "Fire", "Reload"))
         required += (f"{directory}/{rigs}/{rig}", f"{directory}/{rigs}/{idle}", f"{directory}/{geometry}/World")
