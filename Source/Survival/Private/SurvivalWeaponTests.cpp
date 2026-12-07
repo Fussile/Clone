@@ -22,11 +22,15 @@ bool FSurvivalHeldFirearmActions::RunTest(const FString& Parameters)
         TestEqual(Model + TEXT(" default automatic fire"), Weapon.AutomaticInterval > 0.f, bAutomatic);
         if (!bAutomatic && Model != TEXT("Python357") && Model != TEXT("DesertEagle") && Model != TEXT("PumpShotgun")) continue;
 
-        const TCHAR* Actions = bAutomatic ? TEXT("SightActions") :
-            Model == TEXT("Python357") ? TEXT("ServiceActions") : TEXT("ServiceViewmodel");
+        const TCHAR* Actions = bAutomatic ? TEXT("SightActions") : TEXT("SightedViewmodel");
         const FString Folder = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/"), Weapon.Asset, Actions);
         const auto* Rig = LoadObject<USkeletalMesh>(nullptr, *(Folder + TEXT("Rig0.Rig0")));
         if (!TestNotNull(Model + TEXT(" held rig"), Rig)) continue;
+        if (!bAutomatic)
+        {
+            for (const TCHAR* Marker : {TEXT("RearSight"), TEXT("FrontSight"), TEXT("SightUp")})
+                TestTrue(Model + TEXT(" contains ") + Marker, Rig->GetRefSkeleton().FindBoneIndex(FName(Marker)) != INDEX_NONE);
+        }
         TSet<const UAnimSequence*> Distinct;
         for (const TCHAR* Role : {TEXT("Idle"), TEXT("Walk"), TEXT("Fire"), TEXT("Reload")})
         {
