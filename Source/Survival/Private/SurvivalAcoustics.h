@@ -19,6 +19,7 @@ public:
     static void WorldEvent(AActor* Source, ESurvivalSound Sound, const FVector& At, float Pitch=1.f);
     void Listen(ESurvivalSound Sound, const FVector& At, float Pitch);
 
+    void ShellSeated() { Cue(3, 1.f); }
     void Reload(float Progress, float Duration, bool Rifle, bool MagazineTrack);
     virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
 protected:

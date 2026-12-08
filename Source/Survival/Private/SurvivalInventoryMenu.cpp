@@ -756,7 +756,7 @@ void LoadGearBrushes(TArray<FSlateBrush>& GearIcons, TStrongObjectPtr<UTexture2D
             {0,153,329,475,639,800}, {0,151,326,477,637,800}, {0,151,340,482,641,800},
             {0,152,322,480,639,800}, {0,155,327,478,637,800}, {0,153,327,476,635,800}};
         constexpr int32 Cells[] = { 0,1,3,10,11,12,13,20,21,22,23,-1,-1,-1,33,30,31,32,34,
-            40,41,42,43,50,51,52,53,60,61,62,64,70,71,73,74,22,32 };
+            40,41,42,43,50,51,52,53,60,61,62,64,70,71,73,74,22,32,20,53,62,74 };
         static_assert(UE_ARRAY_COUNT(Cells) == UE_ARRAY_COUNT(SurvivalGear));
         for (int32 Index = 0; Index < UE_ARRAY_COUNT(Cells); ++Index)
         {
@@ -767,9 +767,13 @@ void LoadGearBrushes(TArray<FSlateBrush>& GearIcons, TStrongObjectPtr<UTexture2D
             Brush.DrawAs = ESlateBrushDrawType::Image;
             Brush.SetResourceObject(Atlas);
             Brush.SetImageSize(FVector2D(44,44));
+            const FStringView MeshId(SurvivalGear[Index].MeshOverride ? SurvivalGear[Index].MeshOverride : SurvivalGear[Index].Id);
+            float Top = Edges[Row][0], Bottom = Edges[Row][1];
+            if (MeshId.EndsWith(TEXT("_top"))) Bottom = FMath::Lerp(Top,Bottom,.56f);
+            if (MeshId.EndsWith(TEXT("_trousers")) && !MeshId.Equals(TEXT("woven_fiber_trousers"))) Top = FMath::Lerp(Top,Bottom,.50f);
             Brush.SetUVRegion(FBox2f(
-                FVector2f((Starts[Row][Column] + 2) / 800.0f, Edges[Row][0] / 1303.0f),
-                FVector2f((Starts[Row][Column + 1] - 2) / 800.0f, Edges[Row][1] / 1303.0f)));
+                FVector2f((Starts[Row][Column] + 2) / 800.0f, Top / 1303.0f),
+                FVector2f((Starts[Row][Column + 1] - 2) / 800.0f, Bottom / 1303.0f)));
         }
     }
 }
@@ -1060,11 +1064,11 @@ void SSurvivalInventoryMenu::Construct(const FArguments& Args)
     Portrait.SetImageSize(FVector2D(180,240));
     TSharedRef<SVerticalBox> LeftSlots = SNew(SVerticalBox);
     TSharedRef<SVerticalBox> RightSlots = SNew(SVerticalBox);
-    const TCHAR* WearSlots[] = {TEXT("Helmet"),TEXT("Eyes"),TEXT("Face"),TEXT("Torso"),TEXT("Body"),
+    const TCHAR* WearSlots[] = {TEXT("Helmet"),TEXT("Eyes"),TEXT("Face"),TEXT("Torso"),
                                 TEXT("Vest"),TEXT("Hands"),TEXT("Belt"),TEXT("Legs")};
     for (int32 I = 0; I < UE_ARRAY_COUNT(WearSlots); ++I)
     {
-        auto Column = I < 5 ? LeftSlots : RightSlots;
+        auto Column = I < 4 ? LeftSlots : RightSlots;
         Column->AddSlot().FillHeight(1).Padding(2)[SNew(SWearSlot).Player(Player.Get()).WearSlot(FString(WearSlots[I])).GearIcons(GearIcons.GetData())];
     }
     Profile->AddSlot().AutoHeight().Padding(0,0,0,12)[SectionLabel(TEXT("STATUS"))];

@@ -546,6 +546,7 @@ def prepare(force_structures=False, force_biomes=False):
     failures = []
     def import_arsenal():
         runpy.run_path(str(TOOLS / "prepare_arsenal.py"))["prepare"](TOOLS, SOURCE, ART, import_asset, import_skeletal_pack)
+        runpy.run_path(str(TOOLS / "weapon_handling.py"))["prepare"]()
     def import_vehicles():
         output = TOOLS.parent / "Saved" / "GeneratedArt" / "Vehicles"
         glb = runpy.run_path(str(TOOLS / "vehicle_meshes.py"))["prepare"](output, TOOLS)
@@ -557,6 +558,7 @@ def prepare(force_structures=False, force_biomes=False):
             import_asset(path, ART + "/Vehicles/" + path.stem, unreal.StaticMesh, refresh_if_source_changed=True)
     def import_archery():
         runpy.run_path(str(TOOLS / "prepare_archery.py"))["prepare"](TOOLS, SOURCE, ART, import_asset)
+        runpy.run_path(str(TOOLS / "weapon_handling.py"))["prepare_palms"]()
     if os.environ.get("SURVIVAL_PREPARED_MARKER"):
         import equipment_art
         equipment_art.prepare()

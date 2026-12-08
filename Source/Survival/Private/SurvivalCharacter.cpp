@@ -1,4 +1,7 @@
 #include "SurvivalCharacter.h"
+#include "SurvivalReloadPose.h"
+#include "SurvivalBodyMesh.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "SurvivalThreat.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
@@ -74,7 +77,7 @@ UStaticMesh* FirearmWorldMesh(int32 Model)
 {
     if (Model < 0 || Model >= UE_ARRAY_COUNT(Arsenal)) return nullptr;
     const TCHAR* AssetName = Model == 0 ? TEXT("Sidearm") : Model == 1 ? TEXT("Sniper") : Arsenal[Model].Asset;
-    const TCHAR* Directory = IsFieldWeapon(Arsenal[Model].Family) ? TEXT("FieldHands") : Model >= 4 && Model <= 8 ? TEXT("SightSurface") :
+    const TCHAR* Directory = IsFieldWeapon(Arsenal[Model].Family) ? (Arsenal[Model].Family == ESurvivalItem::Knife ? TEXT("FieldHands") : TEXT("NockHands")) : Model >= 4 && Model <= 8 ? TEXT("SightSurface") :
         Model == 3 || Model >= DesertEagleModel ? TEXT("ServiceSurface") :
         (Model == 0 || Model == 2) ? TEXT("OpticSurface") : TEXT("Assembly/Geometry");
     const FString Path = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/World.World"), AssetName, Directory);
@@ -105,7 +108,8 @@ const FName SniperMuzzle(TEXT("ViewMuzzle"));
 const FName ViewmodelGripBone(TEXT("PBody_058"));
 }
 
-ASurvivalCharacter::ASurvivalCharacter()
+ASurvivalCharacter::ASurvivalCharacter(const FObjectInitializer& Initializer)
+    : Super(Initializer.SetDefaultSubobjectClass<USurvivalBodyMesh>(ACharacter::MeshComponentName))
 {
     FleetPouch.Init(0,4*ASurvivalBicycle::PartCount);
     ScooterPouch.Init(0, ASurvivalBicycle::PartCount);
@@ -237,6 +241,9 @@ void ASurvivalCharacter::BeginPlay()
             AimFocusMaterial = UMaterialInstanceDynamic::Create(Focus, this);
     }
     RifleViewmodel->AddTickPrerequisiteActor(this);
+    SidearmViewmodel->AddTickPrerequisiteActor(this);
+    GetMesh()->AddTickPrerequisiteComponent(RifleViewmodel);
+    GetMesh()->AddTickPrerequisiteComponent(SidearmViewmodel);
     RifleViewmodel->RegisterOnBoneTransformsFinalizedDelegate(
         FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ASurvivalCharacter::ApplySniperClearance));
     USkeletalMesh* SurvivorMesh = LoadObject<USkeletalMesh>(nullptr,
@@ -297,7 +304,7 @@ void ASurvivalCharacter::Tick(float DeltaSeconds)
             ? FMath::Clamp(1. - (End - GetWorld()->GetTimeSeconds()) / Duration, 0., 1.) : -1.f;
         const bool MagazineTrack = Rifle && EquippedFirearm >= 0 && EquippedFirearm < UE_ARRAY_COUNT(Arsenal)
             && FCString::Strcmp(Arsenal[EquippedFirearm].Asset, TEXT("AK12")) == 0;
-        Acoustics->Reload(Progress, Duration, Rifle, MagazineTrack);
+        Acoustics->Reload(Rifle && ShotgunShells ? -1.f : Progress, Duration, Rifle, MagazineTrack);
     }
     if (!HasAuthority() && IsLocallyControlled() && GetWorld()->GetTimeSeconds() >= NextHordeReport)
     {
@@ -375,7 +382,11 @@ void ASurvivalCharacter::Tick(float DeltaSeconds)
     UpdateConsumption(DeltaSeconds);
     if (bCharacterPortrait) UpdateWoundPins();
     UpdateFear(DeltaSeconds);
-    if (IsLocallyControlled()) WeaponSwayRoot->SetRelativeRotation(WeaponSway());
+    if (IsLocallyControlled())
+    {
+        if (ThirdPersonWeaponRig()) WeaponSwayRoot->SetWorldRotation(GetControlRotation().Quaternion()*WeaponSway().Quaternion());
+        else WeaponSwayRoot->SetRelativeRotation(WeaponSway());
+    }
     UpdateRifle();
     UpdateSurvivorAnimation(DeltaSeconds);
     if (bHasSidearm && HealthPoints > 0)
@@ -1472,15 +1483,24 @@ void ASurvivalCharacter::EquipSidearm()
     UpdateSidearmView();
 }
 
+USkeletalMeshComponent* ASurvivalCharacter::ThirdPersonWeaponRig() const
+{
+    if (!bThirdPerson || MountedBike || bBuildMode || bInventoryOpen || HealthPoints<=0 || Consuming!=ESurvivalItem::None ||
+        !IsWeaponItem(GetHotbarItem(ActiveHotbarSlot))) return nullptr;
+    auto* Rig = IsSidearmSelected() ? SidearmViewmodel.Get() : RifleViewmodel.Get();
+    return Rig && Rig->DoesSocketExist(TEXT("GripPalmRight")) ? Rig : nullptr;
+}
+
 void ASurvivalCharacter::UpdateSidearmView()
 {
     RefreshPrimitiveTool();
     UpdateFirearmModel();
+    if (!ThirdPersonWeaponRig()) WeaponSwayRoot->SetRelativeLocation(FVector::ZeroVector);
     UpdateRifleView();
     HeldWeaponSurface->SetHiddenInGame(!HeldWeaponSurface->GetStaticMesh() || Consuming!=ESurvivalItem::None || MountedBike || bThirdPerson || bBuildMode
         || bInventoryOpen || HealthPoints <= 0 || !IsWeaponItem(GetHotbarItem(ActiveHotbarSlot)));
     const bool bVisible = Consuming==ESurvivalItem::None && !MountedBike && IsSidearmSelected() && !bBuildMode && !bInventoryOpen && HealthPoints > 0;
-    SidearmViewmodel->SetHiddenInGame(!bVisible || bThirdPerson || !bViewmodelReady);
+    SidearmViewmodel->SetHiddenInGame(!bVisible || (bThirdPerson && !ThirdPersonWeaponRig()) || !bViewmodelReady);
     RefreshAttachments();
     if (!Sidearm)
     {
@@ -1491,7 +1511,7 @@ void ASurvivalCharacter::UpdateSidearmView()
     if (bThirdPerson)
     {
         const bool bHandAvailable = GetMesh()->DoesSocketExist(Hand);
-        Sidearm->SetActorHiddenInGame(!bVisible || !bHandAvailable);
+        Sidearm->SetActorHiddenInGame(!bVisible || !bHandAvailable || ThirdPersonWeaponRig());
         if (bHandAvailable)
         {
             Sidearm->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, Hand);
@@ -1554,6 +1574,10 @@ void ASurvivalCharacter::UpdateFirearmModel()
     if (!bWeapon || !WeaponItems.IsValidIndex(Active.WeaponId)) return;
     const int32 Model = FirearmIndex(Active.Item, WeaponItems[Active.WeaponId].Firearm);
     if (Model == EquippedFirearm) return;
+    BowNock = nullptr;
+    ArrowMaterialSlot = INDEX_NONE;
+    bShowsArrow = true;
+    BowNockSeconds = 0.;
     SidearmAimedShotAt = -1.;
     EquippedFirearm = Model;
     const bool bPistol = Active.Item == ESurvivalItem::Sidearm;
@@ -1604,7 +1628,10 @@ void ASurvivalCharacter::UpdateFirearmModel()
     };
     if (IsFieldWeapon(Active.Item))
     {
-        const FString Directory = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/FieldHands/"), Arsenal[Model].Asset);
+        const bool bArchery = Active.Item != ESurvivalItem::Knife;
+        const FString Directory = FString::Printf(TEXT("/Game/Art/Crossroads/Arsenal/%s/%s/"), Arsenal[Model].Asset,
+            bArchery ? TEXT("NockHands") : TEXT("FieldHands"));
+        if (bArchery) BowNock = LoadObject<UAnimSequence>(nullptr, *(Directory + TEXT("NockFumble")), nullptr, LOAD_NoWarn);
         auto* Rig = LoadObject<USkeletalMesh>(nullptr, *(Directory + TEXT("Rig0.Rig0")), nullptr, LOAD_NoWarn);
         RifleHold = LoadObject<UAnimSequence>(nullptr, *(Directory + TEXT("Presentation0.Presentation0")), nullptr, LOAD_NoWarn);
         if (!Rig || !RifleHold || !Surface)
@@ -1613,6 +1640,8 @@ void ASurvivalCharacter::UpdateFirearmModel()
             return;
         }
         View->SetSkeletalMesh(Rig);
+        for (const FName Slot : View->GetMaterialSlotNames())
+            if (Slot.ToString().Contains(TEXT("NockedArrow"))) ArrowMaterialSlot = View->GetMaterialIndex(Slot);
         RefreshViewmodelGear(View);
         View->PlayAnimation(RifleHold, false);
         View->SetPlayRate(0.f);
@@ -1939,7 +1968,7 @@ void ASurvivalCharacter::UpdateWeaponAim(float DeltaSeconds)
     const bool bPistolAiming = IsAimingSidearm() && !bHipShotPlaying;
     const bool bThermal = HeldOptic == ThermalSight || HeldOptic == IRSight;
     const bool bMagnified = bThermal || HeldOptic == FactoryScope || HeldOptic == VariableScope;
-    const bool bScopeAiming = bMagnified && IsAimingRifle() && IsLocallyControlled();
+    const bool bScopeAiming = bMagnified && (IsAimingRifle() || IsAimingSidearm()) && IsLocallyControlled();
     const float PreviousAim = AimBlend;
     AimBlend = FMath::FInterpConstantTo(AimBlend, bPistolAiming ? 1.0f : 0.0f, DeltaSeconds, 7.0f);
     ScopeBlend = FMath::FInterpConstantTo(ScopeBlend, bScopeAiming ? 1.0f : 0.0f, DeltaSeconds, 6.0f);
@@ -2066,6 +2095,14 @@ void ASurvivalCharacter::UpdateScopeCapture(float Blend, bool bVariable)
     ScopeCapture->CaptureSceneDeferred();
 }
 
+UAnimSequence* ASurvivalCharacter::ChooseReloadPose(UAnimSequence* Normal) const
+{
+    if (!Normal || FearPercent < 40) return Normal;
+    const FString Path = Normal->GetOutermost()->GetName() + TEXT("Fumble");
+    auto* Variant = LoadObject<UAnimSequence>(nullptr, *Path, nullptr, LOAD_NoWarn);
+    return Variant ? Variant : Normal;
+}
+
 void ASurvivalCharacter::StartReload()
 {
     const double Now = GetWorld()->GetTimeSeconds();
@@ -2087,7 +2124,8 @@ void ASurvivalCharacter::StartReload()
             PythonReloadRounds, PythonReloadRounds);
         Clip = LoadObject<UAnimSequence>(nullptr, *Path);
     }
-    const float Rate = (HasWeaponMod(ESurvivalItem::Sidearm, QuickMagazine) ? 1.35f : 1.0f) / FearRecoveryScale();
+    Clip = ChooseReloadPose(Clip);
+    const float Rate = HasWeaponMod(ESurvivalItem::Sidearm, QuickMagazine) ? 1.35f : 1.f;
     PythonReloadRate = Rate;
     const float Fallback = EquippedFirearm == PythonModel ? 1.88f + .85f * PythonReloadRounds : 1.4f;
     SidearmReloadDuration = (Clip ? Clip->GetPlayLength() : Fallback) / Rate;
@@ -2201,7 +2239,7 @@ double ASurvivalCharacter::FieldDrawFraction() const
 {
     if (FieldDrawAt < 0) return 0.;
     const double Duration = HasWeaponMod(GetHotbarItem(ActiveHotbarSlot), BowBinding) ? .64 : .85;
-    return FMath::Clamp((GetWorld()->GetTimeSeconds() - FieldDrawAt) / Duration, 0., 1.);
+    return FMath::Clamp((GetWorld()->GetTimeSeconds() - FieldDrawAt - BowNockSeconds) / Duration, 0., 1.);
 }
 
 void ASurvivalCharacter::UpdateFieldPresentation(ESurvivalItem Weapon, float DeltaSeconds)
@@ -2231,7 +2269,27 @@ void ASurvivalCharacter::UpdateFieldPresentation(ESurvivalItem Weapon, float Del
     const double Phase = Weapon == ESurvivalItem::Knife || Weapon == ESurvivalItem::Crossbow
         ? (FieldActionAt >= 0 && Now < FieldReadyAt ? (Now - FieldActionAt) / (FieldReadyAt - FieldActionAt) : 0.)
         : FieldDrawFraction();
-    RifleViewmodel->SetPosition(RifleHold->GetPlayLength() * static_cast<float>(Phase), false);
+    const bool bArrowVisible = Items.Arrows > 0 && (FieldDrawAt >= 0. || Now >= FieldReadyAt);
+    if (ArrowMaterialSlot != INDEX_NONE && bArrowVisible != bShowsArrow)
+    {
+        bShowsArrow = bArrowVisible;
+        RifleViewmodel->SetMaterial(ArrowMaterialSlot, bShowsArrow ? nullptr :
+            LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Art/Crossroads/Arsenal/M_RemovedPart.M_RemovedPart")));
+    }
+    const bool bCrossbow = Weapon == ESurvivalItem::Crossbow;
+    const double NockAge = bCrossbow ? Now - (FieldReadyAt - BowNockSeconds) : Now - FieldDrawAt;
+    const bool bNocking = (bCrossbow ? FieldActionAt >= 0 : FieldDrawAt >= 0) &&
+        BowNock && NockAge >= 0. && NockAge < BowNockSeconds;
+    UAnimSequence* Clip = bNocking ? BowNock.Get() : RifleHold.Get();
+    if (CurrentRifleAnimation != Clip)
+    {
+        CurrentRifleAnimation = Clip;
+        RifleViewmodel->PlayAnimation(Clip, false);
+        RifleViewmodel->SetPlayRate(0.f);
+    }
+    const double ActionPhase = bCrossbow && FieldActionAt >= 0 && Now < FieldReadyAt ?
+        FMath::Clamp((Now-FieldActionAt)/(FieldReadyAt-BowNockSeconds-FieldActionAt), 0., 1.) : Phase;
+    RifleViewmodel->SetPosition(bNocking ? NockAge : Clip->GetPlayLength()*ActionPhase, false);
     AlignLens(GetOpenSightBlend(), 23.);
     UpdateScopeCapture(ScopeBlend,bVariable);
 }
@@ -2247,7 +2305,11 @@ void ASurvivalCharacter::UseFieldWeapon(ESurvivalItem Weapon)
     }
     if (Weapon != ESurvivalItem::Knife)
     {
-        if (Items.Arrows > 0 && FieldDrawAt < 0) FieldDrawAt = Now;
+        if (Items.Arrows > 0 && FieldDrawAt < 0)
+        {
+            FieldDrawAt = Now;
+            BowNockSeconds = FearPercent >= 40 && BowNock ? BowNock->GetPlayLength() : 0.;
+        }
         return;
     }
     FieldActionAt = Now;
@@ -2286,7 +2348,8 @@ void ASurvivalCharacter::ShootFieldArrow(ESurvivalItem Weapon, double Charge)
     Acoustics->Action(ESurvivalSound::BowLoose);
     ChangeItemCount(Ammo, -1);
     FieldActionAt = GetWorld()->GetTimeSeconds();
-    FieldReadyAt = FieldActionAt + (bCrossbow ? (HasWeaponMod(Weapon, BowBinding) ? .92 : 1.2) * FearRecoveryScale() : .22);
+    BowNockSeconds = bCrossbow && FearPercent >= 40 && BowNock ? BowNock->GetPlayLength() : 0.;
+    FieldReadyAt = FieldActionAt + (bCrossbow ? (HasWeaponMod(Weapon, BowBinding) ? .92 : 1.2) + BowNockSeconds : .22);
 }
 
 void ASurvivalCharacter::NotifyFieldHit(bool bHitZombie, bool bBlade)
@@ -2399,7 +2462,7 @@ void ASurvivalCharacter::ServerResidentBlade_Implementation(FVector_NetQuantize1
 void ASurvivalCharacter::ApplySniperClearance()
 {
     if (EquippedFirearm != 1 || !CurrentRifleAnimation || bThirdPerson || !IsRifleSelected() ||
-        (CurrentRifleAnimation != RifleFire && CurrentRifleAnimation != RifleReload)) return;
+        (CurrentRifleAnimation != RifleFire && CurrentRifleAnimation != ActiveRifleReload)) return;
 
     // Use this frame's evaluated pose. Every marker is bound to its moving part.
     // Start from the uncorrected hip/ADS pose so the displacement cannot accumulate.
@@ -2481,8 +2544,8 @@ void ASurvivalCharacter::LoadRifleViewmodel()
 void ASurvivalCharacter::UpdateRifleView()
 {
     const bool bVisible = Consuming==ESurvivalItem::None && !MountedBike && ((bHasRifle && IsRifleSelected()) || IsFieldWeapon(GetHotbarItem(ActiveHotbarSlot))) && !bBuildMode && !bInventoryOpen && HealthPoints > 0;
-    RifleViewmodel->SetHiddenInGame(!bVisible || bThirdPerson || !RifleHold);
-    RifleWorldMesh->SetHiddenInGame(!bVisible || !bThirdPerson ||
+    RifleViewmodel->SetHiddenInGame(!bVisible || (bThirdPerson && !ThirdPersonWeaponRig()) || !RifleHold);
+    RifleWorldMesh->SetHiddenInGame(!bVisible || !bThirdPerson || ThirdPersonWeaponRig() ||
         !GetMesh()->DoesSocketExist(FName(TEXT("RightHand"))));
 }
 
@@ -2516,8 +2579,13 @@ void ASurvivalCharacter::ReloadRifle()
         && GetRifleAmmo() < WeaponCapacity(ESurvivalItem::Rifle) && GetRifleReserve() > 0 && Now >= RifleReadyAt)
     {
         CurrentRifleAnimation = nullptr;
-        RifleReloadRate = (HasWeaponMod(ESurvivalItem::Rifle, QuickMagazine) ? 1.35f : 1.f) / FearRecoveryScale();
-        RifleReloadDuration = (RifleReload ? RifleReload->GetPlayLength() : 1.8f) / RifleReloadRate;
+        ActiveRifleReload = ChooseReloadPose(RifleReload);
+        RifleReloadRate = HasWeaponMod(ESurvivalItem::Rifle, QuickMagazine) ? 1.35f : 1.f;
+        ShotgunShells = EquippedFirearm == PumpShotgunModel ?
+            FMath::Min(WeaponCapacity(ESurvivalItem::Rifle)-GetRifleAmmo(), GetRifleReserve()) : 0;
+        ShotgunSeated = 0;
+        const double Extra = FMath::Max(0, ShotgunShells-1)*SurvivalReloadPose::Loop;
+        RifleReloadDuration = ((ActiveRifleReload ? ActiveRifleReload->GetPlayLength() : 2.1083) + Extra) / RifleReloadRate;
         RifleReloadAt = Now + RifleReloadDuration;
     }
 }
@@ -2525,21 +2593,31 @@ void ASurvivalCharacter::ReloadRifle()
 void ASurvivalCharacter::UpdateRifle()
 {
     const double Now = GetWorld()->GetTimeSeconds();
-    if (IsRifleSelected() && IsRifleReloading() && Now >= RifleReloadAt)
+    const double ReloadTime = (Now - (RifleReloadAt - RifleReloadDuration))*RifleReloadRate;
+    if (IsRifleSelected() && IsRifleReloading())
     {
         const int32 Space = FMath::Max(0, WeaponCapacity(ESurvivalItem::Rifle) - GetRifleAmmo());
-        const int32 Transfer = FMath::Min(EquippedFirearm == PumpShotgunModel ? FMath::Min(1, Space) : Space, GetRifleReserve());
-        ChangeItemCount(ActiveAmmo(), -Transfer);
-        WeaponItems[Toolbelt[ActiveHotbarSlot].WeaponId].Ammo += Transfer;
-        RifleReloadAt = -1.0;
-        if (EquippedFirearm == PumpShotgunModel && Transfer > 0) ReloadRifle();
+        const int32 Due = ShotgunShells ? SurvivalReloadPose::ShotgunSeated(ReloadTime, ShotgunShells)-ShotgunSeated :
+            Now >= RifleReloadAt ? Space : 0;
+        const int32 Transfer = FMath::Min3(Due, Space, GetRifleReserve());
+        if (Transfer > 0)
+        {
+            ChangeItemCount(ActiveAmmo(), -Transfer);
+            WeaponItems[Toolbelt[ActiveHotbarSlot].WeaponId].Ammo += Transfer;
+            if (ShotgunShells)
+            {
+                ShotgunSeated += Transfer;
+                Acoustics->ShellSeated();
+            }
+        }
+        if (Now >= RifleReloadAt) RifleReloadAt = -1.;
     }
     if (!IsRifleSelected()) return;
     const bool bWalk = RifleWalk && !IsAimingRifle() && GetVelocity().SizeSquared2D() > FMath::Square(20.0);
     UAnimSequence* Desired = bWalk ? RifleWalk.Get() : RifleHold.Get();
-    if (IsRifleReloading() && RifleReload)
+    if (IsRifleReloading() && ActiveRifleReload)
     {
-        Desired = RifleReload.Get();
+        Desired = ShotgunShells && ReloadTime >= SurvivalReloadPose::LoopEnd ? RifleReload.Get() : ActiveRifleReload.Get();
     }
     else if (Now < RifleShotEndsAt && RifleFire)
     {
@@ -2556,8 +2634,10 @@ void ASurvivalCharacter::UpdateRifle()
         const float Rate = bFire && (HasWeaponMod(ESurvivalItem::Rifle, FasterBolt) || HasWeaponMod(ESurvivalItem::Rifle, PumpActionKit)) ? 1.25f :
             bReload ? RifleReloadRate :
             1.f;
-        RifleViewmodel->SetPlayRate(Rate);
+        RifleViewmodel->SetPlayRate(bReload && ShotgunShells ? 0.f : Rate);
     }
+    if (IsRifleReloading() && ShotgunShells && Desired)
+        RifleViewmodel->SetPosition(SurvivalReloadPose::ShotgunClipTime(ReloadTime, ShotgunShells), false);
 }
 
 void ASurvivalCharacter::BuyTraining(ETraining Entry, int32 TargetRank)
@@ -3901,7 +3981,7 @@ void ASurvivalCharacter::RefreshGear()
         if (Index < 0 || Index >= UE_ARRAY_COUNT(SurvivalGear)) continue;
         const auto& Gear = SurvivalGear[Index];
         const TCHAR* MeshId = Gear.MeshOverride ? Gear.MeshOverride : Gear.Id;
-        const FString Path = FString::Printf(TEXT("/Game/Art/Equipment/%s/Worn/SK_%s.SK_%s"), MeshId, MeshId, MeshId);
+        const FString Path = FString::Printf(TEXT("/Game/Art/Equipment/%s/Tailored/SK_%s.SK_%s"), MeshId, MeshId, MeshId);
         USkeletalMesh* Garment = LoadObject<USkeletalMesh>(nullptr, *Path);
         if (!Garment) continue;
         auto* Part = NewObject<USkeletalMeshComponent>(this);
@@ -4309,6 +4389,13 @@ void ASurvivalCharacter::RefreshAttachments()
                 if (Materials.IsValidIndex(Index)) Original = Materials[Index].MaterialInterface;
             }
             if (Original) Name += TEXT(" ") + Original->GetName();
+            if (SkinnedComponent && Name.Contains(TEXT("Viewmodel")) &&
+                (Name.Contains(TEXT("Sleeve")) || Name.Contains(TEXT("Gloves"))))
+            {
+                if (ThirdPersonWeaponRig()) Component->SetMaterial(Index, Hidden);
+                else if (Component->GetMaterial(Index)==Hidden) Component->SetMaterial(Index,nullptr);
+                continue;
+            }
             const int32 Prefix = Name.Find(TEXT("GunPart"));
             if (Prefix == INDEX_NONE || Name.Len() <= Prefix + 7) continue;
             const int32 Slot = Name[Prefix + 7] - '0';
@@ -4338,14 +4425,16 @@ void ASurvivalCharacter::RefreshAttachments()
     ApplySections(Model);
     if (!bPreview)
     {
-        ApplySections(bRifle ? RifleViewmodel.Get() : SidearmViewmodel.Get());
+        auto* View = bRifle ? RifleViewmodel.Get() : SidearmViewmodel.Get();
+        ApplySections(View);
+        if (!bThirdPerson) RefreshViewmodelGear(View);
     }
-    const bool bViewmodel = !bPreview && !bThirdPerson;
+    const bool bViewmodel = !bPreview && (!bThirdPerson || ThirdPersonWeaponRig());
     if (bViewmodel) HeldOptic = Optic;
     UMeshComponent* Parent = Model;
     if (bViewmodel)
     {
-        if (HeldWeaponSurface->GetStaticMesh()) Parent = HeldWeaponSurface.Get();
+        if (!bThirdPerson && HeldWeaponSurface->GetStaticMesh()) Parent = HeldWeaponSurface.Get();
         else
         {
             Parent = bRifle ? RifleViewmodel.Get() : SidearmViewmodel.Get();
@@ -4423,7 +4512,9 @@ void ASurvivalCharacter::RefreshAttachments()
         const auto ArtBounds = Part->GetStaticMesh()->GetBounds();
         const FVector Extent = ArtBounds.BoxExtent;
         const bool bWindow = ArtMesh && Part->DoesSocketExist(TEXT("OpticEye")) && Part->DoesSocketExist(TEXT("OpticRim"));
-        const FQuat Orient = Index == Foregrip ? FQuat::Identity : bWindow ? Part->GetSocketTransform(TEXT("OpticEye"), RTS_Component).GetRotation().Inverse() : !ArtMesh ? FQuat::Identity : Extent.Z >= Extent.X && Extent.Z >= Extent.Y ?
+        const bool AuthoredFrame = Index == Foregrip || Index == ExtendedMagazine || Index == QuickMagazine ||
+            Index == GripWrap || Index == BarrelWeight || Index == Sling || Index == FasterBolt;
+        const FQuat Orient = AuthoredFrame ? FQuat::Identity : bWindow ? Part->GetSocketTransform(TEXT("OpticEye"), RTS_Component).GetRotation().Inverse() : !ArtMesh ? FQuat::Identity : Extent.Z >= Extent.X && Extent.Z >= Extent.Y ?
             FRotator(90,0,0).Quaternion() : Extent.Y > Extent.X ? FRotator(0,90,0).Quaternion() : FQuat::Identity;
         const FVector Scale = ArtMesh ? FVector(Cm * Mod.Dimensions.GetMax() / FMath::Max(.001, 2 * Extent.GetMax())) :
             Mod.Dimensions * Cm / 100.;
@@ -4463,7 +4554,30 @@ void ASurvivalCharacter::RefreshAttachments()
                 Part->SetMaterial(I,Scope ? nullptr : Hidden);
             }
         }
-        Part->SetRelativeTransform(Target.GetRelativeTransform(Anchor));
+        FTransform Relative = Target.GetRelativeTransform(Anchor);
+        // Receiver sockets define the ready fit. Magazines and the pump grip must
+        // then follow the driven part throughout the animation.
+        auto* Skin = Cast<USkeletalMeshComponent>(Parent);
+        if (Skin && Skin->GetSkeletalMeshAsset() &&
+            (Index == ExtendedMagazine || Index == QuickMagazine || (Index == Foregrip && GunModel == PumpShotgunModel)))
+        {
+            constexpr const TCHAR* Moving[] = {TEXT("Pmag_061"),TEXT("Sniper_mag"),TEXT("Mag_019"),nullptr,
+                TEXT("Mag_060"),TEXT("R0_n77"),TEXT("R43_n64"),TEXT("R0_n183"),TEXT("R0_n1081"),
+                nullptr,nullptr,nullptr,nullptr,nullptr,TEXT("Magazine_0732"),TEXT("Pump_061")};
+            static_assert(UE_ARRAY_COUNT(Moving)==UE_ARRAY_COUNT(Arsenal));
+            const auto* Mesh = Skin->GetSkeletalMeshAsset();
+            const auto* Socket = Mesh->FindSocket(Bone);
+            const FName Driven(Moving[GunModel] ? Moving[GunModel] : TEXT(""));
+            const int32 DrivenIndex = Skin->GetBoneIndex(Driven);
+            if (Socket && DrivenIndex != INDEX_NONE)
+            {
+                const FTransform RestMount = Socket->GetSocketLocalTransform() *
+                    FTransform(Mesh->GetComposedRefPoseMatrix(Skin->GetBoneIndex(Socket->BoneName)));
+                Relative = (Relative*RestMount).GetRelativeTransform(FTransform(Mesh->GetComposedRefPoseMatrix(DrivenIndex)));
+                Part->SetupAttachment(Parent, Driven);
+            }
+        }
+        Part->SetRelativeTransform(Relative);
         Part->SetVisibleInSceneCaptureOnly(bPreview);
         Part->SetOnlyOwnerSee(bViewmodel);
         Part->RegisterComponent();
@@ -4492,8 +4606,16 @@ void ASurvivalCharacter::RefreshAttachments()
         {
             if ((Index == FactoryScope && !bMoveScope) || Index == BurstTrigger || Index == AutoTrigger || Index == PumpActionKit || Index == BowBinding || Index == KnifeWrap || Index == KnifeBalance) continue;
             const auto& Mod = WeaponMods[Index];
+            if (static_cast<int32>(Mod.Slot) >= UE_ARRAY_COUNT(MountNames) ||
+                !Parent->DoesSocketExist(FName(MountNames[static_cast<int32>(Mod.Slot)]))) continue;
             const TCHAR* Art = nullptr;
-            if (Index == Suppressor) Art = bRifle ? TEXT("SuppressorRifle") : TEXT("SuppressorPistol");
+            if (Index == ExtendedMagazine) Art = TEXT("MagazineExtension");
+            else if (Index == QuickMagazine) Art = TEXT("MagazineTab");
+            else if (Index == GripWrap) Art = TEXT("GripBinding");
+            else if (Index == BarrelWeight) Art = TEXT("BarrelCollar");
+            else if (Index == Sling) Art = TEXT("SlingLoop");
+            else if (Index == FasterBolt) Art = TEXT("BoltKnob");
+            else if (Index == Suppressor) Art = bRifle ? TEXT("SuppressorRifle") : TEXT("SuppressorPistol");
             else if (Index == MuzzleBrake) Art = TEXT("MuzzleBrake");
             else if (Index == VariableScope) Art = TEXT("VariableEyepiece");
             else if (Index == RailReflex) Art = TEXT("RailReflex");

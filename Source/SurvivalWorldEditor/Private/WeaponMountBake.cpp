@@ -1,6 +1,10 @@
 #include "CrossroadsWorldBake.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimData/IAnimationDataController.h"
+#include "Animation/AnimData/IAnimationDataModel.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "Rendering/SkeletalMeshModel.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
@@ -344,5 +348,123 @@ bool UCrossroadsWorldBake::PrepareOpticWindow(UStaticMesh* Optic)
     }
     Optic->PostEditChange();
     Optic->MarkPackageDirty();
+    return true;
+}
+
+bool UCrossroadsWorldBake::BakeHandlingMiss(USkeletalMesh* Rig, UAnimSequence* Source, UAnimSequence* Variant,
+    const TArray<FName>& MovingBones, float ContactFraction, float WeaponLength)
+{
+    if (!Rig || !Source || !Variant || Source == Variant || WeaponLength <= 0 ||
+        Rig->GetSkeleton() != Source->GetSkeleton() || Source->GetSkeleton() != Variant->GetSkeleton()) return false;
+    const auto* Data = Source->GetDataModel();
+    const auto& Ref = Rig->GetRefSkeleton();
+    const auto* Rail = Rig->FindSocket(TEXT("MountRear"));
+    const auto* Muzzle = Rig->FindSocket(TEXT("MountMuzzle"));
+    if (!Data || !Rail || !Muzzle) return false;
+    const auto SocketPose = [&](const USkeletalMeshSocket* Socket) {
+        return Socket->GetSocketLocalTransform() * FTransform(Rig->GetComposedRefPoseMatrix(Ref.FindBoneIndex(Socket->BoneName)));
+    };
+    const FTransform Frame = SocketPose(Rail);
+    const double Units = FVector::Dist(Frame.GetLocation(), SocketPose(Muzzle).GetLocation()) / WeaponLength;
+    const int32 Count = Ref.GetNum();
+    TArray<FName> Names;
+    Data->GetBoneTrackNames(Names);
+    TArray<bool> Tracked, Moving;
+    Tracked.Init(false, Count);
+    Moving.Init(false, Count);
+    for (int32 I = 0; I < Count; ++I)
+    {
+        Tracked[I] = Names.Contains(Ref.GetBoneName(I));
+        const int32 Parent = Ref.GetParentIndex(I);
+        Moving[I] = MovingBones.Contains(Ref.GetBoneName(I)) || (Parent >= 0 && Moving[Parent]);
+    }
+    if (!Moving.Contains(true) || Units <= 0.) return false;
+    struct FKeys { TArray<FVector3f> P, S; TArray<FQuat4f> R; };
+    TArray<FKeys> Keys;
+    Keys.SetNum(Count);
+    TArray<FTransform> World, Locals;
+    World.SetNum(Count);
+    Locals.SetNum(Count);
+    const double Duration = Source->GetPlayLength();
+    const double Contact = Duration * ContactFraction;
+    const double Window = FMath::Min3(.46, Contact, Duration - Contact);
+    if (Window <= 0.) return false;
+    for (int32 K = 0; K < Data->GetNumberOfKeys(); ++K)
+    {
+        const double Time = Data->GetFrameRate().AsSeconds(K);
+        const double T = FMath::Clamp((Time - Contact + Window) / Window, 0., 1.);
+        // Approach outside the socket, withdraw briefly, then seat on the original frame.
+        const double Miss = FMath::Square(FMath::Sin(PI*T));
+        const double Back = FMath::Square(FMath::Sin(PI*FMath::Clamp((T-.36)/.64, 0., 1.)));
+        const FFrameTime Sample = Data->GetFrameRate().AsFrameTime(FMath::Max(0., Time-.14*Back));
+        for (int32 I=0; I<Count; ++I)
+        {
+            const FTransform Local = Tracked[I] ? Data->EvaluateBoneTrackTransform(Ref.GetBoneName(I), Sample, EAnimInterpolationType::Linear) : Ref.GetRefBonePose()[I];
+            const int32 Parent = Ref.GetParentIndex(I);
+            Locals[I] = Local;
+            World[I] = Parent < 0 ? Local : Local * World[Parent];
+        }
+        const FTransform Mount = Rail->GetSocketLocalTransform() * World[Ref.FindBoneIndex(Rail->BoneName)];
+        const FVector Offset = Mount.GetRotation().RotateVector(FVector(-1.2*Back, 3.4*Miss, -1.8*Back))*Units;
+        for (int32 I=0; I<Count; ++I)
+        {
+            const int32 Parent = Ref.GetParentIndex(I);
+            if (!Tracked[I] && !(Moving[I] && (Parent < 0 || !Moving[Parent]))) continue;
+            auto Local = Locals[I];
+            if (Moving[I] && (Parent < 0 || !Moving[Parent]))
+                Local.AddToTranslation(Parent < 0 ? Offset : World[Parent].InverseTransformVector(Offset));
+            Keys[I].P.Add(FVector3f(Local.GetTranslation()));
+            Keys[I].R.Add(FQuat4f(Local.GetRotation().GetNormalized()));
+            Keys[I].S.Add(FVector3f(Local.GetScale3D()));
+        }
+    }
+    auto& Controller = Variant->GetController();
+    IAnimationDataController::FScopedBracket Bracket(Controller, NSLOCTEXT("Crossroads", "HandlingMiss", "Animate reload correction"), false);
+    for (int32 I=0; I<Count; ++I)
+    {
+        if (!Keys[I].P.Num()) continue;
+        const FName Name = Ref.GetBoneName(I);
+        if (!Tracked[I]) Controller.AddBoneCurve(Name, false);
+        if (!Controller.SetBoneTrackKeys(Name, Keys[I].P, Keys[I].R, Keys[I].S, false)) return false;
+    }
+    return true;
+}
+
+bool UCrossroadsWorldBake::BakePalmMarker(USkeletalMesh* Rig, FName Wrist, FName Marker)
+{
+    if (!Rig || !Rig->GetImportedModel() || Rig->GetImportedModel()->LODModels.IsEmpty()) return false;
+    auto* Existing = Rig->FindSocket(Marker);
+    if (Existing && Existing->BoneName == Wrist) return true;
+    const auto& Ref = Rig->GetRefSkeleton();
+    const int32 Joint = Ref.FindBoneIndex(Wrist);
+    if (Joint == INDEX_NONE) return false;
+    FVector Sum(0.);
+    double Total = 0.;
+    for (const auto& Section : Rig->GetImportedModel()->LODModels[0].Sections)
+    {
+        if (!Rig->GetMaterials().IsValidIndex(Section.MaterialIndex)) continue;
+        const auto& Material = Rig->GetMaterials()[Section.MaterialIndex];
+        const FString Name = Material.MaterialSlotName.ToString()+GetNameSafe(Material.MaterialInterface.Get());
+        if (!Name.Contains(TEXT("Gloves"))) continue;
+        for (const auto& Vertex : Section.SoftVertices)
+        {
+            for (int32 Influence=0; Influence<MAX_TOTAL_INFLUENCES && Vertex.InfluenceWeights[Influence]; ++Influence)
+            {
+                const int32 Bone = Section.BoneMap[Vertex.InfluenceBones[Influence]];
+                if (Bone != Joint) continue;
+                const double Weight = Vertex.InfluenceWeights[Influence];
+                Sum += FVector(Vertex.Position)*Weight;
+                Total += Weight;
+            }
+        }
+    }
+    if (!Total) return false;
+    auto* Socket = Existing ? const_cast<USkeletalMeshSocket*>(Existing) : NewObject<USkeletalMeshSocket>(Rig);
+    Socket->SocketName = Marker;
+    Socket->BoneName = Wrist;
+    Socket->RelativeLocation = FTransform(Rig->GetComposedRefPoseMatrix(Joint)).InverseTransformPosition(Sum/Total);
+    if (!Existing) Rig->GetMeshOnlySocketList().Add(Socket);
+    Rig->PostEditChange();
+    Rig->MarkPackageDirty();
     return true;
 }

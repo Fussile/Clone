@@ -33,7 +33,7 @@ constexpr FResidentLook Looks[] = {
     {TEXT("Rowan Pike | Leatherworker"), nullptr},
     {TEXT("Raider | Bolt rifle"), TEXT("WoodenBolt")},
     {TEXT("Raider | Pistol"), TEXT("Makarov/OpticSurface")},
-    {TEXT("Raider | Bow"), TEXT("WoodenBow/FieldHands")},
+    {TEXT("Raider | Bow"), TEXT("WoodenBow/NockHands")},
     {TEXT("Raider | Blade"), TEXT("Knife/FieldHands")},
 };
 constexpr const TCHAR* Traders[] = {TEXT("Ellis"), TEXT("Mack"), TEXT("Kit"), TEXT("Pax"), TEXT("Ash"), TEXT("Rowan")};

@@ -135,23 +135,13 @@ void ASurvivalCharacter::UpdateFear(float DeltaSeconds)
 FRotator ASurvivalCharacter::WeaponSway() const
 {
     const auto Held = GetHotbarItem(ActiveHotbarSlot);
-    const float Scale = SurvivalFear::Handling(FearPercent)+Pharmacology.handlingPenalty();
+    const float Scale = Pharmacology.handlingPenalty();
     if (Scale <= 0.f || HealthPoints <= 0 || bBuildMode || bInventoryOpen || FitModel != INDEX_NONE ||
         (!IsWeaponItem(Held) && !IsModernTool(Held) && Held != ESurvivalItem::StoneSpear && Held != ESurvivalItem::StoneAxe))
         return FRotator::ZeroRotator;
     const double T = GetWorld()->GetTimeSeconds();
-    double ReloadDip = 0.;
-    if (IsReloading() || IsRifleReloading())
-    {
-        const double End = IsReloading() ? ReloadCompleteAt : RifleReloadAt;
-        const double Duration = IsReloading() ? SidearmReloadDuration : RifleReloadDuration;
-        const double Phase = FMath::Clamp(1. - (End - T) / FMath::Max(Duration, .001), 0., 1.);
-        // A brief dip and correction halfway through the clip, fading out before the weapon is ready.
-        ReloadDip = FMath::Square(FMath::Sin(PI * Phase)) * FMath::Sin(3. * PI * Phase);
-    }
-    return FRotator(Scale * (.82 * FMath::Sin(3.1 * T) + .22 * FMath::Sin(18.4 * T) + 2.1 * ReloadDip),
-        Scale * (1.12 * FMath::Sin(2.3 * T) + .28 * FMath::Sin(15.7 * T)),
-        Scale * (1.4 * FMath::Sin(2.9 * T) + 3. * ReloadDip));
+    return FRotator(Scale * .82 * FMath::Sin(3.1 * T),
+        Scale * 1.12 * FMath::Sin(2.3 * T), Scale * 1.4 * FMath::Sin(2.9 * T));
 }
 
 FVector ASurvivalCharacter::WeaponAimDirection() const

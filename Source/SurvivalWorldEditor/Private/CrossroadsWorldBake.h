@@ -4,6 +4,7 @@
 #include "CrossroadsWorldBake.generated.h"
 
 class USkeletalMesh;
+class UAnimSequence;
 
 class AActor;
 class ALandscape;
@@ -35,6 +36,11 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Crossroads World Bake")
     static bool RebuildFastBuiltMesh(UStaticMesh* Mesh);
 
+    UFUNCTION(BlueprintCallable, Category = "Crossroads Weapon Bake")
+    static bool BakePalmMarker(USkeletalMesh* Rig, FName Wrist, FName Marker);
+    UFUNCTION(BlueprintCallable, Category = "Crossroads Weapon Bake")
+    static bool BakeHandlingMiss(USkeletalMesh* Rig, UAnimSequence* Source, UAnimSequence* Variant,
+        const TArray<FName>& MovingBones, float ContactFraction, float WeaponLength);
     UFUNCTION(BlueprintCallable, Category = "Crossroads Weapon Bake")
     static bool PrepareOpticWindow(UStaticMesh* Optic);
     UFUNCTION(BlueprintCallable, Category = "Crossroads World Bake")

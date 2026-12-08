@@ -58,8 +58,10 @@ bool IsTree(const FHitResult& Hit)
 
 int32 FiberGear(I Item)
 {
-    if (Item == I::FiberShirt) return UE_ARRAY_COUNT(SurvivalGear) - 2;
-    if (Item == I::FiberPants) return UE_ARRAY_COUNT(SurvivalGear) - 1;
+    if (Item != I::FiberShirt && Item != I::FiberPants) return INDEX_NONE;
+    const TCHAR* Id = Item == I::FiberShirt ? TEXT("woven_fiber_shirt") : TEXT("woven_fiber_trousers");
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(SurvivalGear); ++Index)
+        if (FCString::Strcmp(Id,SurvivalGear[Index].Id) == 0) return Index;
     return INDEX_NONE;
 }
 }
