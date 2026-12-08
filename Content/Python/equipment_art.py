@@ -24,30 +24,36 @@ def prepare():
         current = assets.load_asset(path) if assets.does_asset_exist(path) else None
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
         item = source.stem.removeprefix("SM_")
-        fitted_name = "SK_" + item
-        fitted_folder = folder + "/Worn"
-        fitted_path = fitted_folder + "/" + fitted_name
-        worn = assets.load_asset(fitted_path) if assets.does_asset_exist(fitted_path) else None
-        revision = digest + rig_hash + slots[item]
-        if not worn or assets.get_metadata_tag(worn, "SurvivorFit") != revision:
-            if survivor is None:
-                survivor = fit["Survivor"](*glb["read_glb"](rig))
-            model, binary = glb["read_glb"](source)
-            fit["fit"](survivor, model, binary, slots[item])
-            generated = root / "Saved/GeneratedArt/Wearables" / (fitted_name + ".glb")
-            glb["write_glb"](generated, model, binary)
-            task = unreal.AssetImportTask()
-            task.filename = str(generated)
-            task.destination_path = fitted_folder
-            task.destination_name = fitted_name
-            task.automated = task.replace_existing = task.save = True
-            unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
-            worn = next(obj for obj in task.get_objects() if isinstance(obj, unreal.SkeletalMesh))
-            if worn.get_path_name().split(".")[0] != fitted_path and not assets.rename_loaded_asset(worn, fitted_path):
-                raise RuntimeError(f"Could not name fitted garment {item}")
-            assets.set_metadata_tag(worn, "SurvivorFit", revision)
-            if not assets.save_loaded_asset(worn, only_if_is_dirty=False):
-                raise RuntimeError(f"Could not save fitted garment {item}")
+        pieces = fit["OUTFIT_PARTS"].get(item, [])
+        if any(piece == "Legs" for piece, _ in pieces):
+            targets = [(item + "_top", "Torso"), (item + "_trousers", "Legs")]
+        else:
+            targets = [(item, slots[item])]
+        for mesh_id, slot in targets:
+            fitted_name = "SK_" + mesh_id
+            fitted_folder = f"/Game/Art/Equipment/{mesh_id}/Tailored"
+            fitted_path = fitted_folder + "/" + fitted_name
+            worn = assets.load_asset(fitted_path) if assets.does_asset_exist(fitted_path) else None
+            revision = digest + rig_hash + slot
+            if not worn or assets.get_metadata_tag(worn, "SurvivorFit") != revision:
+                if survivor is None:
+                    survivor = fit["Survivor"](*glb["read_glb"](rig))
+                model, binary = glb["read_glb"](source)
+                fit["fit"](survivor, model, binary, slot, item)
+                generated = root / "Saved/GeneratedArt/Wearables" / (fitted_name + ".glb")
+                glb["write_glb"](generated, model, binary)
+                task = unreal.AssetImportTask()
+                task.filename = str(generated)
+                task.destination_path = fitted_folder
+                task.destination_name = fitted_name
+                task.automated = task.replace_existing = task.save = True
+                unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+                worn = next(obj for obj in task.get_objects() if isinstance(obj, unreal.SkeletalMesh))
+                if worn.get_path_name().split(".")[0] != fitted_path and not assets.rename_loaded_asset(worn, fitted_path):
+                    raise RuntimeError(f"Could not name fitted garment {item}")
+                assets.set_metadata_tag(worn, "SurvivorFit", revision)
+                if not assets.save_loaded_asset(worn, only_if_is_dirty=False):
+                    raise RuntimeError(f"Could not save fitted garment {item}")
         if current and assets.get_metadata_tag(current, "GearSource") == digest:
             continue
         task = unreal.AssetImportTask()

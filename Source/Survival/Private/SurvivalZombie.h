@@ -31,6 +31,7 @@ protected:
     virtual void Tick(float DeltaSeconds) override;
 
 private:
+    friend class FEquippedHandlingTest;
     bool ProbePath(const FVector& Destination, FHitResult& Hit) const;
     void UpdatePerception(double Now);
     FVector ChooseMoveDirection(const FVector& Desired);

@@ -97,10 +97,13 @@ def fitted_grips(name, sections, doc):
                     v = [v[1],-v[0],v[2]]
                 rows.append([x+t if point else x for x,t in zip(v,target)])
             output[key]=rows
+        nocking = side == "R" and "NockHand" in bones
+        if nocking:
+            bone = "NockHand"
         count=len(output["POSITION"])
         output["JOINTS_0"]=[(bones.index(bone),0,0,0)]*count
         output["WEIGHTS_0"]=[(1,0,0,0)]*count
-        if name=="CompoundBow" and side=="R":
+        if name=="CompoundBow" and side=="R" and not nocking:
             # The long centre string segment interpolates 36% draw weight at the nock.
             output["JOINTS_0"]=[(bones.index("StringDraw"),bones.index("FieldRoot"),0,0)]*count
             output["WEIGHTS_0"]=[(.361,.639,0,0)]*count

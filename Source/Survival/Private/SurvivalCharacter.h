@@ -41,7 +41,8 @@ class ASurvivalCharacter : public ACharacter
     GENERATED_BODY()
 
 public:
-    ASurvivalCharacter();
+    ASurvivalCharacter(const FObjectInitializer& Initializer = FObjectInitializer::Get());
+    USkeletalMeshComponent* ThirdPersonWeaponRig() const;
     FString BicyclePrompt() const;
     FString AttachmentFitSummary() const;
     void CloseBicycleMenu();
@@ -393,6 +394,7 @@ private:
     UFUNCTION(Server, Reliable)
     void ServerHammer(ASurvivalBuildChunk* Chunk, int32 Id, int32 Tier, FVector_NetQuantize10 Point);
     friend class ASurvivalWildlife;
+    friend class FEquippedHandlingTest;
     void FieldMessage(const FString& Text) const;
     UFUNCTION(Server, Reliable)
     void ServerPlaceKit(uint8 ItemId, FVector_NetQuantize10 Point);
@@ -524,6 +526,16 @@ private:
     uint8 ReportedShots = 0, ReportedTargets = 0, ReportedStress = 0, ReportedFatigue = 0;
     UPROPERTY()
     TObjectPtr<USceneComponent> WeaponSwayRoot;
+    UAnimSequence* ChooseReloadPose(UAnimSequence* Normal) const;
+    UPROPERTY(Transient)
+    TObjectPtr<UAnimSequence> ActiveRifleReload;
+    UPROPERTY(Transient)
+    TObjectPtr<UAnimSequence> BowNock;
+    double BowNockSeconds = 0.;
+    int32 ArrowMaterialSlot = INDEX_NONE;
+    bool bShowsArrow = true;
+    int32 ShotgunShells = 0;
+    int32 ShotgunSeated = 0;
     float RifleReloadRate = 1.f;
     double RifleReloadDuration = 0.;
     void ToggleBuildMode();

@@ -190,29 +190,58 @@ int32 ASurvivalZombie::ArmorAt(SurvivalImpact::Zone Zone) const
 
 void ASurvivalZombie::FitArmor()
 {
-    if (!ArmorMask || GetNetMode()==NM_DedicatedServer) return;
-    const auto Attach=[this](const TCHAR* Asset,const TCHAR* Joint,float Width,float Height)
-    {
-        const FString Path=FString::Printf(TEXT("/Game/Art/Equipment/%s/SM_%s.SM_%s"),Asset,Asset,Asset);
-        auto* Geometry=LoadObject<UStaticMesh>(nullptr,*Path);
-        if (!Geometry) return;
-        FName Anchor;
-        for (int32 I=0; I<GetMesh()->GetNumBones(); ++I)
-            if (GetMesh()->GetBoneName(I).ToString().EndsWith(Joint)) {Anchor=GetMesh()->GetBoneName(I); break;}
-        auto* Part=NewObject<UStaticMeshComponent>(this);
-        Part->SetupAttachment(Anchor.IsNone() ? GetRootComponent() : static_cast<USceneComponent*>(GetMesh()),Anchor);
-        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Part->SetStaticMesh(Geometry);
-        Part->RegisterComponent();
-        const auto Bounds=Geometry->GetBounds();
-        const float Scale=Width/FMath::Max(1.,2.*FMath::Max(Bounds.BoxExtent.X,Bounds.BoxExtent.Y));
-        const FVector Center=Anchor.IsNone() ? GetActorLocation()+FVector(0,0,Height) : GetMesh()->GetSocketLocation(Anchor);
-        Part->SetWorldScale3D(FVector(Scale));
-        Part->SetWorldRotation(GetActorRotation());
-        Part->SetWorldLocation(Center-Part->GetComponentQuat().RotateVector(Bounds.Origin*Scale));
+    if (!ArmorMask || GetNetMode()==NM_DedicatedServer || !IdleAnimation) return;
+    auto* Body = GetMesh();
+    Body->PlayAnimation(IdleAnimation, true);
+    Body->TickAnimation(0.f, false);
+    Body->RefreshBoneTransforms();
+    const bool Toxic = EnemyKind == EEncounterEnemy::Toxic;
+    // Interchange sanitizes punctuation differently on the two donor rigs.
+    const auto Find = [Body](FString Key) -> FName {
+        for (int32 I=0; I<Body->GetNumBones(); ++I)
+        {
+            const FName Bone = Body->GetBoneName(I);
+            FString Name = Bone.ToString().Replace(TEXT("."), TEXT("_"));
+            if (Name.EndsWith(Key)) return Bone;
+        }
+        return NAME_None;
     };
-    if (ArmorMask&1) Attach(TEXT("mich_helmet_v1_full_setup_black"),TEXT("Head"),28.f,68.f);
-    if (ArmorMask&2) Attach(TEXT("modern_tactical_vest_plate_carrier"),TEXT("Spine2"),44.f,25.f);
+    const FName Head = Find(Toxic ? TEXT("Head_05") : TEXT("head_x_032"));
+    const FName Spine = Find(Toxic ? TEXT("Spine2_03") : TEXT("spine_04_x_017"));
+    const FName Hips = Find(Toxic ? TEXT("Spine_01") : TEXT("spine_01_x_014"));
+    const FName Left = Find(Toxic ? TEXT("LeftArm_08") : TEXT("arm_stretch_l_025"));
+    const FName Right = Find(Toxic ? TEXT("RightArm_012") : TEXT("arm_stretch_r_020"));
+    if (Head.IsNone() || Spine.IsNone() || Hips.IsNone() || Left.IsNone() || Right.IsNone()) return;
+    const FVector Shoulders = (Body->GetSocketLocation(Left)+Body->GetSocketLocation(Right))*.5;
+    const FVector Across = Body->GetSocketLocation(Left)-Body->GetSocketLocation(Right);
+    const FVector Up = Shoulders-Body->GetSocketLocation(Hips);
+    const auto Attach = [&](const TCHAR* Asset, FName Anchor, bool Helmet)
+    {
+        const FString Path = FString::Printf(TEXT("/Game/Art/Equipment/%s/Tailored/SK_%s.SK_%s"),Asset,Asset,Asset);
+        auto* Garment = LoadObject<USkeletalMesh>(nullptr, *Path);
+        if (!Garment) return;
+        const auto& Ref = Garment->GetRefSkeleton();
+        const auto Point = [&](const TCHAR* Bone) {
+            return Garment->GetComposedRefPoseMatrix(Ref.FindBoneIndex(FName(Bone))).GetOrigin();
+        };
+        const FVector SourceLeft = Point(TEXT("LeftArm")), SourceRight = Point(TEXT("RightArm"));
+        const FVector SourceShoulders = (SourceLeft+SourceRight)*.5;
+        const FQuat Bind = FRotationMatrix::MakeFromXZ(SourceLeft-SourceRight, SourceShoulders-Point(TEXT("Spine"))).ToQuat();
+        const FQuat Pose = FRotationMatrix::MakeFromXZ(Across, Up).ToQuat()*Bind.Inverse();
+        const double WidthScale = Across.Size()/FMath::Max(.01,FVector::Dist(SourceLeft,SourceRight));
+        const FVector SourceCenter = Helmet ? Point(TEXT("Head")) : (SourceShoulders+Point(TEXT("Spine")))*.5;
+        const FVector Center = Helmet ? Body->GetSocketLocation(Head) : (Shoulders+Body->GetSocketLocation(Hips))*.5;
+        auto* Part = NewObject<USkeletalMeshComponent>(this);
+        Part->SetupAttachment(Body,Anchor);
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetCanEverAffectNavigation(false);
+        Part->SetSkeletalMesh(Garment);
+        Part->SetRelativeTransform(FTransform(Pose,Center-Pose.RotateVector(SourceCenter*WidthScale),FVector(WidthScale))
+            .GetRelativeTransform(Body->GetSocketTransform(Anchor)));
+        Part->RegisterComponent();
+    };
+    if (ArmorMask&1) Attach(TEXT("mich_helmet_v1_full_setup_black"), Head, true);
+    if (ArmorMask&2) Attach(TEXT("modern_tactical_vest_plate_carrier"), Spine, false);
 }
 
 void ASurvivalZombie::UpdateLocomotion(bool bMoving)
