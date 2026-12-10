@@ -2,6 +2,13 @@
 
 #include "SurvivalVitals.h"
 
+inline bool ReplicateFieldSelection(ESurvivalItem Item)
+{
+    using I = ESurvivalItem;
+    return IsModernTool(Item) || Item==I::Knife || Item==I::StoneAxe || Item==I::SiphonKit ||
+        Item==I::SolarKit || Item==I::GeneratorKit;
+}
+
 struct FSurvivalTool
 {
     const TCHAR* Mesh;

@@ -301,9 +301,15 @@ private:
     UPROPERTY(Replicated) TArray<int32> CarriedBikeParts;
     UPROPERTY(Replicated) TArray<int32> ScooterPouch;
     UPROPERTY(Replicated) float PouchCharge=0;
-    UPROPERTY(Replicated) int32 PowerKit=-1;
-    float PackedFuel=0;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> PowerPreview;
+    ESurvivalItem PreviewKit=ESurvivalItem::None;
+    FVector PreviewExtent=FVector::ZeroVector;
+    FVector PreviewOffset=FVector::ZeroVector;
+    FStoredGenerator PendingGenerator;
+    void UpdatePowerPreview();
+    bool ElectricalPlacement(FHitResult& Hit) const;
     UPROPERTY(Replicated) TObjectPtr<ASurvivalPower> WireStart;
+    UFUNCTION(Server,Reliable) void ServerSiphon(ASurvivalSupplyCrate* Car, FVector_NetQuantize10 Point);
     void PlaceElectrical();
     bool PowerInteract(const FHitResult& Hit);
     FString PowerPrompt() const;
@@ -314,7 +320,7 @@ private:
     double NextDriveInput=0.;
     float LastRideYaw=0.f;
     UFUNCTION(Server,Unreliable) void ServerDriveVehicle(ASurvivalBicycle* Vehicle,float Throttle,float Turn,float Lift,bool Brake);
-    UFUNCTION(Server,Reliable) void ServerPlaceElectrical(FVector_NetQuantize10 Point);
+    UFUNCTION(Server,Reliable) void ServerPlaceElectrical(FVector_NetQuantize10 Point, uint8 ItemId, FStoredGenerator Generator);
     UFUNCTION(Server,Reliable) void ServerPowerInteract(ASurvivalPower* Device,FVector_NetQuantize10 Point,uint8 Action);
     UFUNCTION() void OnRep_MountedBike();
     UPROPERTY(ReplicatedUsing=OnRep_MountedBike) TObjectPtr<ASurvivalBicycle> MountedBike;
@@ -330,7 +336,7 @@ private:
     void BikeChoice(int32 Action, int32 Slot = 0);
     bool CanReachBike(const ASurvivalBicycle* Bike, FVector Contact) const;
     UFUNCTION(Server, Reliable)
-    void ServerBikeAction(ASurvivalBicycle* Bike, FVector_NetQuantize10 Contact, int32 Action, int32 Slot, int32 Revision);
+    void ServerBikeAction(ASurvivalBicycle* Bike, FVector_NetQuantize10 Contact, int32 Action, int32 Slot, int32 Revision, FStoredGenerator Generator);
     const UCameraComponent& GetAimCamera() const;
     bool FindPlanAimHit(double Reach, FHitResult& Hit) const;
     bool FindWorldAimHit(double Reach, FHitResult& Hit) const;
@@ -415,7 +421,7 @@ private:
     double NextServerFieldAction = 0;
     double NextResidentRound = 0.;
     UFUNCTION(Server, Reliable)
-    void ServerResidentRound(FVector_NetQuantizeNormal Direction, uint8 Kind, float ArrowSpeed);
+    void ServerResidentRound(FVector_NetQuantizeNormal Direction, uint8 Kind, float ArrowSpeed, uint8 AmmoId, int32 Quality);
     UFUNCTION(Server, Reliable)
     void ServerResidentBlade(FVector_NetQuantize10 Contact);
     bool bTouchingWater = false;

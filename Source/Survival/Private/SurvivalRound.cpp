@@ -43,19 +43,14 @@ ASurvivalRound::ASurvivalRound()
     InitialLifeSpan = 0.65f;
 }
 
-void ASurvivalRound::SetRifleRound(float BaseDamage)
-{
-    bRifleRound = true;
-    RifleBaseDamage = BaseDamage;
-    Movement->Velocity *= 1.8;
-    SetLifeSpan(0.8f);
-}
-
-void ASurvivalRound::SetCartridge(ESurvivalItem Item)
+void ASurvivalRound::SetCartridge(ESurvivalItem Item, float BaseDamage)
 {
     const FAmmoLoad* Ammo = FindAmmoLoad(Item);
     if (!Ammo) return;
     Cartridge = Item;
+    ShotDamage = BaseDamage;
+    bRifleRound = Ammo->Family != SurvivalImpact::Family::Pistol && Ammo->Family != SurvivalImpact::Family::Magnum;
+    if (bRifleRound) SetLifeSpan(.8f);
     // Arcade flight tuning in world units, shared by every gun that accepts this stack.
     constexpr float FlightScale[] = { 1.f, 1.08f, 1.55f, 1.8f, 1.65f, .95f };
     const float SpreadLoadScale = Ammo->Load == SurvivalImpact::Load::Buckshot ? .84f : 1.f;
@@ -115,16 +110,8 @@ void ASurvivalRound::HandleImpact(const FHitResult& Hit)
     const auto* Load=FindAmmoLoad(Cartridge);
     const auto ImpactDamage=[&](int Armor,SurvivalImpact::Zone Zone)
     {
-        float Base=ArrowDamage>0.f ? ArrowDamage : bRifleRound ? RifleBaseDamage : 32.f;
-        if (ArrowDamage>0.f || !Load) return Base*(1.f-.23f*Armor);
-        if (Shooter)
-        {
-            const auto& Progress=Shooter->GetProgression();
-            Base*=Progress.Effect(bRifleRound ? ETraining::Rifles : ETraining::Pistols);
-            Base*=Progress.Effect(bRifleRound ? ETraining::RifleTechnique : ETraining::PistolTechnique);
-            Base*=Shooter->TemporaryWeaponProficiency();
-        }
-        return SurvivalImpact::Damage(Load->Family,Load->Load,Zone,Armor,Base);
+        if (ArrowDamage>0.f || !Load) return ArrowDamage*(1.f-.23f*Armor);
+        return SurvivalImpact::Damage(Load->Load,Zone,Armor,ShotDamage);
     };
     const auto Region=[&](const ACharacter& Target)
     {
@@ -183,7 +170,7 @@ void ASurvivalRound::HandleImpact(const FHitResult& Hit)
     }
     else if (ASurvivalSupplyCrate* Object = Cast<ASurvivalSupplyCrate>(Hit.GetActor()))
     {
-        bDamaged = UGameplayStatics::ApplyDamage(Object, ArrowDamage > 0.f ? ArrowDamage : bRifleRound ? RifleBaseDamage : 32.0f,
+        bDamaged = UGameplayStatics::ApplyDamage(Object, ImpactDamage(0, SurvivalImpact::Zone::Torso),
             GetInstigatorController(), this, nullptr) > 0.0f;
     }
 

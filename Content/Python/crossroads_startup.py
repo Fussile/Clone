@@ -66,6 +66,7 @@ def prepare_if_needed():
                      ("BicycleHLOD", "ScooterHLOD", "ScooterFrame", "ScooterWheel", "ScooterBars",
                       "ScooterBattery", "ScooterBasket", "car_battery", "solar_panel", "generator_lp")) + (
         REGION,
+        "/Game/Art/Crossroads/Vehicles/M_ClearCabGlass",
         "/Game/Art/Crossroads/Consumables/UseActions/Inject",
         "/Game/Art/Crossroads/Consumables/Cigarette/Cigarette",
         "/Game/Art/Crossroads/Consumables/Icons/IconVicodin",

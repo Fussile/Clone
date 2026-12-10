@@ -38,6 +38,7 @@ private:
     UPROPERTY(ReplicatedUsing=RefreshBody) bool bDead = false;
     UPROPERTY(ReplicatedUsing=RefreshBody) TObjectPtr<class USkeletalMesh> CorpseMesh;
     TArray<FSurvivalIngredient> Remaining;
+    UPROPERTY(Replicated) int32 CarcassHP = 0;
     bool bCut = false;
     float Health = 0;
     float Alarm = 0;

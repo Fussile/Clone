@@ -73,6 +73,7 @@ void ASurvivalSupplyCrate::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
     DOREPLIFETIME(ASurvivalSupplyCrate, bWorldPresent);
     DOREPLIFETIME(ASurvivalSupplyCrate, bLootAvailable);
     DOREPLIFETIME(ASurvivalSupplyCrate, bWasSearched);
+    DOREPLIFETIME(ASurvivalSupplyCrate, bTankDrained);
     DOREPLIFETIME(ASurvivalSupplyCrate, LootProfile);
     DOREPLIFETIME(ASurvivalSupplyCrate, StorageKind);
 }
@@ -219,7 +220,19 @@ float ASurvivalSupplyCrate::GetSearchDuration() const
 
 void ASurvivalSupplyCrate::PopulateSlots(const FSurvivalLoot& Loot)
 {
-    State.Slots.SetNum(GetSlotCapacity());
+    int32 Capacity=GetSlotCapacity();
+    if (bDropped)
+    {
+        int32 Stacks=0;
+        for (int32 Id=0; Id<static_cast<int32>(ESurvivalItem::Count); ++Id)
+        {
+            const auto Item=static_cast<ESurvivalItem>(Id);
+            const int32 Count=Loot.Count(Item);
+            if (Count>0) Stacks+=FMath::DivideAndRoundUp(Count,SurvivalItemMaxStack(Item));
+        }
+        Capacity=FMath::Clamp(Stacks,Capacity,MaxLootSlots);
+    }
+    State.Slots.SetNum(Capacity);
     if (bStockAllGear)
     {
         static_assert(UE_ARRAY_COUNT(SurvivalGear) <= MaxLootSlots);
@@ -277,6 +290,7 @@ void ASurvivalSupplyCrate::PopulateSlots(const FSurvivalLoot& Loot)
         while (Count > 0 && NextSlot < State.Slots.Num())
         {
             FSurvivalLootSlot& Entry = State.Slots[NextSlot++];
+            if (Item==ESurvivalItem::GeneratorKit) Entry.Generator = Loot.Generator;
             Entry.ItemId = Id;
             Entry.Count = FMath::Min(Count, Limit);
             Count -= Entry.Count;
@@ -327,6 +341,7 @@ void ASurvivalSupplyCrate::SetLootCycle(int32 Seed, const FSurvivalScavengeState
     FRandomStream Random(Seed);
     const bool bOccupied = Random.RandRange(1, 100) <= SpawnChancePercent;
     State = Previous ? *Previous : FSurvivalScavengeState{};
+    bTankDrained = State.bSiphoned;
     if (!Previous) State.Health = MaxHealth;
     if (!IsSearchable())
     {
@@ -339,6 +354,14 @@ void ASurvivalSupplyCrate::SetLootCycle(int32 Seed, const FSurvivalScavengeState
     ++LootRevision;
     OnRep_WorldPresence();
     ForceNetUpdate();
+}
+
+bool ASurvivalSupplyCrate::Siphon()
+{
+    if (!HasAuthority() || !HasSalvageFuel()) return false;
+    State.bSiphoned = bTankDrained = true;
+    RememberState();
+    return true;
 }
 
 void ASurvivalSupplyCrate::OnRep_WorldPresence()
@@ -524,6 +547,13 @@ float ASurvivalSupplyCrate::TakeDamage(float Damage, const FDamageEvent&, AContr
     }
     else RememberState();
     return Applied;
+}
+
+bool ASurvivalSupplyCrate::DropHarvest(ACharacter& Owner,const FVector& Point,const FSurvivalLoot& Loot)
+{
+    return Owner.HasAuthority() && !Loot.IsEmpty() &&
+        SpawnDrop(Owner.GetWorld(), FTransform(FQuat::Identity,Point,FVector(.3,.3,.24)),Loot,&Owner,
+            ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 }
 
 bool ASurvivalSupplyCrate::Drop(ACharacter& Owner, const FSurvivalLoot& Loot)

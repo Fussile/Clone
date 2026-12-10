@@ -71,6 +71,8 @@ void ASurvivalHUD::BeginPlay()
 
 UTexture2D* ASurvivalHUD::GetItemIcon(ESurvivalItem Item, int32 Model) const
 {
+    if (Item==ESurvivalItem::SiphonKit) Item=ESurvivalItem::FilterPump;
+    if (Item==ESurvivalItem::RawBenzine) Item=ESurvivalItem::FuelCell;
     if (Item >= ESurvivalItem::Bed) return nullptr;
     if (const auto* Icon=ConsumableIcons.Find(uint8(Item))) return Icon->Get();
     if (Item>=ESurvivalItem::Splint && Item<=ESurvivalItem::TraumaKit) Item=ESurvivalItem::FieldDressing;
@@ -101,6 +103,8 @@ UTexture2D* ASurvivalHUD::GetItemIcon(ESurvivalItem Item, int32 Model) const
 
 FBox2f ASurvivalHUD::GetItemIconUV(ESurvivalItem Item, int32 Model) const
 {
+    if (Item==ESurvivalItem::SiphonKit) Item=ESurvivalItem::FilterPump;
+    if (Item==ESurvivalItem::RawBenzine) Item=ESurvivalItem::FuelCell;
     if (Item >= ESurvivalItem::Bed) return FBox2f(FVector2f(0,0),FVector2f(1,1));
     if (ConsumableIcons.Contains(uint8(Item))) return FBox2f(FVector2f(0,0),FVector2f(1,1));
     if (Item>=ESurvivalItem::Splint && Item<=ESurvivalItem::TraumaKit) Item=ESurvivalItem::FieldDressing;

@@ -293,6 +293,7 @@ void ASurvivalCharacter::Tick(float DeltaSeconds)
     UpdateAttachmentFitting();
 #endif
     BikeTick();
+    if (IsLocallyControlled()) UpdatePowerPreview();
     UpdateReloadGesture();
     if (IsLocallyControlled())
     {
@@ -368,7 +369,8 @@ void ASurvivalCharacter::Tick(float DeltaSeconds)
         const double Stroke = Held == ESurvivalItem::Chainsaw ? FMath::Sin(6.*PI*Phase) * FMath::Sin(PI*Phase) :
             FMath::Sin(PI*Phase) * (Modern ? -FMath::Cos(PI*Phase)*2. : 1.);
         const FRotator Arc = Modern ? FieldTool(Held).Stroke : FRotator(32,0,0);
-        const FRotator Rest = Held == ESurvivalItem::Chainsaw ? FRotator(0,0,0) : FRotator(-28,0,-12);
+        const bool Carry=Held==ESurvivalItem::SolarKit || Held==ESurvivalItem::GeneratorKit;
+        const FRotator Rest = Carry || Held == ESurvivalItem::Chainsaw ? FRotator::ZeroRotator : FRotator(-28,0,-12);
         PrimitiveToolRoot->SetRelativeRotation(Rest + Arc * Stroke);
         if (Held == ESurvivalItem::Chainsaw)
         {
@@ -1122,6 +1124,7 @@ bool ASurvivalCharacter::DepositContainerLoot(int32 PackSlot, int32 Target, bool
     Goods.Quality = Cell.Quality;
     Goods.GearIndex = Cell.GearIndex;
     Goods.Dye = Cell.Dye;
+    Goods.Generator = Cell.Generator;
     if (IsWeaponItem(Cell.Item))
     {
         if (!WeaponItems.IsValidIndex(Cell.WeaponId)) return false;
@@ -1234,6 +1237,8 @@ void ASurvivalCharacter::StoreInventoryLoot(TConstArrayView<FSurvivalLootSlot> T
         }
         else
         {
+            if (!bPlaced && Item==ESurvivalItem::GeneratorKit)
+                PendingLootItems.Add(Loot.ToPackCell());
             FSurvivalLoot Grant;
             if (int32* Count = Grant.StackCount(Item))
             {
@@ -1335,7 +1340,7 @@ void ASurvivalCharacter::Interact()
         return;
     }
     if (bInventoryOpen) return;
-    if (MountedBike) { ServerBikeAction(MountedBike, GetActorLocation(), 4, 0, 0); return; }
+    if (MountedBike) { ServerBikeAction(MountedBike, GetActorLocation(), 4, 0, 0, {}); return; }
     FHitResult BikeHit;
     if (!bBuildMode && FindWorldAimHit(InteractReach, BikeHit) && HasReachTo(BikeHit.ImpactPoint, InteractReach))
     {
@@ -2319,7 +2324,8 @@ void ASurvivalCharacter::UseFieldWeapon(ESurvivalItem Weapon)
     if (!FindWeaponHit(175., Hit) || !HasReachTo(Hit.ImpactPoint, 175.)) return;
     if (auto* Animal = Cast<ASurvivalWildlife>(Hit.GetActor()); Animal && Animal->IsCarcass())
     {
-        Animal->HarvestWith(*this,Weapon);
+        if (HasAuthority()) Animal->HarvestWith(*this,Weapon);
+        else ServerResidentBlade(Hit.ImpactPoint);
         return;
     }
     const float Damage = (18.f + .032f * GetWeaponAssembly(Weapon).GetQuality()) * (HasWeaponMod(Weapon, KnifeBalance) ? 1.15f : 1.f);
@@ -2388,35 +2394,30 @@ bool ASurvivalCharacter::FireRound(const FVector& Origin, double Range, bool bRi
     Parameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     ASurvivalRound* Round = GetWorld()->SpawnActor<ASurvivalRound>(Muzzle, Direction.Rotation(), Parameters);
     if (Round && ArrowDamage > 0.f) Round->SetArrow(ArrowDamage, ArrowSpeed);
-    else if (Round && bRifleRound)
+    const auto Ammo = ActiveAmmo();
+    const auto* Load = FindAmmoLoad(Ammo);
+    const int32 Quality = GetWeaponAssembly(bRifleRound ? ESurvivalItem::Rifle : ESurvivalItem::Sidearm).GetQuality();
+    if (Round && ArrowDamage<=0 && Load)
     {
-        Round->SetRifleRound(GetWeaponAssembly(ESurvivalItem::Rifle).GetDamage());
-    }
-    if (Round && ArrowDamage<=0)
-    {
-        Round->SetCartridge(ActiveAmmo());
-        if (ActiveAmmo()==ESurvivalItem::ShotgunBuckshot)
-        {
+        const float Base = SurvivalImpact::ShotBase(Load->Family, Quality,
+            Progression.Effect(bRifleRound ? ETraining::Rifles : ETraining::Pistols),
+            Progression.Effect(bRifleRound ? ETraining::RifleTechnique : ETraining::PistolTechnique),
+            TemporaryWeaponProficiency());
+        Round->SetCartridge(Ammo, Base);
+        if (Ammo==ESurvivalItem::ShotgunBuckshot)
             for (int32 Pellet=1; Pellet<6; ++Pellet)
-            {
-                const FVector Scatter=FMath::VRandCone(Direction,.045f);
-                if (auto* Extra=GetWorld()->SpawnActor<ASurvivalRound>(Muzzle,Scatter.Rotation(),Parameters))
-                {
-                    Extra->SetRifleRound(GetWeaponAssembly(ESurvivalItem::Rifle).GetDamage());
-                    Extra->SetCartridge(ActiveAmmo());
-                }
-            }
-        }
+                if (auto* Extra=GetWorld()->SpawnActor<ASurvivalRound>(Muzzle,FMath::VRandCone(Direction,.045f).Rotation(),Parameters))
+                    Extra->SetCartridge(Ammo, Base);
     }
     if (Round && !HasAuthority())
-        ServerResidentRound(Direction, ArrowDamage > 0.f ? 2 : bRifleRound ? 1 : 0, ArrowSpeed);
+        ServerResidentRound(Direction, ArrowDamage > 0.f ? 2 : bRifleRound ? 1 : 0, ArrowSpeed, static_cast<uint8>(Ammo), Quality);
     if (Round && ArrowDamage <= 0.f)
         RecentGunshots.Add(GetWorld()->GetTimeSeconds());
     return Round != nullptr;
 
 }
 
-void ASurvivalCharacter::ServerResidentRound_Implementation(FVector_NetQuantizeNormal Direction, uint8 Kind, float ArrowSpeed)
+void ASurvivalCharacter::ServerResidentRound_Implementation(FVector_NetQuantizeNormal Direction, uint8 Kind, float ArrowSpeed, uint8 AmmoId, int32 Quality)
 {
     const double Now = GetWorld()->GetTimeSeconds();
     if (HealthPoints <= 0 || Now < NextResidentRound || Kind > 2 || Direction.ContainsNaN()
@@ -2433,17 +2434,32 @@ void ASurvivalCharacter::ServerResidentRound_Implementation(FVector_NetQuantizeN
     Round->SetResidentOnly();
     Round->FinishSpawning(Pose);
     if (Kind == 2) Round->SetArrow(26.f,FMath::Clamp(ArrowSpeed,1800.f,4700.f));
-    else if (Kind == 1)
+    else if (const auto* Load=FindAmmoLoad(static_cast<ESurvivalItem>(AmmoId)))
     {
-        Round->SetRifleRound(54.f);
-        Round->SetCartridge(ESurvivalItem::RifleRounds);
+        const float Base=SurvivalImpact::ShotBase(Load->Family, Quality,
+            Progression.Effect(Kind ? ETraining::Rifles : ETraining::Pistols),
+            Progression.Effect(Kind ? ETraining::RifleTechnique : ETraining::PistolTechnique), TemporaryWeaponProficiency());
+        Round->SetCartridge(Load->Item,Base);
+        if (Load->Load == SurvivalImpact::Load::Buckshot)
+            for (int32 Pellet=1; Pellet<6; ++Pellet)
+            {
+                FActorSpawnParameters Params;
+                Params.Instigator=this;
+                Params.Owner=this;
+                if (auto* Extra=GetWorld()->SpawnActor<ASurvivalRound>(Eye,FMath::VRandCone(Direction,.045f).Rotation(),Params))
+                {
+                    Extra->SetResidentOnly();
+                    Extra->SetCartridge(Load->Item,Base);
+                }
+            }
     }
+    else Round->Destroy();
 }
 
 void ASurvivalCharacter::ServerResidentBlade_Implementation(FVector_NetQuantize10 Contact)
 {
     const double Now = GetWorld()->GetTimeSeconds();
-    if (HealthPoints<=0 || Now < NextServerFieldAction || Contact.ContainsNaN()) return;
+    if (HealthPoints<=0 || VisibleFieldTool!=static_cast<uint8>(ESurvivalItem::Knife) || Now < NextServerFieldAction || Contact.ContainsNaN()) return;
     FVector Eye;
     FRotator View;
     GetActorEyesViewPoint(Eye,View);
@@ -2452,11 +2468,18 @@ void ASurvivalCharacter::ServerResidentBlade_Implementation(FVector_NetQuantize1
     FHitResult Hit;
     if (GetWorld()->LineTraceSingleByChannel(Hit,Eye,Contact+Ray.GetSafeNormal()*8.,ECC_Visibility,
         FCollisionQueryParams(SCENE_QUERY_STAT(ResidentBlade),false,this)))
-        if (auto* NPC = Cast<ASurvivalResident>(Hit.GetActor()); NPC && NPC->IsRaider())
+    {
+        if (auto* Carcass = Cast<ASurvivalWildlife>(Hit.GetActor()); Carcass && Carcass->IsCarcass())
+        {
+            NextServerFieldAction = Now+.56;
+            Carcass->HarvestWith(*this, ESurvivalItem::Knife);
+        }
+        else if (auto* NPC = Cast<ASurvivalResident>(Hit.GetActor()); NPC && NPC->IsRaider())
         {
             NextServerFieldAction = Now+.56;
             UGameplayStatics::ApplyDamage(NPC,20.f,GetController(),this,nullptr);
         }
+    }
 }
 
 void ASurvivalCharacter::ApplySniperClearance()
@@ -3085,6 +3108,7 @@ bool ASurvivalCharacter::CanUseItem(ESurvivalItem Item, bool bFromBelt) const
         return !Pharmacology.active(static_cast<SurvivalPharma::Effect>(int(Item)-int(ESurvivalItem::Epinephrine)));
     auto Preview=Injuries;
     if (ApplyCare(Preview,Item)) return true;
+    if (Item==ESurvivalItem::SolarKit || Item==ESurvivalItem::GeneratorKit) return false;
     if (ASurvivalStation::IsKit(Item)) return bFromBelt && !bInventoryOpen && !bFieldRequestPending && !HasOpenContainer();
     switch (Item)
     {
@@ -3917,7 +3941,6 @@ void ASurvivalCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, FleetPouch, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, ScooterPouch, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, PouchCharge, COND_OwnerOnly);
-    DOREPLIFETIME_CONDITION(ASurvivalCharacter, PowerKit, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, WireStart, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASurvivalCharacter, CarriedBikeParts, COND_OwnerOnly);
     DOREPLIFETIME(ASurvivalCharacter, MountedBike);
@@ -4132,7 +4155,7 @@ void ASurvivalCharacter::RotateCharacterPortrait(float Degrees)
 
 bool ASurvivalCharacter::CanQuickSlot(ESurvivalItem Item)
 {
-    return IsPharmaceuticalOrRecreational(Item) || IsWeaponItem(Item) || IsModernTool(Item) || ASurvivalStation::IsKit(Item) || Item == ESurvivalItem::Hammer
+    return IsPharmaceuticalOrRecreational(Item) || IsWeaponItem(Item) || IsModernTool(Item) || ASurvivalStation::IsKit(Item) || Item == ESurvivalItem::SiphonKit || Item == ESurvivalItem::Hammer
         || Item == ESurvivalItem::StoneAxe || Item == ESurvivalItem::StoneSpear || Item == ESurvivalItem::StrainedWater
         || Item == ESurvivalItem::RoastGame || Item == ESurvivalItem::GameStew
         || Item == ESurvivalItem::RawWater || Item == ESurvivalItem::GrilledMeal || Item == ESurvivalItem::OvenMeal || Item == ESurvivalItem::Food
@@ -4184,6 +4207,7 @@ void ASurvivalCharacter::DropSelection()
     if (!CanDropSelection()) return;
     const FSurvivalPackCell Cell = Pack[SelectedPackSlot];
     FSurvivalLoot Loot;
+    Loot.Generator = Cell.Generator;
     const int32 Amount = FMath::Min(Cell.Count, GetItemCount(Cell.Item));
     if (IsAttachmentItem(Cell.Item)) Loot.LooseAttachment = static_cast<uint8>(Cell.Item);
     else *Loot.StackCount(Cell.Item) = Amount;
@@ -4732,7 +4756,7 @@ void ASurvivalCharacter::OpenRegionMap()
 
 void ASurvivalCharacter::ServerShowFieldTool_Implementation(uint8 Item)
 {
-    if (!IsModernTool(static_cast<ESurvivalItem>(Item)) && Item != static_cast<uint8>(ESurvivalItem::None)) return;
+    if (!ReplicateFieldSelection(static_cast<ESurvivalItem>(Item)) && Item != static_cast<uint8>(ESurvivalItem::None)) return;
     VisibleFieldTool = Item;
     if (!IsLocallyControlled()) RefreshPrimitiveTool();
     ForceNetUpdate();
@@ -4748,15 +4772,16 @@ void ASurvivalCharacter::RefreshPrimitiveTool()
 {
     const bool Local = IsLocallyControlled();
     const auto Item = Local ? GetHotbarItem(ActiveHotbarSlot) : static_cast<ESurvivalItem>(VisibleFieldTool);
-    const uint8 Show = static_cast<uint8>(IsModernTool(Item) && !bInventoryOpen && !bBuildMode && !MountedBike && HealthPoints > 0
+    const uint8 Show = static_cast<uint8>(ReplicateFieldSelection(Item) && !bInventoryOpen && !bBuildMode && !MountedBike && HealthPoints > 0
         ? Item : ESurvivalItem::None);
     if (Local && LastRequestedTool != Show)
     {
         LastRequestedTool = Show;
         ServerShowFieldTool(Show);
     }
-    PrimitiveHandle->SetOnlyOwnerSee(!IsModernTool(Item));
-    const bool bTool = IsModernTool(Item) || Item == ESurvivalItem::Hammer || Item == ESurvivalItem::StoneAxe || Item == ESurvivalItem::StoneSpear;
+    const bool PowerKit=Item==ESurvivalItem::SolarKit || Item==ESurvivalItem::GeneratorKit;
+    PrimitiveHandle->SetOnlyOwnerSee(!IsModernTool(Item) && !PowerKit);
+    const bool bTool = PowerKit || IsModernTool(Item) || Item == ESurvivalItem::Hammer || Item == ESurvivalItem::StoneAxe || Item == ESurvivalItem::StoneSpear;
     const bool bShow = Consuming==ESurvivalItem::None && !MountedBike && bTool && !bInventoryOpen && !bBuildMode && HealthPoints > 0;
     const bool bShowChain = bShow && Item == ESurvivalItem::Chainsaw;
     UpperChain->SetVisibility(bShowChain);
@@ -4764,8 +4789,8 @@ void ASurvivalCharacter::RefreshPrimitiveTool()
     PrimitiveHandle->SetRelativeRotation(FRotator::ZeroRotator);
     PrimitiveHandle->SetVisibility(bShow);
     PrimitiveHandle->SetHiddenInGame(!bShow);
-    PrimitiveHead->SetVisibility(bShow && !IsModernTool(Item));
-    PrimitiveHead->SetHiddenInGame(!bShow || IsModernTool(Item));
+    PrimitiveHead->SetVisibility(bShow && !PowerKit && !IsModernTool(Item));
+    PrimitiveHead->SetHiddenInGame(!bShow || PowerKit || IsModernTool(Item));
     if (!bShow) return;
     const bool bSpear = Item == ESurvivalItem::StoneSpear;
     const bool bHammer = Item == ESurvivalItem::Hammer;
@@ -4779,6 +4804,17 @@ void ASurvivalCharacter::RefreshPrimitiveTool()
         PrimitiveToolRoot->AttachToComponent(WeaponSwayRoot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
         PrimitiveToolRoot->SetRelativeLocation(FVector(39,20,-13));
     }
+    if (PowerKit)
+    {
+        const auto Type=Item==ESurvivalItem::SolarKit ? EPowerUnit::Solar : EPowerUnit::Generator;
+        PrimitiveHandle->EmptyOverrideMaterials();
+        ASurvivalPower::ConfigureModel(Type,*PrimitiveHandle);
+        const float CarryScale=Item==ESurvivalItem::SolarKit ? .40f : .55f;
+        PrimitiveHandle->SetRelativeScale3D(PrimitiveHandle->GetRelativeScale3D()*CarryScale);
+        PrimitiveHandle->SetRelativeLocation(PrimitiveHandle->GetRelativeLocation()*CarryScale);
+        return;
+    }
+    PrimitiveHandle->SetRelativeLocation(FVector::ZeroVector);
     if (IsModernTool(Item))
     {
         const TCHAR* Name = FieldTool(Item).Mesh;

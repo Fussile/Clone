@@ -1,6 +1,7 @@
 #include "SurvivalStation.h"
 #include "SurvivalBuildChunk.h"
 #include "SurvivalFauna.h"
+#include "SurvivalFuel.h"
 #include "SurvivalSupplyCrate.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
@@ -14,6 +15,7 @@ bool FSurvivalWorkshopCatalogTest::RunTest(const FString& Parameters)
 {
     using I = ESurvivalItem;
     TestTrue(TEXT("Printer accepts the optional power supply"), ASurvivalStation::Slots(I::Printer).Contains(I::PowerSupply));
+    bool HasRefinery=false;
     int32 CleanRoutes = 0;
     for (const auto& Recipe : GetSurvivalRecipes())
     {
@@ -28,12 +30,23 @@ bool FSurvivalWorkshopCatalogTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Printer outputs depend on filament and work without an expansion"), Recipe.Module == I::None &&
                 Recipe.Ingredients.ContainsByPredicate([](const auto& Input){ return Input.Item == I::Filament || Input.Item == I::ToughFilament; }));
         }
+        if (Recipe.Output==I::Benzine && Recipe.Station==I::ChemSet)
+            HasRefinery=Recipe.Ingredients.ContainsByPredicate([](const auto& Part){ return Part.Item==I::RawBenzine && Part.Count==1; });
         if (Recipe.Output != I::Water) continue;
         ++CleanRoutes;
         TestTrue(TEXT("Purification requires a heat source and a pot"),
             (Recipe.Station == I::ChemSet && Recipe.RequiredTool == I::Pot) ||
             ((Recipe.Station == I::Campfire || Recipe.Station == I::Stove) && Recipe.Module == I::Pot));
     }
+    TestTrue(TEXT("Chemistry set refines salvaged benzine"), HasRefinery);
+    float CleanTank=10.f, CleanRaw=0.f, DirtyTank=10.f, DirtyRaw=10.f;
+    const auto Clean=SurvivalFuel::Consume(CleanTank,CleanRaw,2.f);
+    const auto Dirty=SurvivalFuel::Consume(DirtyTank,DirtyRaw,2.f);
+    TestEqual(TEXT("Raw benzine costs more per unit of work"), DirtyTank, 7.f);
+    TestEqual(TEXT("Refined benzine burn"), CleanTank, 8.f);
+    TestEqual(TEXT("Raw fuel triples engine wear"), Dirty.Wear, Clean.Wear*3.f);
+    TestEqual(TEXT("Bird needs two knife hits"), SurvivalFauna::CarcassHealth(SurvivalFauna::Species::Dove),30);
+    TestEqual(TEXT("Bear carcass withstands six knife hits"), SurvivalFauna::CarcassHealth(SurvivalFauna::Species::Bear),105);
     TestEqual(TEXT("Two water inputs at three stations"), CleanRoutes, 6);
     TestTrue(TEXT("Cloth only modestly reduces contamination"),
         SurvivalWaterIllnessChance(I::RawWater) > SurvivalWaterIllnessChance(I::StrainedWater) &&

@@ -11,13 +11,21 @@ inline Zone Region(double height,double lateral)
     if (height>.65) return Zone::Head;
     return height<-.25 || lateral>.8 ? Zone::Limb : Zone::Torso;
 }
-inline float Damage(Family family,Load load,Zone zone,int armor,float base)
+// Fictional HP values before hit location and armor. Quality and training add
+// bounded bonuses so a well-made starter gun stays in its cartridge family.
+inline float ShotBase(Family family, int quality, float skill, float technique, float temporary)
 {
-    constexpr float force[]={1.f,1.16f,.98f,1.12f,1.55f,1.12f};
+    constexpr float points[] = {28.f, 38.f, 42.f, 62.f, 100.f, 54.f};
+    const float condition = (std::clamp(quality, 1, 999) - 1) / 998.f;
+    const float training = std::clamp(.35f*(skill-1.f) + .35f*(technique-1.f) + (temporary-1.f), 0.f, .35f);
+    return points[int(family)] * (1.f + .25f*condition + training);
+}
+inline float Damage(Load load,Zone zone,int armor,float base)
+{
     const bool piercing=load==Load::AP || load==Load::API || load==Load::APIHE;
     const float protection=std::clamp(armor*(piercing ? .13f : load==Load::HP ? .39f : .29f),0.f,.85f);
-    const float payload=load==Load::HP ? 1.28f : piercing ? .94f : load==Load::Buckshot ? .25f : load==Load::Incendiary ? .76f : 1.f;
-    return base*force[int(family)]*payload*(1.f-protection)*(zone==Zone::Head ? 1.45f : zone==Zone::Limb ? .78f : 1.f);
+    const float payload=load==Load::HP ? 1.28f : piercing ? .94f : load==Load::Buckshot ? .19f : load==Load::Incendiary ? .76f : 1.f;
+    return base*payload*(1.f-protection)*(zone==Zone::Head ? 1.45f : zone==Zone::Limb ? .78f : 1.f);
 }
 inline bool Burns(Load load){return load==Load::Incendiary || load==Load::API || load==Load::APIHE;}
 }

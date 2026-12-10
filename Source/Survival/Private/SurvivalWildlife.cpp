@@ -1,5 +1,6 @@
 #include "SurvivalWildlife.h"
 #include "SurvivalCharacter.h"
+#include "SurvivalSupplyCrate.h"
 #include "SurvivalWorldState.h"
 #include "Components/BoxComponent.h"
 #include "Animation/AnimSequence.h"
@@ -56,7 +57,7 @@ void ASurvivalWildlife::Populate(ASurvivalCharacter& Player)
     for (int32 Attempt=0; Attempt<3; ++Attempt)
     {
         const float SpawnYaw = FMath::FRandRange(0.f, 360.f);
-        const float SpawnDistance = FMath::FRandRange(2700.f, 6900.f);
+        const float SpawnDistance = FMath::FRandRange(2700.f, 6120.f);
         const FVector Offset = FVector::ForwardVector.RotateAngleAxis(SpawnYaw, FVector::UpVector) * SpawnDistance;
         FHitResult Floor;
         if (!FindFloor(World,Player.GetActorLocation()+Offset,1500,2400,Floor,nullptr)) continue;
@@ -79,6 +80,8 @@ void ASurvivalWildlife::BeginPlay()
     Super::BeginPlay();
     Home=GetActorLocation();
     Health=Info(Species()).Health;
+    // A small bird takes two knife strikes, a bear takes seven.
+    CarcassHP=SurvivalFauna::CarcassHealth(Species());
     RefreshBody();
 }
 
@@ -87,6 +90,7 @@ void ASurvivalWildlife::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ASurvivalWildlife,Kind);
     DOREPLIFETIME(ASurvivalWildlife,bDead);
+    DOREPLIFETIME(ASurvivalWildlife,CarcassHP);
     DOREPLIFETIME(ASurvivalWildlife,bFlying);
     DOREPLIFETIME(ASurvivalWildlife,CorpseMesh);
 }
@@ -214,7 +218,7 @@ void ASurvivalWildlife::Settle()
     RefreshBody();
     if (Grounded) SetActorLocation(Floor.ImpactPoint+FVector(0,0,Bounds->GetScaledBoxExtent().Z+1));
     SetActorTickEnabled(false);
-    SetLifeSpan(900.f);
+    SetLifeSpan(120.f);
     ForceNetUpdate();
 }
 
@@ -228,7 +232,7 @@ void ASurvivalWildlife::LeaveZombieBody(USkeletalMeshComponent& Source,const FVe
     Body->bDead=true;
     Body->FinishSpawning(Pose);
     Body->SetActorTickEnabled(false);
-    Body->SetLifeSpan(900.f);
+    Body->SetLifeSpan(120.f);
 }
 
 bool ASurvivalWildlife::CanHarvest(I Tool)
@@ -240,19 +244,18 @@ FString ASurvivalWildlife::Prompt(I Tool) const
 {
     const FString Name(ANSI_TO_TCHAR(Info(Species()).Name));
     if (!bDead) return Name;
-    return Name+(CanHarvest(Tool) ? TEXT(" carcass   [E] Harvest") : TEXT(" carcass   Equip a hunting knife or axe"));
+    return Name + FString::Printf(TEXT(" carcass   %d HP   %s"), CarcassHP,
+        CanHarvest(Tool) ? TEXT("[LMB] Harvest") : TEXT("Equip a hunting knife or axe"));
 }
 
 void ASurvivalWildlife::HarvestWith(ASurvivalCharacter& Player,I Tool)
 {
-    if (!HasAuthority() || !bDead || !CanHarvest(Tool)) return;
+    if (!HasAuthority() || IsActorBeingDestroyed() || !bDead || !CanHarvest(Tool)) return;
     if (!bCut)
     {
-        bool bHasRoom=false;
-        for (int32 N=0; N<UE_ARRAY_COUNT(Products); ++N)
-            if (SurvivalFauna::Yield(Species(),static_cast<SurvivalFauna::Harvest>(N),Tool==I::Knife)>0 &&
-                Player.HasRoomForExchange({},Products[N],1)) { bHasRoom=true; break; }
-        if (!bHasRoom) { Player.FieldMessage(TEXT("Make room in your pack before harvesting.")); return; }
+        CarcassHP = FMath::Max(0, CarcassHP - (Tool == I::Chainsaw ? 24 : 16));
+        ForceNetUpdate();
+        if (CarcassHP > 0) return;
         bCut=true;
         for (int32 N=0; N<UE_ARRAY_COUNT(Products); ++N)
         {
@@ -260,8 +263,28 @@ void ASurvivalWildlife::HarvestWith(ASurvivalCharacter& Player,I Tool)
             if (Count>0) Remaining.Add({Products[N],Count});
         }
     }
+    if (!Player.IsLocallyControlled())
+    {
+        TArray<FSurvivalLootSlot> Goods;
+        for (const auto& Product : Remaining)
+        {
+            auto& Slot = Goods.AddDefaulted_GetRef();
+            Slot.ItemId = static_cast<uint8>(Product.Item);
+            Slot.Count = Product.Count;
+        }
+        Player.ClientReceiveLoot(Goods, INDEX_NONE, false);
+        Destroy();
+        return;
+    }
     for (auto& Product : Remaining)
         Product.Count-=Player.CollectHarvest(Product.Item,Product.Count);
-    if (!Remaining.ContainsByPredicate([](const auto& Entry){return Entry.Count>0;})) Destroy();
-    else Player.FieldMessage(TEXT("Pack full. Remaining materials are still on the carcass."));
+    FSurvivalLoot Overflow;
+    for (const auto& Product : Remaining)
+        if (int32* Stack=Overflow.StackCount(Product.Item)) *Stack=Product.Count;
+    if (Overflow.IsEmpty()) Destroy();
+    else if (ASurvivalSupplyCrate::DropHarvest(Player,GetActorLocation(),Overflow))
+    {
+        Player.FieldMessage(TEXT("Pack full. Remaining harvest is on the ground."));
+        Destroy();
+    }
 }
