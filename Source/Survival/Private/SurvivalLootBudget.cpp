@@ -166,6 +166,7 @@ constexpr FItemValue Values[] = {
     {EItem::InfectedTissue, 2, 0},
     {EItem::RoastGame, 9, 0},
     {EItem::GameStew, 18, 0},
+    {EItem::SiphonKit, 20, 0}, {EItem::RawBenzine, 6, 0},
 };
 static_assert(UE_ARRAY_COUNT(Values) == static_cast<int32>(EItem::Count));
 static_assert([]{
@@ -216,7 +217,7 @@ constexpr FPoolEntry Office[] = {
     {EItem::Water, 16, 4}, {EItem::Cloth, 15, 10}, {EItem::None, 8}
 };
 constexpr FPoolEntry Vehicle[] = {
-    {EItem::Benzine, 16, 3}, {EItem::PedalAssist, 2}, {EItem::ElectricDrive, 1},
+    {EItem::SiphonKit, 4}, {EItem::RawBenzine, 16, 3}, {EItem::Benzine, 4, 1}, {EItem::PedalAssist, 2}, {EItem::ElectricDrive, 1},
     {EItem::PannierRack, 2}, {EItem::TouringGears, 1}, {EItem::ScooterBasket, 2}, {EItem::RegenBrake, 1},
     {EItem::Plastic, 24, 6}, {EItem::Grill, 3}, {EItem::FuelCell, 8, 3},
     {EItem::ScrapIron, 32, 8}, {EItem::TinScrap, 12, 4}, {EItem::MachineSpring, 18, 3}, {EItem::Gear, 12, 2},

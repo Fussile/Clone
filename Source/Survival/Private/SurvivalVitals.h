@@ -24,7 +24,7 @@ enum class ESurvivalItem : uint8
     Pot, Grill, Oven, PowerSupply, Filament, ToughFilament,
     FuelCell, GrilledMeal, OvenMeal, ToolManual, ScienceManual, SteelManual, PannierRack, TouringGears, ScooterBasket, RegenBrake, RailReflex, HoloSight,
     Pick, Hatchet, FireAxe, Shovel, Chainsaw, Fasteners, CopperWire, BindingTape, MagnumRounds, Shells, Foregrip, ExtendedTube, PumpActionKit, Benzine, PedalAssist, ElectricDrive, Splint, Cast, Antibiotics, TraumaKit, Epinephrine, Amphetamines, Vicodin, EnergyDrink, Cigarettes, Beer, PistolHP, PistolAP, MagnumHP, MagnumAP, CarbineFMJ, CarbineHP, CarbineAP, HeavyRifleHP, HeavyRifleAP, MassiveFMJ, MassiveAP, MassiveAPI, MassiveAPIHE, ShotgunBuckshot, ShotgunIncendiary,
-    Bed, Chair, Table, ClaimBlock, SmallBox, StorageCrate, Locker, WorkLamp, BaseBattery, SolarKit, GeneratorKit, RawMeat, AnimalFat, Bone, Hide, Fur, Antler, Feathers, Snakeskin, InfectedTissue, RoastGame, GameStew, Count
+    Bed, Chair, Table, ClaimBlock, SmallBox, StorageCrate, Locker, WorkLamp, BaseBattery, SolarKit, GeneratorKit, RawMeat, AnimalFat, Bone, Hide, Fur, Antler, Feathers, Snakeskin, InfectedTissue, RoastGame, GameStew, SiphonKit, RawBenzine, Count
 };
 
 constexpr float SurvivalWaterIllnessChance(ESurvivalItem Water)
@@ -117,7 +117,6 @@ struct FSurvivalWeaponAssembly
     int32 GetPartQuality(int32 Slot) const { return Parts[Slot]; }
     bool IsComplete() const;
     int32 GetQuality() const;
-    float GetDamage() const;
     // Installs a part of the given quality and returns the quality of the part it replaced.
     int32 SwapPart(int32 Slot, int32 NewQuality);
 
@@ -127,6 +126,15 @@ private:
     int32 Parts[PartCount] = {FactoryQuality, FactoryQuality, FactoryQuality, FactoryQuality};
 };
 static_assert(FSurvivalWeaponAssembly::PartIndex(ESurvivalItem::RifleMagazine) == FSurvivalWeaponAssembly::PartCount - 1);
+
+USTRUCT()
+struct FStoredGenerator
+{
+    GENERATED_BODY()
+    UPROPERTY() float Fuel = 0.f;
+    UPROPERTY() float Raw = 0.f;
+    UPROPERTY() float Condition = 100.f;
+};
 
 // One backpack cell. Plain items stack up to SurvivalItemMaxStack. Parts carry their own quality and never stack.
 struct FSurvivalPackCell
@@ -138,6 +146,7 @@ struct FSurvivalPackCell
     int32 GearIndex = INDEX_NONE;
     int32 WeaponId = INDEX_NONE;
     int32 Dye=0;
+    FStoredGenerator Generator;
 
     bool IsEmpty() const { return (Item == ESurvivalItem::None && GearIndex == INDEX_NONE) || Count <= 0; }
 };
@@ -208,8 +217,8 @@ struct FSurvivalItems
 
     static_assert(FSurvivalWeaponAssembly::PartCount == 4);
     UPROPERTY()
-    int32 WorkshopStacks[114]{};
-    static_assert(WorkshopIndex(ESurvivalItem::GameStew) + 1 == UE_ARRAY_COUNT(WorkshopStacks));
+    int32 WorkshopStacks[116]{};
+    static_assert(WorkshopIndex(ESurvivalItem::RawBenzine) + 1 == UE_ARRAY_COUNT(WorkshopStacks));
     void Add(const FSurvivalItems& Other);
 };
 

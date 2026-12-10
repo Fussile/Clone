@@ -1,10 +1,12 @@
 #include "SurvivalBicycle.h"
 #include "SurvivalCharacter.h"
 #include "SurvivalPower.h"
+#include "SurvivalFuel.h"
 #include "SurvivalWorldState.h"
 #include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
 #include "LandscapeProxy.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -30,6 +32,19 @@ void ASurvivalBicycle::BuildFleetMeshes()
         Piece->SetCanEverAffectNavigation(false);
         Piece->ComponentTags.Add(FName(*FString::Printf(TEXT("BikePart%d"),Slot)));
         Piece->SetStaticMesh(Load(Tag));
+        const bool CabGlass=(VehicleKind==FVehicleKind::Pickup && Tag==TEXT("Controls")) ||
+            (VehicleKind==FVehicleKind::Helicopter && Tag==TEXT("Frame"));
+        if (CabGlass && Piece->GetStaticMesh())
+        {
+            // The packed source meshes have a dedicated glass section. Interchange
+            // can suffix slot names when assets with matching names already exist.
+            int32 Pane=Piece->GetMaterialIndex(TEXT("glass"));
+            if (Pane==INDEX_NONE)
+                Pane=VehicleKind==FVehicleKind::Pickup ? 0 : 2;
+            auto* Glass=LoadObject<UMaterialInterface>(nullptr,
+                TEXT("/Game/Art/Crossroads/Vehicles/M_ClearCabGlass.M_ClearCabGlass"));
+            if (Glass) Piece->SetMaterial(Pane,Glass);
+        }
         Piece->RegisterComponent();
         if (Slot==1) MovingParts.Add(Piece);
     };
@@ -139,7 +154,20 @@ void ASurvivalBicycle::DriveStep(float Seconds)
             Charge=FMath::Max(0.f,Charge-Cost);
             RegenReserve=FMath::Min(1.f,RegenReserve+.4f*Cost);
         }
-        else Benzine=FMath::Max(0.f,Benzine-Seconds*(.009f+Effort*(IsAircraft() ? .21f : .12f)));
+        else
+        {
+            const auto Burn=SurvivalFuel::Consume(Benzine,RawInTank,Seconds*(.009f+Effort*(IsAircraft() ? .21f : .12f)));
+            EngineWear+=Burn.Wear*.25f;
+            const int32 Lost=FMath::FloorToInt(EngineWear);
+            if (Lost>0)
+            {
+                EngineWear-=Lost;
+                Parts[3]=FMath::Max(0,Parts[3]-Lost);
+                ++Revision;
+                if (!Parts[3]) RefreshParts();
+                ForceNetUpdate();
+            }
+        }
     }
     if (VehicleKind==FVehicleKind::Scooter && (Mods&2) && Controls.Brake && Grounded)
     {

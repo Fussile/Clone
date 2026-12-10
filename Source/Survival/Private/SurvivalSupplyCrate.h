@@ -64,6 +64,7 @@ struct FSurvivalLoot
     int32 GearQuality=1;
     UPROPERTY()
     int32 Dye=0;
+    FStoredGenerator Generator;
     int32 SidearmQuality = 0;
     int32 RifleQuality = 0;
 };
@@ -90,6 +91,8 @@ struct FSurvivalLootSlot
     UPROPERTY()
     uint64 InstalledMods = 0;
 
+    UPROPERTY() FStoredGenerator Generator;
+
     // A stored weapon retains its load, magazine and each removable part (including missing parts).
     UPROPERTY() int32 StoredAmmo = INDEX_NONE;
     UPROPERTY() uint8 StoredLoad = static_cast<uint8>(ESurvivalItem::None);
@@ -97,13 +100,14 @@ struct FSurvivalLootSlot
 
     ESurvivalItem Item() const { return static_cast<ESurvivalItem>(ItemId); }
     bool IsEmpty() const { return Count <= 0; }
-    FSurvivalPackCell ToPackCell() const { return {Item(), Count, Quality, GearIndex, INDEX_NONE, Dye}; }
+    FSurvivalPackCell ToPackCell() const { return {Item(), Count, Quality, GearIndex, INDEX_NONE, Dye, Generator}; }
 };
 
 struct FSurvivalScavengeState
 {
     float Health = 0.0f;
     bool bSearched = false;
+    bool bSiphoned = false;
     TArray<FSurvivalLootSlot> Slots;
 };
 UCLASS()
@@ -120,6 +124,8 @@ public:
     int32 GetLootRevision() const { return LootRevision; }
     int32 GetLootSeed() const { return LootSeed; }
     bool IsSearchable() const { return bSearchable && Salvage == ESurvivalSalvage::None; }
+    bool HasSalvageFuel() const { return bWorldPresent && LootProfile == ESurvivalLootProfile::Vehicle && !bTankDrained; }
+    bool Siphon();
     bool HasBeenSearched() const { return bWasSearched; }
     void InitializeStorage(ESurvivalItem Kind);
     bool IsPlayerStorage() const { return StorageKind != static_cast<uint8>(ESurvivalItem::None); }
@@ -134,6 +140,7 @@ public:
     bool FinishSearch(int32 GameStage);
     void MoveLoot(int32 From, int32 To, bool bSplit);
     TArray<FSurvivalLootSlot> TakeLoot(const TArray<int32>& Indices);
+    static bool DropHarvest(ACharacter& Owner,const FVector& Point,const FSurvivalLoot& Loot);
     static bool Drop(ACharacter& Owner, const FSurvivalLoot& Loot);
     virtual float TakeDamage(float Damage, const FDamageEvent& Event, AController* InstigatorController,
         AActor* DamageCauser) override;
@@ -211,6 +218,7 @@ private:
 
     UPROPERTY(ReplicatedUsing = OnRep_WorldPresence)
     bool bWorldPresent = true;
+    UPROPERTY(Replicated) bool bTankDrained = false;
 
     UPROPERTY(Replicated)
     bool bLootAvailable = false;

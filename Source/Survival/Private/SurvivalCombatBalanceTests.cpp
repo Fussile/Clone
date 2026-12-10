@@ -39,8 +39,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurvivalCombatBalance, "Survival.Combat.Health
 bool FSurvivalCombatBalance::RunTest(const FString&)
 {
     using namespace SurvivalImpact;
-    constexpr Family Rifle = Family::Carbine;
-    const auto Hit = [](Load Ammo, int Armor) { return Damage(Rifle, Ammo, Zone::Torso, Armor, 100); };
+    for (Family Type : {Family::Pistol, Family::Magnum, Family::Carbine, Family::HeavyRifle, Family::Massive, Family::Shotgun})
+    {
+        const float Start=ShotBase(Type,1,1,1,1);
+        TestTrue(TEXT("Quality spans 25 percent"), FMath::IsNearlyEqual(ShotBase(Type,999,1,1,1), Start*1.25f));
+        TestTrue(TEXT("All damage bonuses together cap at 60 percent"), FMath::IsNearlyEqual(ShotBase(Type,999,3,3,2), Start*1.6f));
+    }
+    const auto Hit = [](Load Ammo, int Armor) { return Damage(Ammo, Zone::Torso, Armor, 100); };
     TestTrue(TEXT("HP leads on exposed hits"), Hit(Load::HP, 0) > Hit(Load::FMJ, 0));
     TestTrue(TEXT("AP leads against equipped armor"), Hit(Load::AP, 2) > Hit(Load::FMJ, 2) && Hit(Load::FMJ, 2) > Hit(Load::HP, 2));
     TestTrue(TEXT("Protection is localized"), Region(.8, 0) == Zone::Head && Region(0, 0) == Zone::Torso && Region(-.7, 0) == Zone::Limb);

@@ -50,9 +50,13 @@ Craft a kit, move it to the toolbelt, select it, aim at a clear floor and press 
 
 Small boxes hold 8 slots, crates 16 and lockers 32. Open one with **E**. Drag from the backpack to store a stack, or Ctrl-drag to store half. Shift-click a stored stack to withdraw it, or press **R** to take everything that fits. Player storage is exempt from scavenging loot refreshes.
 
+Pack a solar panel or generator with **Alt+E**. Select its inventory kit on the toolbelt and aim at level ground to see the blue placement silhouette. **P** places the selected kit. A generator keeps its fuel and engine condition when packed.
+
+Equip a siphoning kit and press **Shift+E** on an abandoned car to recover one can of low-quality benzine. Refine the can at a chemistry set or use it directly. Choose a fuel grade from the vehicle hood after putting cans in the trunk. **Shift+E** fuels a generator, using refined benzine first, then low-quality benzine, then a power cell. **Ctrl+E** spends one gear to restore up to 40 percentage points of generator condition.
+
 Place a work lamp and a battery within 12 metres. Press **E** on the lamp, then **E** on the battery to wire them. A solar panel or fueled generator can charge the same battery. The lamp goes dark when charge runs out and relights when power returns.
 
-Hunt boar, bears, coyotes, mountain lions, chickens, crows, pheasants, elk and snakes. Equip a hunting knife or chopping tool and press **E** on a carcass. The hunting knife yields the most. Excess material stays on a partially harvested body until it decomposes. Roast game meat over a basic campfire or install a cooking pot to make game stew with fat and water. Zombie corpses yield infected tissue and bones.
+Hunt pigs, bears, wolves, elk, snakes, roosters, bluebirds, doves and pigeons. Strike a carcass with the hunting knife or a chopping tool until its HP reaches zero. The final strike awards the harvest, and the hunting knife gives the largest yield. In single player, excess materials drop beside the body. Unharvested carcasses expire after two minutes. Roast game meat over a basic campfire or install a cooking pot to make game stew with fat and water. Zombie corpses yield infected tissue and bones.
 
 ## Development roadmap
 

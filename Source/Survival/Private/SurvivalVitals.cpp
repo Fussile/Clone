@@ -67,7 +67,7 @@ constexpr FWorkshopItem WorkshopItems[] = {
     {TEXT("Shovel"), 1}, {TEXT("Electric chainsaw"), 1},
     {TEXT("Fasteners"), 100}, {TEXT("Copper wire"), 100}, {TEXT("Binding tape"), 50},
     {TEXT("Large pistol FMJ"), 50}, {TEXT("Shotgun slugs"), 40},
-    {TEXT("Benzine can"), 10}, {TEXT("Pedal-assist kit"), 1}, {TEXT("Electric drive kit"), 1},
+    {TEXT("Refined benzine"), 10}, {TEXT("Pedal-assist kit"), 1}, {TEXT("Electric drive kit"), 1},
     {TEXT("Splint"), 5}, {TEXT("Reinforced cast"), 5}, {TEXT("Antibiotics"), 5}, {TEXT("Trauma kit"), 5},
     {TEXT("Epinephrine injector"), 3}, {TEXT("Amphetamine tablets"), 10}, {TEXT("Vicodin tablets"), 10}, {TEXT("Energy drink"), 5}, {TEXT("Cigarettes"), 12}, {TEXT("Beer"), 5},
     {TEXT("Small pistol HP"), 100},
@@ -107,8 +107,10 @@ constexpr FWorkshopItem WorkshopItems[] = {
     {TEXT("Infected tissue"), 30},
     {TEXT("Roast game"), 15},
     {TEXT("Game stew"), 10},
+    {TEXT("Siphoning kit"), 1},
+    {TEXT("Low-quality benzine"), 10},
 };
-static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::GameStew) + 1);
+static_assert(UE_ARRAY_COUNT(WorkshopItems) == WorkshopIndex(ESurvivalItem::RawBenzine) + 1);
 }
 
 const TCHAR* SurvivalItemName(ESurvivalItem Item)
@@ -199,14 +201,6 @@ int32 FSurvivalWeaponAssembly::GetQuality() const
     return FMath::RoundToInt(static_cast<float>(Sum) / ActiveSlots);
 }
 
-float FSurvivalWeaponAssembly::GetDamage() const
-{
-    if (!IsComplete()) return 0.0f;
-    const int32 Quality = GetQuality();
-    if (Quality <= FactoryQuality) return 70.0f + (Quality - FactoryQuality) * 0.5f;
-    return 70.0f + (Quality - FactoryQuality) * (30.0f / (MaxQuality - FactoryQuality));
-}
-
 int32 FSurvivalWeaponAssembly::SwapPart(int32 Slot, int32 NewQuality)
 {
     if (Slot < 0 || Slot >= ActiveSlots)
@@ -277,6 +271,10 @@ TConstArrayView<FSurvivalRecipe> GetSurvivalRecipes()
         {Item::FilterPump, TEXT("Tools"), TEXT("A reusable hand pump for filtering bottled river or lake water."),
             {{Item::BronzeIngot, 1}, {Item::Gear, 1}, {Item::MachineSpring, 1}, {Item::Cloth, 3}},
             ETraining::Count, Item::SalvageTools},
+        {Item::SiphonKit, TEXT("Fieldcraft"), TEXT("Equip this reusable kit and press Shift+E at an abandoned car."),
+            {{Item::Plastic, 2}, {Item::BindingTape, 1}, {Item::EmptyBottle, 1}}},
+        {Item::Benzine, TEXT("Chemistry"), TEXT("Refine salvaged benzine for better engine life and fuel economy."),
+            {{Item::RawBenzine, 1}}, ETraining::Count, Item::None, Item::ChemSet},
         {Item::StrainedWater, TEXT("Water"), TEXT("Strain a bottle through cloth. Drinking it still carries a high illness risk."),
             {{Item::RawWater, 1}, {Item::Cloth, 1}}},
         {Item::StrainedWater, TEXT("Water"), TEXT("Reuse the filter pump to strain water without spending fresh cloth."),
@@ -335,7 +333,7 @@ TConstArrayView<FSurvivalRecipe> GetSurvivalRecipes()
             {{Item::FuelCell, 2}, {Item::ScrapIron, 4}, {Item::CopperWire, 2}}},
         {Item::SolarKit, TEXT("Electrical"), TEXT("Place a solar charger and wire it to a battery."),
             {{Item::Steel, 2}, {Item::CopperWire, 6}, {Item::Plastic, 5}}},
-        {Item::GeneratorKit, TEXT("Electrical"), TEXT("Place a generator. Add power cells and wire it to a battery."),
+        {Item::GeneratorKit, TEXT("Electrical"), TEXT("Place a generator. Add benzine and wire it to a battery."),
             {{Item::ScrapIron, 12}, {Item::CopperWire, 4}, {Item::Gear, 2}}},
         {Item::RoastGame, TEXT("Food"), TEXT("Roast fresh game over a campfire."),
             {{Item::RawMeat, 1}, {Item::Timber, 1}}, ETraining::Count, Item::None, Item::Campfire},

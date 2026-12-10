@@ -14,9 +14,8 @@ class ASurvivalRound : public AActor
 
 public:
     ASurvivalRound();
-    void SetCartridge(ESurvivalItem Item);
+    void SetCartridge(ESurvivalItem Item, float BaseDamage);
     void SetArrow(float Damage, float Speed);
-    void SetRifleRound(float BaseDamage);
     void SetRaiderDamage(int32 Damage,bool Rifle) { RaiderDamage = Damage; bRifleRound=Rifle; }
     void SetResidentOnly() { bResidentOnly = true; }
 
@@ -30,7 +29,7 @@ private:
     bool bResidentOnly = false;
     float ArrowDamage = 0.f;
     bool bRifleRound = false;
-    float RifleBaseDamage = 0.0f;
+    float ShotDamage = 28.f;
 
     UFUNCTION()
     void HandleImpact(const FHitResult& Hit);

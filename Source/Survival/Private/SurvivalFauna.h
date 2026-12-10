@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 
 namespace SurvivalFauna
 {
@@ -29,6 +30,10 @@ inline constexpr Profile Profiles[] = {
 static_assert(sizeof(Profiles)/sizeof(Profiles[0]) == static_cast<unsigned>(Species::Count));
 
 constexpr const Profile& Info(Species Kind) { return Profiles[static_cast<unsigned>(Kind)]; }
+constexpr int CarcassHealth(Species kind)
+{
+    return std::clamp(Info(kind).Length / 2, 30, 105);
+}
 constexpr int Yield(Species Kind, Harvest Product, bool Knife)
 {
     const int Full = Info(Kind).Yield[static_cast<unsigned>(Product)];

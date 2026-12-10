@@ -1,9 +1,11 @@
 #pragma once
 
 #include "GameFramework/Actor.h"
+#include "SurvivalVitals.h"
 #include "SurvivalPower.generated.h"
 
 class APlayerState;
+class UStaticMeshComponent;
 enum class EPowerUnit : uint8 { Battery, Solar, Generator, Lamp };
 
 namespace ScooterPower
@@ -12,12 +14,6 @@ namespace ScooterPower
     inline float SolarGain(float Sun, float Seconds, float Room)
     {
         return FMath::Min(Room, Seconds * .55f * Sun);
-    }
-    inline float GeneratorGain(float& Fuel, float Seconds, float Room)
-    {
-        const float Added=FMath::Min3(Room,Seconds*1.5f,Fuel*1.5f);
-        Fuel=FMath::Max(0.f,Fuel-Added/1.5f);
-        return Added;
     }
     inline float TravelCost(float Metres, int32 Quality) { return Metres * (.085f-.00004f*FMath::Clamp(Quality,1,999)); }
     inline float Recovered(float Before, float After)
@@ -39,13 +35,19 @@ public:
     EPowerUnit Type() const { return static_cast<EPowerUnit>(Kind); }
     FString Label() const;
     bool Connect(ASurvivalPower* Battery);
-    bool Refuel();
+    bool Refuel(bool Raw=false);
+    bool Service();
+    static FVector ConfigureModel(EPowerUnit Type, UStaticMeshComponent& Mesh);
+    FStoredGenerator PackGenerator() const { return {FuelSeconds, RawFuel, EngineCondition}; }
+    void UnpackGenerator(const FStoredGenerator& State);
     UPROPERTY(Replicated) TObjectPtr<ASurvivalPower> Load;
     UPROPERTY(Replicated) int32 Quality=0;
     UPROPERTY(Replicated) float Charge=0;
     UPROPERTY(Replicated) float FuelSeconds=0;
+    UPROPERTY(Replicated) float EngineCondition=100.f;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 private:
+    float RawFuel=0.f;
     virtual void BeginPlay() override;
     virtual void Tick(float Seconds) override;
     UFUNCTION() void RefreshModel();

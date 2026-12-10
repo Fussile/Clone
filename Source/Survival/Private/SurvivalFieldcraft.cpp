@@ -117,11 +117,6 @@ bool ASurvivalCharacter::FieldInteract()
             if (!Access->Use(*this)) FieldMessage(TEXT("Metro access unavailable."));
             return true;
         }
-        if (auto* Animal = Cast<ASurvivalWildlife>(Hit.GetActor()); Animal && Animal->IsCarcass())
-        {
-            Animal->HarvestWith(*this,GetHotbarItem(ActiveHotbarSlot));
-            return true;
-        }
         if (auto* Resident = Cast<ASurvivalResident>(Hit.GetActor()); Resident && !Resident->IsRaider())
         {
             FieldMessage(Resident->Greeting());
@@ -277,13 +272,13 @@ void ASurvivalCharacter::ServerPlaceKit_Implementation(uint8 ItemId, FVector_Net
     const auto Item = static_cast<I>(ItemId);
     FHitResult Hit;
     AActor* Placed = nullptr;
-    if (HealthPoints > 0 && ASurvivalStation::IsKit(Item) && ConfirmFieldContact(*this, Point, Hit) && Hit.ImpactNormal.Z >= .85f
+    if (HealthPoints > 0 && Item!=I::SolarKit && Item!=I::GeneratorKit && ASurvivalStation::IsKit(Item) && ConfirmFieldContact(*this, Point, Hit) && Hit.ImpactNormal.Z >= .85f
         && !Cast<APawn>(Hit.GetActor()) && !Cast<ASurvivalWildlife>(Hit.GetActor()))
     {
         const FRotator Facing(0, GetActorRotation().Yaw, 0);
         const FVector Box = ASurvivalStation::Extent(Item);
         const FVector Base = Hit.ImpactPoint + FVector(0,0,2);
-        const bool bPower = Item >= I::WorkLamp && Item <= I::GeneratorKit;
+        const bool bPower = Item == I::WorkLamp || Item == I::BaseBattery;
         if (bPower || !GetWorld()->OverlapBlockingTestByChannel(Base + FVector(0,0,Box.Z), Facing.Quaternion(), ECC_Pawn,
             FCollisionShape::MakeBox(Box)))
         {
@@ -303,8 +298,7 @@ void ASurvivalCharacter::ServerPlaceKit_Implementation(uint8 ItemId, FVector_Net
             }
             else if (bPower)
             {
-                const auto Type = Item == I::BaseBattery ? EPowerUnit::Battery : Item == I::SolarKit ? EPowerUnit::Solar :
-                    Item == I::GeneratorKit ? EPowerUnit::Generator : EPowerUnit::Lamp;
+                const auto Type = Item == I::BaseBattery ? EPowerUnit::Battery : EPowerUnit::Lamp;
                 Placed = ASurvivalPower::Place(*GetWorld(),Hit.ImpactPoint,Facing,Type,
                     Type == EPowerUnit::Battery ? 100 : 0,25.f,GetPlayerState());
             }
@@ -323,7 +317,16 @@ void ASurvivalCharacter::ClientFieldResult_Implementation(bool bSuccess, uint8 R
 {
     if (!bFieldRequestPending) return;
     const auto Returned = bSuccess ? static_cast<I>(ReturnId) : PendingFieldItem;
-    if (Returned != I::None) ChangeItemCount(Returned, bSuccess ? 1 : PendingMaterialCount);
+    if (Returned == I::GeneratorKit && !bSuccess)
+    {
+        FSurvivalLootSlot Kit;
+        Kit.ItemId=static_cast<uint8>(Returned);
+        Kit.Count=1;
+        Kit.Generator=PendingGenerator;
+        StoreInventoryLoot(MakeArrayView(&Kit,1), INDEX_NONE, false);
+    }
+    else if (Returned != I::None) ChangeItemCount(Returned, bSuccess ? 1 : PendingMaterialCount);
+    PendingGenerator={};
     PendingMaterialCount = 1;
     if (!bSuccess) FieldMessage(TEXT("Action could not be completed."));
     bFieldRequestPending = false;
@@ -379,6 +382,7 @@ void ASurvivalCharacter::ServerPrimitiveHit_Implementation(AActor* Target, FVect
     FHitResult Hit;
     const double Now = GetWorld()->GetTimeSeconds();
     if (HealthPoints <= 0 || Now < NextServerFieldAction) return;
+    if (Tool==I::StoneAxe && VisibleFieldTool!=ToolId) return;
     if (IsModernTool(Tool))
     {
         if (VisibleFieldTool != ToolId) return;

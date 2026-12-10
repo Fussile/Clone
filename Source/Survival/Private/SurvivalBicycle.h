@@ -32,7 +32,7 @@ public:
     FVector DriveVelocity() const { return FVector(Motion.X, Motion.Y, Motion.Z); }
     float SeatHeight() const;
     float ExitDistance() const;
-    bool RefuelFromCargo();
+    bool RefuelFromCargo(ESurvivalItem Grade);
     bool ExchangeBattery(int32& HeldQuality, float& HeldCharge, bool Remove);
     UPROPERTY(Replicated) float Benzine = 0.f;
     UPROPERTY(Replicated) int32 ConversionBattery = 0;
@@ -56,6 +56,7 @@ public:
     UPROPERTY(Replicated) int32 Revision = 0;
     UPROPERTY(ReplicatedUsing=RefreshParts) uint8 Mods = 0;
     UPROPERTY(Replicated) TArray<int32> Cargo;
+    TArray<FStoredGenerator> CargoGenerators;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     UPROPERTY(Replicated) float Charge=0.f;
     UPROPERTY(Replicated) bool bBraking=false;
@@ -80,6 +81,8 @@ private:
     void BuildFleetMeshes();
     void DriveStep(float Seconds);
     void AnimateVehicle(float Seconds);
+    float RawInTank=0.f;
+    float EngineWear=0.f;
     float LastSpeed=0.f;
     float RegenReserve=0.f;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> MotorKit;

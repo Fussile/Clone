@@ -222,11 +222,18 @@ int32 ASurvivalBicycle::CargoLimit() const { return (VehicleKind==EVehicleKind::
 float ASurvivalBicycle::SeatHeight() const { return VehicleKind==EVehicleKind::Pickup ? 9.f : IsAircraft() ? 19.f : 36.f; }
 float ASurvivalBicycle::ExitDistance() const { return CastChecked<UBoxComponent>(GetRootComponent())->GetScaledBoxExtent().Y+60.f; }
 bool ASurvivalBicycle::CanPark() const { return bOnGround && std::hypot(Motion.X,Motion.Y)<160.; }
-bool ASurvivalBicycle::RefuelFromCargo()
+bool ASurvivalBicycle::RefuelFromCargo(ESurvivalItem Grade)
 {
-    const int32 Index=static_cast<int32>(ESurvivalItem::Benzine);
+    if (Grade!=ESurvivalItem::RawBenzine && Grade!=ESurvivalItem::Benzine) return false;
+    const int32 Index=static_cast<int32>(Grade);
     if (IsElectric() || VehicleKind==EVehicleKind::Bicycle || Benzine>=100.f || Cargo[Index]<=0) return false;
-    --Cargo[Index]; Benzine=FMath::Min(100.f,Benzine+20.f); ++Revision; ForceNetUpdate(); return true;
+    const float Added=FMath::Min(20.f,100.f-Benzine);
+    --Cargo[Index];
+    Benzine+=Added;
+    if (Grade==ESurvivalItem::RawBenzine) RawInTank+=Added;
+    ++Revision;
+    ForceNetUpdate();
+    return true;
 }
 bool ASurvivalBicycle::ExchangeBattery(int32& HeldQuality,float& HeldCharge,bool Remove)
 {

@@ -208,8 +208,12 @@ void ASurvivalCharacter::OpenBikePage(int32 Page)
                 List->AddSlot()[Button(TEXT("Fit carried battery"),FitBattery,0,ScooterPouch[3]>0)];
             }
             if (!Bike->IsElectric() && K!=Kind::Bicycle)
-                List->AddSlot()[Button(FString::Printf(TEXT("Refuel from trunk   %.0f%%"),Bike->Benzine),FillTank,0,
-                    Bike->Benzine<100.f && Bike->Cargo[static_cast<int32>(ESurvivalItem::Benzine)]>0)];
+                for (auto Grade : {ESurvivalItem::Benzine, ESurvivalItem::RawBenzine})
+                {
+                    const int32 Index=static_cast<int32>(Grade);
+                    List->AddSlot()[Button(FString::Printf(TEXT("Add %s   |   Tank %.0f%%"),SurvivalItemName(Grade),Bike->Benzine),
+                        FillTank,Index,Bike->Benzine<100.f && Bike->Cargo[Index]>0)];
+                }
             for (int32 I=0; I<Bike->PartCount; ++I)
             {
                 const bool StandardBattery=K==Kind::Scooter || (K==Kind::Quadrotor && I==3);
@@ -264,12 +268,27 @@ void ASurvivalCharacter::BikeChoice(int32 Action,int32 Slot)
         if (!Bike->AcceptsCargo(Item) || bFieldRequestPending) return;
         if (Action==Deposit ? GetItemCount(Item)<=0 : !HasRoomForExchange({},Item,1)) return;
         bFieldRequestPending=true;
-        if (Action==Deposit) { PendingFieldItem=Item; ChangeItemCount(Item,-1); SyncPack(); }
+        if (Action==Deposit)
+        {
+            if (Item==ESurvivalItem::GeneratorKit)
+            {
+                auto* Cell=Pack.FindByPredicate([Item](const auto& Entry){ return Entry.Item==Item && Entry.Count>0; });
+                if (!Cell)
+                    for (auto& SlotCell : Toolbelt)
+                        if (SlotCell.Item==Item && SlotCell.Count>0) { Cell=&SlotCell; break; }
+                if (!Cell) { bFieldRequestPending=false; return; }
+                PendingGenerator=Cell->Generator;
+                *Cell={};
+            }
+            PendingFieldItem=Item;
+            ChangeItemCount(Item,-1);
+            SyncPack();
+        }
     }
-    ServerBikeAction(Bike,BikeContact,Action,Slot,Bike->Revision);
+    ServerBikeAction(Bike,BikeContact,Action,Slot,Bike->Revision,PendingGenerator);
     if (Action==Board || Action==Lock) CloseBicycleMenu();
 }
-void ASurvivalCharacter::ServerBikeAction_Implementation(ASurvivalBicycle* Bike,FVector_NetQuantize10 Point,int32 Action,int32 Slot,int32 Revision)
+void ASurvivalCharacter::ServerBikeAction_Implementation(ASurvivalBicycle* Bike,FVector_NetQuantize10 Point,int32 Action,int32 Slot,int32 Revision,FStoredGenerator Generator)
 {
     if (Action==Dismount && MountedBike && MountedBike==Bike)
     {
@@ -322,6 +341,20 @@ void ASurvivalCharacter::ServerBikeAction_Implementation(ASurvivalBicycle* Bike,
     {
         const bool OK=Access && Slot>=0 && Slot<static_cast<int32>(ESurvivalItem::Count)
             && Bike->TransferCargo(static_cast<ESurvivalItem>(Slot),Action==Deposit);
+        if (OK && Slot==static_cast<int32>(ESurvivalItem::GeneratorKit))
+        {
+            if (Action==Deposit) Bike->CargoGenerators.Add(Generator);
+            else
+            {
+                FSurvivalLootSlot Kit;
+                Kit.Count=1;
+                Kit.ItemId=static_cast<uint8>(Slot);
+                if (!Bike->CargoGenerators.IsEmpty()) Kit.Generator=Bike->CargoGenerators.Pop();
+                ClientReceiveLoot({Kit}, INDEX_NONE, false);
+            }
+            ClientFieldResult(true,static_cast<uint8>(ESurvivalItem::None));
+            return;
+        }
         ClientFieldResult(OK,OK && Action==Withdraw ? static_cast<uint8>(Slot) : static_cast<uint8>(ESurvivalItem::None));
         return;
     }
@@ -335,7 +368,7 @@ void ASurvivalCharacter::ServerBikeAction_Implementation(ASurvivalBicycle* Bike,
         Bike->Mount(*this); MountedBike=Bike; OnRep_MountedBike(); ForceNetUpdate();
     }
     if (Bike->Revision!=Revision) return;
-    if (Action==FillTank) { Bike->RefuelFromCargo(); return; }
+    if (Action==FillTank) { Bike->RefuelFromCargo(static_cast<ESurvivalItem>(Slot)); return; }
     if (Action==FitBattery || Action==CarryBattery)
     {
         if (Bike->ExchangeBattery(ScooterPouch[3],PouchCharge,Action==CarryBattery)) ForceNetUpdate();

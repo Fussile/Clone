@@ -542,12 +542,36 @@ def build_region(force_structures=False, force_biomes=False):
     return region
 
 
+def prepare_vehicle_glass():
+    directory = ART + "/Vehicles"
+    name = "M_ClearCabGlass"
+    assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
+    if assets.does_asset_exist(f"{directory}/{name}"):
+        return
+    material = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        name, directory, unreal.Material, unreal.MaterialFactoryNew())
+    material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    material.set_editor_property("two_sided", True)
+    editing = unreal.MaterialEditingLibrary
+    tint = editing.create_material_expression(material, unreal.MaterialExpressionConstant3Vector)
+    tint.set_editor_property("constant", unreal.LinearColor(.16, .21, .23, 1.))
+    opacity = editing.create_material_expression(material, unreal.MaterialExpressionConstant)
+    opacity.set_editor_property("r", .035)
+    editing.connect_material_property(tint, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    editing.connect_material_property(opacity, "", unreal.MaterialProperty.MP_OPACITY)
+    editing.recompile_material(material)
+    if not assets.save_loaded_asset(material):
+        raise RuntimeError("Could not save the vehicle windshield material.")
+
+
 def prepare(force_structures=False, force_biomes=False):
     failures = []
     def import_arsenal():
         runpy.run_path(str(TOOLS / "prepare_arsenal.py"))["prepare"](TOOLS, SOURCE, ART, import_asset, import_skeletal_pack)
         runpy.run_path(str(TOOLS / "weapon_handling.py"))["prepare"]()
     def import_vehicles():
+        prepare_vehicle_glass()
         output = TOOLS.parent / "Saved" / "GeneratedArt" / "Vehicles"
         glb = runpy.run_path(str(TOOLS / "vehicle_meshes.py"))["prepare"](output, TOOLS)
         runpy.run_path(str(TOOLS / "fleet_meshes.py"))["prepare"](SOURCE / "Fleet", output, glb["write_glb"])
