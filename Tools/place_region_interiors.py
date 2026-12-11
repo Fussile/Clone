@@ -73,42 +73,9 @@ class Site:
                        self.x+dx, self.y+dy, self.z+z, runner=runner)
 
 
-def homes(site, ranch=False):
-    w, d = site.width*.82, site.depth*.84
-    if ranch:
-        w = site.width*.58
-    h = 3.0
-    front = site.building("_house", w, d, h, 1.35, finish="timber") - site.y
-    porch_w = min(5.4, w*.52)
-    site.part("porch_cover", "Porch roof", 0, front-.93, 2.58, porch_w, 2.12, .18, "dark_trim")
-    for side in (-1, 1):
-        site.part(f"porch_post_{side}", "Porch post", side*(porch_w/2-.14), front-1.78,
-                  0, .14, .14, 2.58, "timber")
-        site.part(f"eave_{side}", "Eave fascia", side*(w/2+.09), 0, h-.07,
-                  .17, d+.72, .23, "timber")
-    chimney_x = -w*.39
-    roofline = h+(w/2-abs(chimney_x))*math.tan(math.radians(17))
-    site.part("chimney", "Brick chimney", chimney_x, -d*.24, h, .72, 1.0,
-              roofline-h+.93, "StationBrick")
-    site.part("chimney_cap", "Chimney cap", chimney_x, -d*.24, roofline+.93,
-              .86, 1.14, .13, "concrete")
-    # Paired pitched surfaces preserve a recognizable roofline on cabins and farmhouses.
-    for side in (-1, 1):
-        site.part(f"roof_pitch_{side}", "Pitched roof", side*w/4, 0, h+w*.25*math.tan(math.radians(17)),
-                  (w*.5+.35)/math.cos(math.radians(17)), d+.75, .19, "dark_trim", rotation=(-side*17, 0))
-    for side in (-1, 1):
-        offset = side*w*.25
-        span = (0, w/2-.18) if side>0 else (-w/2+.18, 0)
-        site.partition(f"bedrooms_{side}", d*.04, span, offset, 1.3, 2.95)
-        site.part(f"dresser_{side}", "Bedroom dresser", offset, d*.39, 0, 1.6, .54, .92, "timber")
-        site.part(f"bed_{side}", "Mattress", offset+side*.9, d*.28, .39, .95, 1.9, .17, "linen")
-        site.part(f"bed_base_{side}", "Bed frame", offset+side*.9, d*.28, 0, .95, 1.9, .39, "timber")
-        site.part(f"bed_lamp_{side}", "Nightstand", offset-side*.85, d*.38,
-                  0, .47, .47, .54, "timber")
-    site.part("bedroom_divider", "Bedroom divider", 0, d*.27, 0, .22, d*.44, 2.95, site.wall)
-    site.part("hearth", "Fireplace", -w*.39, -d*.24, 0, .8, 1.24, 1.27, "concrete")
-    site.part("table", "Kitchen table", w*.27, -d*.22, 0, 1.4, .8, .78, "timber")
-    site.storage("pantry", "Household provisions", -w*.27, d*.23, food_amount=1, water_amount=2)
+def homes(site, residence, ranch=False):
+    style = "European" if ranch else "TimberStone"
+    residence(site.key+"_dwelling",site.x,site.y,site.z,0,style,approach=site.depth/2)
     if ranch:
         dx = site.width*.415
         site.building("_tool_shed", 3.15, 4.3, 2.75, 1.4, dx=dx, dy=site.depth*.24)
@@ -122,7 +89,7 @@ def homes(site, ranch=False):
             site.part(f"field_{row}", "Fallow planting bed", site.width*.414, -site.depth*.26+row*.74,
                       0, 2.4, .43, .15, "soil", collision=False)
     else:
-        site.walker("resident", w*.28, d*.23)
+        site.walker("resident", -2.9, -1.8)
 
 
 def retail(site, use_windows):
@@ -216,12 +183,12 @@ def offices(site, count):
 
 
 def place_site(box, door, ramp, cache, encounter, sign, window, bed, furniture, shell, pair,
-               key, descriptor, x, y, z, w, d, palette, scatter):
+               key, descriptor, x, y, z, w, d, palette, scatter, residence=None):
     site = Site(box, door, ramp, cache, encounter, sign, window, bed, furniture, shell, pair, scatter, palette,
                 key, descriptor["name"], x, y, z, w, d, descriptor["architecture"])
     kind, ident = descriptor["kind"], descriptor["id"]
     if kind in {"village", "suburbs", "ranch"}:
-        homes(site, ranch=kind=="ranch")
+        homes(site, residence, ranch=kind=="ranch")
     elif kind=="shops":
         retail(site, use_windows=ident not in {"car-lot","dock-strip"})
     elif kind in {"clinic","hospital","civic"}:

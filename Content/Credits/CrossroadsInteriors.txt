@@ -1,0 +1,6 @@
+Kitchen Decor Pack by Visthétique (https://sketchfab.com/visthetique)
+https://sketchfab.com/3d-models/kitchen-decor-pack-173a93db2b174410ac28093e3ed223fc
+CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+Individual appliance meshes extracted and resized for the game.
+
+Dining furniture, pantry items and drinks were extracted from the supplied post-soviet-retro-dining-asset-pack.zip in the local World collection. The embedded glTF does not name a creator or license.

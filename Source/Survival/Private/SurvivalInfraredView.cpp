@@ -5,23 +5,48 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "SurvivalGear.h"
+#include "SurvivalWeaponMods.h"
 #include "SurvivalWorldState.h"
 
-bool ASurvivalCharacter::HasNightVisionGear() const
+ASurvivalCharacter::ENightDevice ASurvivalCharacter::WornNightDevice() const
 {
-    return WornGear.ContainsByPredicate([](FIntVector Worn)
+    ENightDevice Device = ENightDevice::None;
+    for (const FIntVector& Worn : WornGear)
     {
-        const int32 Gear=Worn.X;
-        if (Gear < 0 || Gear >= UE_ARRAY_COUNT(SurvivalGear)) return false;
-        const TCHAR* Id = SurvivalGear[Gear].Id;
-        return FCString::Strcmp(Id, TEXT("nvg_phosphor")) == 0 ||
-               FCString::Strcmp(Id, TEXT("quad_night_vision_goggle")) == 0 ||
-               FCString::Strcmp(Id, TEXT("tactical_modern_helmet_w_nvgs")) == 0;
-    });
+        if (Worn.X < 0 || Worn.X >= UE_ARRAY_COUNT(SurvivalGear)) continue;
+        const FStringView Id(SurvivalGear[Worn.X].Id);
+        if (Id == TEXT("ir_binoculars")) return ENightDevice::Binoculars;
+        if (Id == TEXT("quad_night_vision_goggle") || Id == TEXT("nvg_phosphor") ||
+            Id == TEXT("tactical_modern_helmet_w_nvgs")) Device = ENightDevice::Goggles;
+    }
+    return Device;
+}
+
+bool ASurvivalCharacter::HeldLightOn() const
+{
+    const int32 Id = Toolbelt[ActiveHotbarSlot].WeaponId;
+    return WeaponItems.IsValidIndex(Id) && WeaponItems[Id].bLightOn;
+}
+
+void ASurvivalCharacter::TogglePersonalLight()
+{
+    if (HealthPoints <= 0 || bInventoryOpen) return;
+    const int32 Id = Toolbelt[ActiveHotbarSlot].WeaponId;
+    if (!bBuildMode && WeaponItems.IsValidIndex(Id) &&
+        (WeaponItems[Id].Mods & ((1ull << Flashlight) | (1ull << IRIlluminator))))
+    {
+        auto& Weapon = WeaponItems[Id];
+        Weapon.bLightOn = !Weapon.bLightOn;
+        if (WhiteLamp.IsValid()) WhiteLamp->SetVisibility(Weapon.bLightOn);
+    }
+    else if (WornNightDevice() != ENightDevice::None)
+    {
+        bNightVisionOn = !bNightVisionOn;
+    }
 }
 
 void ASurvivalCharacter::UpdateSensorView(FPostProcessSettings& Settings, TObjectPtr<UMaterialInstanceDynamic>& Sensor,
-    bool bEnabled, bool bPhosphor, const FVector& Eye)
+    bool bEnabled, bool bPhosphor, const FVector& Eye, bool bBinocularMask)
 {
     auto& SensorBlendables = Settings.WeightedBlendables.Array;
     if (!bEnabled)
@@ -42,6 +67,7 @@ void ASurvivalCharacter::UpdateSensorView(FPostProcessSettings& Settings, TObjec
     if (!SensorBlendables.ContainsByPredicate([&Sensor](const FWeightedBlendable& Layer){ return Layer.Object.Get() == Sensor.Get(); }))
         SensorBlendables.Emplace(1.f, Sensor.Get());
 
+    Sensor->SetScalarParameterValue(TEXT("BinocularMask"),bBinocularMask ? 1.f : 0.f);
     Sensor->SetVectorParameterValue(TEXT("Tint"), bPhosphor ? FLinearColor(.58f, 1.f, .70f) : FLinearColor::White);
     const auto SetEmitter = [&](const USceneComponent* Emitter, FName OriginName, FName AxisName)
     {
@@ -50,7 +76,7 @@ void ASurvivalCharacter::UpdateSensorView(FPostProcessSettings& Settings, TObjec
         Sensor->SetVectorParameterValue(OriginName, FLinearColor(Origin.X, Origin.Y, Origin.Z, 0.f));
         Sensor->SetVectorParameterValue(AxisName, FLinearColor(Axis.X, Axis.Y, Axis.Z, 0.f));
     };
-    SetEmitter(InfraredFlood.Get(), TEXT("FloodOrigin"), TEXT("FloodAxis"));
+    SetEmitter(HeldLightOn() ? InfraredFlood.Get() : nullptr, TEXT("FloodOrigin"), TEXT("FloodAxis"));
     SetEmitter(InfraredSpot.Get(), TEXT("SpotOrigin"), TEXT("SpotAxis"));
 }
 
@@ -70,11 +96,13 @@ void ASurvivalCharacter::UpdatePersonalLights()
         }
         else if (Pass != INDEX_NONE) Passes.RemoveAt(Pass);
     }
-    const bool bGoggles = HealthPoints > 0 && HasNightVisionGear();
+    const ENightDevice Device = WornNightDevice();
+    if (Device == ENightDevice::None || HealthPoints <= 0) bNightVisionOn = false;
+    const bool bGoggles = bNightVisionOn;
     UpdateSensorView(FirstPersonCamera->PostProcessSettings, CameraSensor, bGoggles && !bThirdPerson,
-        true, FirstPersonCamera->GetComponentLocation());
+        true, FirstPersonCamera->GetComponentLocation(),Device == ENightDevice::Binoculars);
     UpdateSensorView(ThirdPersonCamera->PostProcessSettings, CameraSensor, bGoggles && bThirdPerson,
-        true, ThirdPersonCamera->GetComponentLocation());
+        true, ThirdPersonCamera->GetComponentLocation(),Device == ENightDevice::Binoculars);
 
     const double Now = GetWorld()->GetTimeSeconds();
     if (WhiteLamp.IsValid() && Now >= NextLampUpdate)

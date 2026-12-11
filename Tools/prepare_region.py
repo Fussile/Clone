@@ -48,7 +48,7 @@ def prepare_region(tools, ground_material, import_asset, make_material, force_st
     output.mkdir(parents=True, exist_ok=True)
     world_sources = project/"SourceArt"/"Crossroads"
     structural_tools = [
-        *tools.glob("place_region*.py"), *tools.glob("*_layout.py"), tools/"region_route.py",
+        *tools.glob("place_region*.py"), *tools.glob("*_layout.py"), tools/"region_route.py", tools/"building_plans.py",
         tools/"world_layout.json", tools/"city_pavement.py", tools/"place_rail.py",
         tools/"generate_world.py", tools/"local_world_art.py", tools/"survey_access.py",
         tools/"world_prop_materials.py", tools/"warehouse_doors.json",

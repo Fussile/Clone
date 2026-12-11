@@ -8,7 +8,7 @@ from pathlib import Path
 import unreal
 
 LEVEL = "/Game/Maps/L_CrossroadsRelief"
-def place():
+def place(buildings_only=False, factories_only=False):
     root = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
     plan = json.loads((root / "Saved" / "WorldBake" / "world.json").read_text(encoding="utf-8"))
     if plan.get("version", 0) != 9:
@@ -16,6 +16,7 @@ def place():
     site_tools = runpy.run_path(str(root / "Tools" / "place_region_sites.py"))
     northern = runpy.run_path(str(root / "Tools" / "northern_landmarks.py"))
     civic = runpy.run_path(str(root / "Tools" / "civic_landmarks.py"))
+    plans = runpy.run_path(str(root / "Tools" / "building_plans.py"))
     interiors = runpy.run_path(str(root / "Tools" / "place_region_interiors.py"))
     communications = runpy.run_path(str(root / "Tools" / "communications_layout.py"))
     rail_tools = runpy.run_path(str(root / "Tools" / "place_rail.py"))
@@ -172,6 +173,11 @@ def place():
         if not assets.save_loaded_asset(mesh, only_if_is_dirty=True):
             raise RuntimeError(f"Could not save {mesh.get_name()}.")
     surface_path = "/Game/Art/Crossroads/Surfaces"
+    desk_pc = import_asset(source_art/"SM_OfficeDeskPC.glb",world_art+"/Props/OfficeDeskPC",unreal.StaticMesh)
+    if not unreal.CrossroadsWorldBake.set_static_mesh_collision(desk_pc):
+        raise RuntimeError("Could not prepare the solid office workstation")
+    office_meshes["OfficeWorkstation"] = desk_pc
+
     asphalt = unreal.load_asset(f"{surface_path}/M_Asphalt021")
     gravel = unreal.load_asset(f"{surface_path}/M_Ground036")
     concrete = unreal.load_asset(f"{surface_path}/M_Concrete034")
@@ -228,6 +234,14 @@ def place():
             raise RuntimeError("Could not save the hangar interior finish")
     style_materials["concrete"] = concrete
     style_materials["asphalt"] = asphalt
+    style_materials["yard_asphalt"] = finish("ParkingAsphalt_180cm",
+        unreal.load_asset(f"{surface_path}/Asphalt021_Color"),180,
+        normal=unreal.load_asset(f"{surface_path}/Asphalt021_NormalDX"),
+        rough=unreal.load_asset(f"{surface_path}/Asphalt021_Roughness"))
+    style_materials["stainless"] = prepare_art["make_material"](world_art,"M_BrushedStainless",(),
+        tint=unreal.LinearColor(.61,.64,.67,1),scalars=[(.88,prop.MP_METALLIC),(.32,prop.MP_ROUGHNESS)])
+    style_materials["plaster"] = prepare_art["make_material"](world_art,"M_WarmPlaster",(),
+        tint=unreal.LinearColor(.68,.63,.51,1),scalars=[(.89,prop.MP_ROUGHNESS)])
 
     regenerated = ("CrossroadsPavement_", "CrossroadsStreetBarrier_", "CrossroadsWreck_", "CrossroadsRail_", "CrossroadsMetroEntrance_")
     city_route_tags = tuple(f'CrossroadsRoute_{r["id"]}_' for r in plan["m4_route"]
@@ -239,6 +253,7 @@ def place():
     # Geometry and dependent doors, furnishings and loot share the same rebake.
     resized_site = None
     site_keys = set()
+    retired_actor_packages = set()
 
     def spawn(kind, key, label, x, y, z, configure, tags=(), always_loaded=False, relocate=False,
               reconfigure=False):
@@ -255,6 +270,8 @@ def place():
         pos = unreal.Vector(west + x*100, north + (world_depth-y)*100, z_zero + z*100)
         if key in actor_tags:
             actor = actor_tags[key]
+            if relocate or reconfigure:
+                actor.modify()
             if relocate:
                 actor.set_actor_location(pos, False, False)
             if reconfigure:
@@ -280,7 +297,7 @@ def place():
         if old and isinstance(old, unreal.StaticMeshActor):
             remove_generated(key)
 
-        searchable = label in {"Floor safe", "Document safe", "Kitchen refrigerator"}
+        searchable = label in {"Floor safe", "Document safe", "Kitchen refrigerator", "Bread loaf", "Canned provisions", "Bottle of soda"}
         name = label.lower()
         salvage = "METAL"
         if any(word in name for word in ("trash", "waste bin", "garbage")):
@@ -311,6 +328,11 @@ def place():
         component.set_collision_profile_name("BlockAll")
         bounds = asset.get_bounding_box()
         extent = bounds.max - bounds.min
+        if asset == desk_pc:
+            # Keep the monitor, keyboard and tower at their authored proportions and floor height.
+            actor.set_actor_location(actor.get_actor_location()+unreal.Vector(0,0,(extent.z-dimensions[2]*100)/2),False,False)
+            dimensions=(max(extent.x,extent.y)/100,min(extent.x,extent.y)/100,extent.z/100)
+            align_long_axis=True
         if align_long_axis and extent.x < extent.y:
             dimensions = (dimensions[1], dimensions[0], dimensions[2])
             yaw += 90
@@ -384,8 +406,8 @@ def place():
         unreal.log(f"Crossroads selected {len(city_panels)} City Sample wall modules.")
     unpowered = local_art["dark_materials"](prepare_art, style_materials)
     panel_materials = {}
-    factory_variants = {}
-    factory = local_art["factory_props"](local_art["pack_meshes"](root, "OvergrownFactoryENV"), factory_variants)
+    factory_entries = local_art["pack_meshes"](root, "OvergrownFactoryENV")
+    factory = local_art["factory_props"](factory_entries)
     unreal.log("Crossroads Overgrown Factory meshes: " +
                (", ".join(f"{role}={mesh.get_name()}" for role, mesh in factory.items()) or "none"))
 
@@ -414,7 +436,7 @@ def place():
         for index,h in enumerate((.58,1.31,2.06)):
             prop_kind(f"{key}_breach_board_{index}","Boarded window",45,"AUTHORED",x,y,floor+h,board)
 
-    def facade(key, style, x, y, z, width, depth, height, yaw, ground_height, entrance_width, *, bundled=False, breach=False):
+    def facade(key, style, x, y, z, width, depth, height, yaw, ground_height, entrance_width, *, bundled=False, breach=False, escape=False):
         record_shell(key,x,y,z,yaw,width,depth,height,entrance_width)
         if key.startswith("CrossroadsInfill_") and height>=5*3.65:
             size="_".join(str(round(v*100)) for v in (width,depth,height,ground_height,entrance_width))
@@ -432,7 +454,7 @@ def place():
                 panel_materials[name] = ([unpowered(material) or fallback for material in original]
                                          if city_panels and not bundled else original)
             actor.fit_panels(panel, width*100, depth*100, height*100,
-                             ground_height*100, entrance_width*100, panel_materials[name],breach)
+                             ground_height*100, entrance_width*100, panel_materials[name],breach,escape)
         spawn(facade_class, key, "City facade panels", x, y, z, configure)
         if breach:
             a=math.radians(yaw)
@@ -466,34 +488,12 @@ def place():
         # The Poly Haven mesh contains exactly one three-metre window bay.
         # Its instance transforms follow the same storey elevations as the stairs.
         remove_generated(key+"_sample_main", key+"_sample_ground")
-        bounds=bay_mesh.get_bounding_box()
-        ext=bounds.max-bounds.min
-        wide_x=ext.x>=ext.y
-        transforms=[]
         record_shell(key,x,y,floor,yaw,width,depth,height,opening)
         campus_building = role in {"academic","science","library"}
-        for level in range(round(height/story)):
-            for face,span,outset in ((0,width,depth/2),(1,depth,width/2),
-                                      (2,width,depth/2),(3,depth,width/2)):
-                intervals=((-span/2,-opening/2),(opening/2,span/2)) if face==0 and level==0 else ((-span/2,span/2),)
-                if campus_building and face==0 and level==0:
-                    intervals=((-span/2,-opening/2),(opening/2,span/2-3))
-                normal=unreal.Rotator(yaw=face*90)
-                rotation=unreal.Rotator(yaw=face*90+(0 if wide_x else 90))
-                for left,right in intervals:
-                    count=max(1,round((right-left)/3))
-                    bay=(right-left)/count
-                    scale=unreal.Vector(bay*100/ext.x if wide_x else 1,
-                                        1 if wide_x else bay*100/ext.y,story*100/ext.z)
-                    offset=unreal.MathLibrary.transform_location(unreal.Transform(unreal.Vector(),rotation,scale),
-                                                                  (bounds.min+bounds.max)*.5)
-                    for index in range(count):
-                        local=unreal.Vector((left+(index+.5)*bay)*100,outset*100,(level+.5)*story*100)
-                        center=unreal.MathLibrary.transform_location(unreal.Transform(unreal.Vector(),normal,unreal.Vector(1,1,1)),local)
-                        transforms.append(unreal.Transform(center-offset,rotation,scale))
         def install(actor):
             actor.set_actor_rotation(unreal.Rotator(yaw=yaw),False)
-            actor.set_static_instances(bay_mesh,transforms)
+            actor.fit_panels(bay_mesh,width*100,depth*100,height*100,story*100,opening*100,
+                             [],campus_building,campus_building)
         spawn(facade_class,key+"_academic_bays","Academic window bays",x,y,floor,install,
               relocate=True,reconfigure=True)
         if campus_building:
@@ -504,7 +504,7 @@ def place():
                 actor.set_actor_rotation(unreal.Rotator(yaw=yaw),False)
                 floors=round(height/story)
                 actor.configure_access(unreal.SurvivalAccessType.FIRE_ESCAPE,floors,
-                                       100*(height+.18)/floors,style_materials["dark_trim"])
+                                       100*story,style_materials["dark_trim"])
             spawn(access_class,key+"_escape","Fire escape to roof",*point(0,depth/2+1.55),floor,
                   install_escape,relocate=True,reconfigure=True)
             # The damaged ground-level bay is open through both the skin and its collision wall.
@@ -764,8 +764,14 @@ def place():
         for key in keys:
             actor = actor_tags.get(key)
             if actor:
+                # A removed World Partition actor can leave an empty external package
+                # outside the dirty map list. Save that package explicitly.
+                package = actor.get_package()
+                actor.modify()
                 if not actors.destroy_actor(actor):
                     raise RuntimeError(f"Could not replace generated actor {key}.")
+                if package.get_name().startswith("/Game/__ExternalActors__/"):
+                    retired_actor_packages.add(package)
                 actor_tags.pop(key)
 
     def remove_blockout(key):
@@ -972,7 +978,7 @@ def place():
     def place_hospital(key, x, y, floor):
         tower = key+"_medical_tower"
         civic["hall"](tower, x, y, floor, 62, 44, 12, 0, "hospital", "Crossroads Central Hospital",
-                     box, door, cache, encounter, sign, hero_art, style_materials)
+                     box, door, cache, encounter, sign, hero_art, style_materials, interior=civic_rooms)
         migrate_landmark(key, tower, (key+"_slab",))
 
     def storefront_window(key, x, y, floor):
@@ -1037,11 +1043,18 @@ def place():
     def tower(key, x, y, floor, yaw, finish, parts):
         # Batch repeated floors, walls and furniture by mesh into persistent local instances.
         batches = {}
-        meshes = dict(interior_meshes, slab=cube, wall=cube)
+        finishes = {"slab":"concrete","wall":finish,"exterior":finish,"partition":"classical_civic",
+                    "yard":"yard_asphalt","ceramic":"ShopTile","hardwood":"timber","stainless":"stainless","plaster":"plaster","brick":"StationBrick","steel":"dark_trim","floor":"concrete","paint":"traffic",
+                    "glass":"glazing","roof":"dark_trim","linen":"linen","timber":"timber","porcelain":"ShopTile"}
+        meshes = dict(interior_meshes, **dict.fromkeys(finishes,cube))
         for name, (u,v,h), dimensions, pitch, heading in parts:
             bounds = meshes[name].get_bounding_box()
             size = bounds.max-bounds.min
-            scale = unreal.Vector(*(m*100/span for m,span in zip(dimensions,(size.x,size.y,size.z))))
+            if meshes[name] == desk_pc:
+                h += size.z/200-dimensions[2]/2
+                dimensions=(size.x/100,size.y/100,size.z/100)
+                if size.y>size.x: heading += 90
+            scale = unreal.Vector(*(m*100/span if span > .001 else 1. for m,span in zip(dimensions,(size.x,size.y,size.z))))
             rotation = unreal.Rotator(pitch=pitch,yaw=heading)
             transform = unreal.Transform(unreal.Vector(),rotation,scale)
             center = unreal.Vector(u*100,-v*100,h*100)
@@ -1055,8 +1068,10 @@ def place():
                 if component is None:
                     raise RuntimeError(f"Tower {key} has no instanced mesh component for {name}.")
                 component.set_collision_profile_name("BlockAll")
-                if name in {"slab","wall"}:
-                    component.set_material(0,style_materials["concrete" if name=="slab" else finish])
+                if name in finishes:
+                    component.set_material(0,style_materials[finishes[name]])
+                elif name=="gable":
+                    component.set_material(0,style_materials[finish])
             spawn(facade_class,key+"_interior_"+name,"Tower "+name,x,y,floor,configure,
                   relocate=True,reconfigure=True)
 
@@ -1103,12 +1118,23 @@ def place():
               roof,relocate=True,reconfigure=True)
         sign(key+"_name","CENTRAL PARISH",*xy(0,front-.13),floor+3.4,yaw=yaw+90)
 
+    groceries={"Loaf":"Bread loaf","Preserves":"Canned provisions","SodaBottle":"Bottle of soda"}
+    def grocery(key,mesh,x,y,floor,size,yaw):
+        def configure(actor):
+            fitted_mesh(actor,interior_meshes[mesh],size,yaw)
+            for field in ("timber_amount","stone_amount","food_amount","water_amount"):
+                actor.set_editor_property(field,int(field==("water_amount" if mesh=="SodaBottle" else "food_amount")))
+        prop_kind(key,groceries[mesh],20,"AUTHORED",x,y,floor+size[2]/2,configure)
+
     def furnishing(key, label, mesh_name, x, y, floor, size, yaw):
+        if mesh_name in groceries:
+            grocery(key,mesh_name,x,y,floor,size,yaw)
+            return
         def configure(actor):
             fitted_mesh(actor, interior_meshes[mesh_name], size, yaw, align_long_axis=True)
         prop_kind(key, label, 80, "BUILDING", x, y, floor+size[2]/2, configure)
 
-    def dress_industrial(key, x, y, floor, width, depth, warehouse=False, bridge_side=None):
+    def dress_industrial(key, x, y, floor, width, depth, warehouse=False):
         if warehouse:
             # Rear dispatch apron, beyond the roll-up doors and within the site slab.
             wreck(key+"_dispatch_truck", x-9, y+13, floor, 6, "RustedTruck")
@@ -1118,97 +1144,7 @@ def place():
                            x+side*20, y+7, floor, (4.2,1.1,2.1), 90)
                 cache(f"{key}_dispatch_load_{side}", "Outbound freight", x+side*20,
                       y+10.5, floor, profile="BUILDING")
-        elif bridge_side is not None:
-            west_works = "west-factory" in key
-            wreck(key+"_shift_car", x-10, y+17.7, floor, 0,
-                  "BurnedSedan" if west_works else "BurnedCompact")
-            for side in (-1, 1):
-                px, py = x+side*width*.21, y-depth*.12
-                machine = factory.get("machine")
-                if machine:
-                    def fit_machine(actor):
-                        fitted_mesh(actor, machine, (3.2,1.65,2.15), 90, align_long_axis=True)
-                    prop_kind(f"{key}_machine_{side}", "Workshop machinery", 180, "BUILDING",
-                              px, py, floor+1.075, fit_machine)
-                else:
-                    district_mesh(f"{key}_machine_{side}", "Electrical switchgear", "SubstationSwitchgear",
-                                  px, py, floor, (3.2,1.65,2.15), yaw=90, health=180)
-            for index, (kind, dx, dy, dims) in enumerate((
-                ("drum",7,12,(.65,.65,.94)), ("drum",7.8,12.2,(.65,.65,.94)),
-                ("drum",7.3,13,(.65,.65,.94)), ("debris",12,14,(2.3,1.2,.27)),
-                ("spill",width*.21-1,-depth*.12,(2.1,1.3,.018)),
-            )):
-                if kind in factory:
-                    def detail(actor):
-                        comp = fitted_mesh(actor,factory[kind],dims,index*31,align_long_axis=True)
-                        if kind in {"spill","debris"}:
-                            comp.set_collision_profile_name("NoCollision")
-                    pos = (x+dx, y+dy, floor+.035+dims[2]/2)
-                    if kind == "drum":
-                        prop_kind(f"{key}_detail_{index}", "Industrial drum", 65, "BUILDING", *pos, detail)
-                    else:
-                        spawn(unreal.StaticMeshActor,f"{key}_detail_{index}",kind.title(),*pos,
-                              detail,relocate=True,reconfigure=True)
-            cache(key+"_service_parts", "Repair parts", x+width*.18, y+depth*.35,
-                  floor, profile="BUILDING")
         desired = set()
-        if bridge_side is not None:
-            rng = random.Random(key + "_factory_dressing")
-
-            def place_pack_piece(slot, role, label, dx, dy, height=0, yaw=0, scenic=False):
-                choices = factory_variants.get(role)
-                if not choices:
-                    return
-                mesh = rng.choice(choices)
-                extent = mesh.get_bounding_box().max - mesh.get_bounding_box().min
-                dims = (max(extent.x, extent.y)/100, min(extent.x, extent.y)/100, extent.z/100)
-                tag = f"{key}_fab_{slot}"
-                desired.add(tag)
-                def fit(actor):
-                    comp = fitted_mesh(actor, mesh, dims, yaw, align_long_axis=True)
-                    if scenic:
-                        comp.set_collision_profile_name("NoCollision")
-                position = (x+dx, y+dy, floor+height+dims[2]/2)
-                if scenic:
-                    spawn(unreal.StaticMeshActor, tag, label, *position, fit, relocate=True, reconfigure=True)
-                else:
-                    prop_kind(tag, label, 160 if role in {"machine","truck"} else 60, "BUILDING", *position, fit)
-
-            # Exposed portal frames break up the hall volume and support the roof.
-            for frame in range(4):
-                line = y + (frame - 1.5) * depth / 4
-                for side in (-1, 1):
-                    box(f"{key}_column_{frame}_{side}", "Steel portal column",
-                        x + side*(width/2-.45), line, floor, .38, .44, 7.84,
-                        material=style_materials["dark_trim"])
-                box(f"{key}_girder_{frame}", "Roof girder", x, line, floor+7.84,
-                    width-.5, .42, .48, material=style_materials["dark_trim"])
-
-            # Receiving follows the loading door. The middle aisle and bridge ramp stay open.
-            place_pack_piece("delivery", "truck", "Delivery truck", -10, -depth/2-6, yaw=15)
-            place_pack_piece("dock_canopy", "awning", "Dock awning", 0, -depth/2-1, 4.6, scenic=True)
-            place_pack_piece("handtruck", "jack", "Pallet jack", -5, -depth/2+2, yaw=66)
-            place_pack_piece("dock_bin", "bin", "Trash can", 6, -depth/2-1)
-            place_pack_piece("vent", "ac", "Ventilation unit", -8, depth/2-1, 4.2, scenic=True)
-            for i in range(3):
-                place_pack_piece(f"cone_{i}", "cone", "Dock traffic cone", 4+i*.85, -depth/2-2, yaw=i*19)
-            for bay, dy in enumerate((-13, -6, 1)):
-                dx = -bridge_side * 12
-                machining = bridge_side == 1
-                role = "machine" if machining else "crate"
-                place_pack_piece(f"bay_{bay}", role, "Workshop machinery" if machining else "Wooden freight crate",
-                                 dx, dy, yaw=90 if machining else 0)
-                place_pack_piece(f"stock_{bay}", "drum" if machining else "pallet",
-                                 "Service drum" if machining else "Shipping pallet", dx+3, dy, yaw=15)
-            # Debris collects at wall feet and by equipment, away from the clear walking lane.
-            for side in (-1, 1):
-                for index in range(9):
-                    dx = side*rng.uniform(5.5, 15)
-                    dy = rng.choice((-15, -8, 3, 10, 15)) + rng.uniform(-.8,.8)
-                    place_pack_piece(f"litter_{side}_{index}", "debris", "Scattered factory debris",
-                                     dx, dy, .045, rng.randrange(360), scenic=True)
-                place_pack_piece(f"tires_{side}", "tire", "Discarded tire", side*14, 15, yaw=45)
-
         if "wall" in factory:
             skin = factory["wall"]
             bounds = skin.get_bounding_box()
@@ -1240,8 +1176,6 @@ def place():
                 for side in (-1, 1):
                     clad(f"front_{side}", x+side*(width+opening)/4, y-depth/2-.055,
                          (width-opening)/2, 0, 5.66)
-                    if side == bridge_side:
-                        continue
                     clad(f"side_{side}", x+side*(width/2+.055), y, depth, 0, 8.4, side*90)
             else:
                 # The source shell and its collision define all twelve shutter and staff openings.
@@ -1265,82 +1199,144 @@ def place():
                       x+dx, y+dy, floor+dimensions[2]/2, configure)
         remove_generated(*(tag for tag in actor_tags if tag.startswith(key+"_fab_") and tag not in desired))
 
-    housing = {}
-    for style in ("Villa", "TimberStone", "European"):
-        housing[style] = []
-        for source in sorted((source_art / "Housing" / style).glob("*.glb")):
-            mesh = import_asset(source, f"{world_art}/Housing/{style}", unreal.StaticMesh,
-                                refresh_if_source_changed=True)
-            if not unreal.CrossroadsWorldBake.set_static_mesh_collision(mesh):
-                raise RuntimeError(f"Could not prepare residential collision: {source.name}")
-            housing[style].append(mesh)
-
     fixtures = {}
-    for name in ("Refrigerator", "DocumentSafe", "FloorSafe"):
-        fixtures[name] = import_asset(source_art/"Household"/f"SM_{name}.glb",
-                                      f"{world_art}/Household", unreal.StaticMesh)
-        if not unreal.CrossroadsWorldBake.set_static_mesh_collision(fixtures[name]):
-            raise RuntimeError(f"Could not prepare {name} collision")
+    for source in sorted((source_art/"Household").glob("SM_*.glb")):
+        name=source.stem[3:]
+        fixtures[name]=import_asset(source,f"{world_art}/Household",unreal.StaticMesh)
+    gable_path=f"{world_art}/Household/SM_PitchedGable"
+    gable=assets.load_asset(gable_path) if assets.does_asset_exist(gable_path) else None
+    if not gable:
+        verts=[unreal.Vector(x,y,z) for y in (-5,5) for x,z in ((-50,0),(50,0),(0,50))]
+        uv=[unreal.Vector2D((v.x+50)/100.,v.z/50.) for v in verts]
+        triangles=[0,2,1,3,4,5,0,1,4,0,4,3,1,2,5,1,5,4,2,0,3,2,3,5]
+        gable=unreal.CrossroadsWorldBake.create_road_mesh(gable_path,verts,uv,triangles,style_materials["timber"])
+        if not gable or not assets.save_loaded_asset(gable):
+            raise RuntimeError("Could not bake the pitched roof ends.")
+    tread_path=f"{world_art}/Household/SM_HelicalTread"
+    tread=assets.load_asset(tread_path) if assets.does_asset_exist(tread_path) else None
+    if not tread:
+        # Clockwise front faces in Unreal. Include inner and outer arc subdivisions.
+        radii=(59.,210.)
+        angles=[math.radians(v) for v in (-7.5,-3.75,0.,3.75,7.5)]
+        verts=[unreal.Vector(r*math.cos(a),r*math.sin(a),h) for h in (-10.,0.) for r in radii for a in angles]
+        uv=[unreal.Vector2D(v.x/100.,v.y/100.) for v in verts]
+        indices=[]
+        def quad(a,b,c,d): indices.extend((a,b,c,a,c,d))
+        for i in range(4):
+            quad(10+i,11+i,16+i,15+i)
+            quad(i,5+i,6+i,1+i)
+            quad(i,1+i,11+i,10+i)
+            quad(5+i,15+i,16+i,6+i)
+        quad(0,10,15,5)
+        quad(4,9,19,14)
+        tread=unreal.CrossroadsWorldBake.create_road_mesh(tread_path,verts,uv,indices,style_materials["stainless"])
+        if not tread or not assets.save_loaded_asset(tread): raise RuntimeError("Could not bake helical stair tread")
+    fixtures["HelicalTread"]=tread
+    fixtures["gable"]=gable
+    interior_meshes.update(fixtures,school=desk_mesh)
 
     housing_styles = {"western-estates":"Villa", "lakehouse-east":"Villa",
                       "middle-suburbs":"TimberStone", "south-suburbs":"European"}
     neighborhoods = [(site["plot_xy_m"], housing_styles[site["id"]]) for site in plan["sites"]
                      if site["id"] in housing_styles]
 
-    def home(key,x,y,z,yaw,style=None):
+    def home(key,x,y,z,yaw,style=None,approach=None):
         if style is None:
             style = min(neighborhoods,key=lambda item: math.dist((x,y),item[0]))[1]
         angle = math.radians(yaw)
-        def furnish(tag,label,mesh,u,v,size,profile,health):
-            if housing[style]:
-                u *= 1.85
-                v *= 1.85
-            def setup(actor):
-                fitted_mesh(actor,mesh,size,yaw)
-            prop_kind(key+"_"+tag,label,health,profile,x+u*math.cos(angle)+v*math.sin(angle),
-                      y-u*math.sin(angle)+v*math.cos(angle),z+size[2]/2,setup)
-        furnish("fridge","Kitchen refrigerator",fixtures["Refrigerator"],1.55,-1.6,
-                (.86,.76,1.84),"FOOD",95)
-        furnish("dresser","Bedroom drawers",office_meshes["OfficeDrawer"],-2.3,2.0,
-                (.95,.5,.84),"GENERAL",65)
-        if random.Random(key+"_safe").random() < (.62 if style=="Villa" else .26):
-            heavy = style=="Villa"
-            furnish("safe","Floor safe" if heavy else "Document safe",
-                    fixtures["FloorSafe" if heavy else "DocumentSafe"],1.5,2.4,
-                    (.66,.62,.85) if heavy else (.48,.42,.43),"SECURITY" if heavy else "OFFICE",
-                    650 if heavy else 300)
-        if housing[style]:
-            mesh = random.Random(key).choice(housing[style])
-            bounds = mesh.get_bounding_box()
-            size = bounds.max-bounds.min
-            if min(size.x,size.y,size.z) <= 0:
-                raise ValueError(f"Empty residential mesh: {mesh.get_name()}")
-            width,depth = {"Villa":(36,29),"TimberStone":(31,28),"European":(29,24)}[style]
-            factor = min(width/size.x,depth/size.y)
-            dims = (size.x*factor,size.y*factor,size.z*factor)
-            def install(actor):
-                fitted_mesh(actor,mesh,dims,yaw)
-            spawn(unreal.StaticMeshActor,key+"_residence",style+" residence",x,y,z+dims[2]/2,
-                  install,relocate=True,reconfigure=True)
-            return
-
-        # Keep each house traversable until its furnished architectural model is installed.
-        angle = math.radians(yaw)
-        def oriented(fn):
-            def place(tag,label,u,v,floor,*args,**options):
-                if fn is box:
-                    pitch,heading = options.pop("rotation",(0,0))
-                    options["rotation"] = (pitch,heading+yaw)
-                elif fn is door:
-                    options["yaw"] = options.get("yaw",0)+yaw
-                return fn(tag,label,x+u*math.cos(angle)+v*math.sin(angle),
-                          y-u*math.sin(angle)+v*math.cos(angle),floor,*args,**options)
-            return place
+        def xy(u,v):
+            return x+u*math.cos(angle)+v*math.sin(angle), y-u*math.sin(angle)+v*math.cos(angle)
+        plan,entry,half_depth = plans["residence"](style,key)
+        if approach is None:
+            approach = 23.5 if key.startswith("CrossroadsRegion_") else 16.
+        plan.put("slab",entry,-(half_depth+approach)/2,-.035,1.65,approach-half_depth,.07)
         finish = {"Villa":"stucco_metal","TimberStone":"timber","European":"brick_hardwood"}[style]
-        interiors["place_site"](oriented(box),oriented(door),ramp,oriented(cache),oriented(encounter),
-            sign, storefront_window,treatment_bed,furniture,site_tools["building_shell"],
-            site_tools["double_door"],key,dict(kind="suburbs",id=key,name="Residence",architecture=finish),
-            0,0,z,20,15,style_materials,scatter_caches)
+        tower(key,x,y,z,yaw,finish,[part for part in plan.parts if part[0] not in groceries])
+        for mesh,(u,v,h),size,_,angle_local in plan.parts:
+            if mesh in groceries:
+                grocery(key+"_table_"+mesh,mesh,*xy(u,v),z+h-size[2]/2,size,yaw+angle_local)
+
+        for tag,u,v,heading in plan.doors:
+            door(key+"_leaf_"+tag,"Residence door",*xy(u,v),z,1.26,2.17,yaw=yaw+heading,finish="timber")
+        def container(tag,label,name,position,size,profile,health):
+            prop_kind(key+"_"+tag,label,health,profile,*xy(*position),z+size[2]/2,
+                      lambda actor:fitted_mesh(actor,fixtures[name],size,yaw))
+        container("fridge","Kitchen refrigerator","Refrigerator",plan.fridge,(.83,.76,1.82),"FOOD",95)
+        if random.Random(key+"_safe").random() < (.62 if style=="Villa" else .26):
+            heavy=style=="Villa"
+            container("safe","Floor safe" if heavy else "Document safe","FloorSafe" if heavy else "DocumentSafe",
+                      plan.safe,(.55,.48,.62),"SECURITY" if heavy else "OFFICE",450)
+        # Remove only superseded generated pieces for this particular residence.
+        live = touched_infill if key.startswith("CrossroadsInfill_") else site_keys
+        remove_generated(*(tag for tag in list(actor_tags) if tag.startswith(key+"_") and tag not in live))
+
+    def authored(key,style,w,d,height,story,opening):
+        name="BP_"+key.removeprefix("CrossroadsInfill_").replace("-","_")
+        size="_".join(str(round(v*100)) for v in (w,d,height,story,opening))
+        return assets.does_asset_exist("/Game/Crossroads/Interiors/"+name) or (
+            height>=5*3.65 and assets.does_asset_exist(f"/Game/Crossroads/Interiors/BP_{style}_{size}"))
+
+    def vertical_access(key,kind,x,y,floor,yaw,count,story=3.65):
+        def configure(actor):
+            actor.set_actor_rotation(unreal.Rotator(yaw=yaw),False)
+            actor.configure_access(unreal.SurvivalAccessType.ELEVATOR_SHAFT if kind=="lift" else
+                                   unreal.SurvivalAccessType.FIRE_ESCAPE,count,story*100,style_materials["dark_trim"])
+        spawn(access_class,key,"Passenger elevator" if kind=="lift" else "Exterior fire escape",
+              x,y,floor,configure,relocate=True,reconfigure=True)
+
+    def civic_rooms(key,x,y,z,w,d,levels,story,yaw,role,title):
+        if authored(key,"OfficeFacade",w,d,levels*story,story,3.2):
+            return
+        # Separate circulation along the back from the publicly accessible rooms in front.
+        angle=math.radians(yaw)
+        def xy(u,v): return x+u*math.cos(angle)+v*math.sin(angle),y-u*math.sin(angle)+v*math.cos(angle)
+        h=plans["House"]()
+        core=4.3
+        v=d/2-core
+        lift=w/2-1.46
+        stair=-w/2+4.0
+        for n in range(levels):
+            base=n*story
+            if n:
+                h.put("slab",0,-core/2,base-.18,w,d-core,.18)
+                # Leave only the staircase and car footprint open through each floor.
+                for lo,hi in ((-w/2,stair-3.1),(stair+3.1,lift-1.36),(lift+1.36,w/2)):
+                    if hi>lo: h.put("slab",(lo+hi)/2,v+core/2,base-.18,hi-lo,core,.18)
+                h.put("slab",stair,v+.47,base-.18,6.2,.94,.18)
+                h.put("slab",lift,v+.50,base-.18,2.72,1.,.18)
+                h.put("slab",lift,d/2-.29,base-.18,2.72,.58,.18)
+            # Preserve an unobstructed main entrance and a central passage to the core.
+            for side in (-1,1):
+                cx=side*w*.25
+                for edge in (-1,1):
+                    span=w/4-.95
+                    h.put("partition",cx+edge*(span/2+.95),v-1.8,base,span,.16,2.85)
+                cy=(-d/2+v-1.8)/2
+                if title=="Apartments":
+                    h.put("linen",cx,cy,base,1.48,2.04,.56)
+                    h.put("Wardrobe",cx+2.1,cy,base,.85,.64,1.8)
+                    h.put("Range",cx-2.3,cy,base,.79,.75,.88)
+                elif role=="hospital":
+                    h.put("bed",cx,cy,base,2.10,.95,.88)
+                    h.put("files",cx+2.4,cy,base,1.16,.65,1.56)
+                elif role=="library":
+                    for row in (-1,0,1): h.put("shelf",cx+row*2.5,cy,base,.8,3.9,1.9)
+                elif role in ("academic","science"):
+                    for row in (-1,1): h.put("school",cx+row*2.1,cy,base,1.55,.92,.86)
+                else:
+                    h.put("desk",cx,cy,base,2.4,1.15,1.2)
+                    h.put("files",cx+2.5,cy,base,1.5,.70,1.62)
+            if n==0:
+                h.put("DiningTable",-3.,-d*.35,base,2.,.85,.8)
+                h.put("DiningChair",-3.,-d*.35+.83,base,.5,.5,.92)
+        tower(key+"_rooms",x,y,z,yaw,"classical_civic",h.parts)
+        def stairs(actor):
+            actor.set_actor_rotation(unreal.Rotator(yaw=yaw+180),False)
+            actor.configure_access(unreal.SurvivalAccessType.SWITCHBACK_STAIR,levels-1,100*story,style_materials["dark_trim"])
+        if levels>1:
+            spawn(access_class,key+"_indoor_stair","Interior switchback stair",*xy(stair,v+2.55),z,stairs,
+                  relocate=True,reconfigure=True)
+            vertical_access(key+"_passenger_lift","lift",*xy(lift,v+2.36),z,yaw,levels,story)
 
     cylinder=unreal.load_asset("/Engine/BasicShapes/Cylinder.Cylinder")
     def basin(key,x,y,z,diameter,height,cooling):
@@ -1360,6 +1356,59 @@ def place():
         round_part("_surface","Settling basin surface",z+height,diameter*.91,.08,style_materials["glazing"])
         box(key+"_walk","Clarifier service bridge",x,y,z+height+.18,diameter,1,.22,material=concrete)
 
+    def stamp_works(key,x,y,floor,west_works):
+        layout = runpy.run_path(str(root/"Tools/factory_layout.py"))["works_plan"](west_works)
+        key += "_works"
+        entries = {str(entry.asset_name):entry for entry in factory_entries}
+        parts = []
+        for name,pos,size,pitch,yaw in layout.parts:
+            if name.startswith("SM_"):
+                if name not in interior_meshes:
+                    entry = entries.get(name)
+                    if not entry:
+                        # Pack-free installations retain the floor, shell, doors and gameplay actors.
+                        continue
+                    interior_meshes[name] = entry.get_asset()
+                bounds = interior_meshes[name].get_bounding_box()
+                span = bounds.max-bounds.min
+                if span.y > span.x:
+                    size = (size[1],size[0],size[2])
+                    yaw += 90
+            parts.append((name,pos,size,pitch,yaw))
+        tower(key,x,y,floor,0,"StationBrick",parts)
+        if factories_only:
+            # Full preparation regenerates vegetation using the expanded parcel records.
+            # Clear the same footprint when restamping just these two sites.
+            centre=unreal.Vector(west+x*100,north+(world_depth-y)*100,z_zero+floor*100)
+            ext=unreal.Vector(7300,5100,7500)
+            region=unreal.Box(min=centre-ext,max=centre+ext)
+            for tag,actor in actor_tags.items():
+                if not tag.startswith("CrossroadsVegetation_"): continue
+                component=actor.get_component_by_class(unreal.InstancedStaticMeshComponent)
+                if component is None: continue
+                indices=component.get_instances_overlapping_box(region,True)
+                remove=[]
+                for index in indices:
+                    offset=component.get_instance_transform(index,True).translation-centre
+                    if abs(offset.x)<ext.x and abs(offset.y)<ext.y: remove.append(index)
+                if remove:
+                    actor.modify()
+                    component.modify()
+                    for index in sorted(remove,reverse=True): component.remove_instance(index)
+        for tag,u,v,w,h,yaw in layout.doors:
+            dock = tag in {"receiving","dispatch"}
+            door(key+"_"+tag,tag.replace("_"," ").title()+" door",x+u,y+v,floor,w,h,
+                 yaw=yaw,roll_up=dock,finish="dark_trim" if dock else "petrol")
+        for tag,u,v,yaw,model in layout.vehicles:
+            wreck(key+"_"+tag,x+u,y+v,floor,yaw,model)
+        for tag,label,u,v,profile in layout.lockers:
+            cache(key+"_"+tag,label,x+u,y+v,floor,profile=profile)
+        for tag,label,u,v,h in layout.signs:
+            sign(key+"_sign_"+tag,label,x+u,y+v,floor+h,size=31)
+        for i,(u,v) in enumerate(((-47,-7),(46,22),(34,-39))):
+            encounter(f"{key}_shift_{i}","Factory worker",x+u,y+v,floor,relocate=True)
+        ramp(key+"_drive","Works gate approach",x-21,y-55,y-50,floor-.64,floor-.02,8,asphalt)
+
     has_start = any(isinstance(actor, unreal.PlayerStart) for actor in existing)
     for landscape in landscapes:
         tags = list(landscape.get_editor_property("tags"))
@@ -1373,6 +1422,11 @@ def place():
 
     for site in plan["sites"]:
         key = f'CrossroadsRegion_{site["id"]}'
+        if factories_only and site["id"] not in {"west-factory", "east-factory"}:
+            continue
+        if buildings_only and site["kind"] not in {"suburbs","ranch","village","highrise","clinic"} and site["id"] not in {
+                "city-hospital","city-towers","city-police","city-hall","university","southwest-apartments","north-apartments"}:
+            continue
         if "footprint_m" not in site:
             continue
         x, y = site["plot_xy_m"]
@@ -1389,7 +1443,7 @@ def place():
             "airport", "hangars", "warehouses", "airport-services", "south-base"
         }:
             resized_site = key
-        if site["id"] not in {"stadium", "university", "city-police", "city-hall"}:
+        if site["id"] not in {"stadium", "university", "city-police", "city-hall", "west-factory", "east-factory"}:
             box(key+"_slab", name+" slab", x, y, z-.6, w, d, .8, ground=True,
                 material=style_materials["grass"] if site["kind"] == "suburbs" else concrete)
         # Leave a walkable pad at the front, including the initial spawn.
@@ -1514,13 +1568,13 @@ def place():
             resized_site = new_key
             if site["id"] == "university":
                 civic["campus"](new_key, x, y, z+.2, box, door, cache, encounter, sign, campus_art, wreck,
-                                style_materials)
+                                style_materials, interior=civic_rooms)
                 remove_generated(*(tag for tag in actor_tags if tag.startswith(new_key+"_")
                                    and tag not in site_keys))
             else:
                 role = "police" if site["id"] == "city-police" else "civic"
                 civic["place_landmark"](new_key, role, x, y, z+.2, box, door, cache, encounter,
-                                        sign, hero_art, style_materials)
+                                        sign, hero_art, style_materials, interior=civic_rooms)
             migrate_landmark(key, new_key)
         elif site["id"] == "city-towers":
             tower_key = key+"_landmark"
@@ -1533,47 +1587,13 @@ def place():
                     return False
                 return True
             civic["hall"](tower_key, x-4.4, y, z+.2, w*.83, d*.86, 22, 0, "tower",
-                         name, box, door, cache, encounter, sign, tower_art, style_materials)
+                         name, box, door, cache, encounter, sign, tower_art, style_materials, interior=civic_rooms)
         elif site["id"] == "city-hospital":
             resized_site = key
             place_hospital(key, x, y, z+.2)
         elif site["id"] in {"west-factory", "east-factory"}:
-            works = key+"_plant"
-            for side in (-1, 1):
-                hall = f"{works}_{side}"
-                hx = x+side*28
-                inward = -side
-                def shell(place, tag, cx, cy, base, width, depth, height, opening, wall, roof, **options):
-                    def split_wall(actor_key, label, px, py, bottom, sw, sd, sh, **kwargs):
-                        if actor_key != f"{tag}_side_{inward}":
-                            return place(actor_key,label,px,py,bottom,sw,sd,sh,**kwargs)
-                        for i,(lo,hi) in enumerate(((-sd/2,-6),(-2,sd/2))):
-                            place(f"{actor_key}_{i}",label,px,py+(lo+hi)/2,bottom,sw,hi-lo,sh,**kwargs)
-                        place(actor_key+"_sill",label,px,py-4,bottom,sw,4,4,**kwargs)
-                        place(actor_key+"_head",label,px,py-4,bottom+7,sw,4,sh-7,**kwargs)
-                    return site_tools["building_shell"](split_wall,tag,cx,cy,base,width,depth,height,
-                                                       opening,style_materials["StationBrick"],roof,**options)
-                interiors["place_site"](box,door,ramp,cache,encounter,sign,storefront_window,
-                    treatment_bed,furniture,shell,site_tools["double_door"],hall,
-                    dict(site, name="Machine shop" if side<0 else "Packing and dispatch"),
-                    hx,y,z+.2,48,42,style_materials,scatter_caches)
-                dress_industrial(hall,hx,y,z+.2,43.2,36.12,bridge_side=inward)
-                box(hall+"_finish","Sealed production floor",hx,y,z+.2,42.7,35.6,.025,
-                    material=concrete,ground=True)
-                for i in range(3):
-                    box(f"{hall}_mat_{i}","Anti-fatigue mat",hx-8+i*5,y-6,z+.23,
-                        2.4,1.15,.035,material=style_materials["dark_trim"])
-                    box(f"{hall}_pallet_{i}","Shipping pallet",hx-8+i*3,y+12,z+.23,
-                        1.6,1.2,.15,material=style_materials["timber"])
-                    box(f"{hall}_crate_{i}","Weathered cargo crate",hx-8+i*3,y+12,z+.38,
-                        1.3,1,.95,material=style_materials["timber"])
-                ramp(hall+"_access","Gantry access",hx+inward*19.5,y-16,y-6,z+.23,z+4.2,3,concrete)
-            box(works+"_bridge","Transfer bridge deck",x,y-4,z+3.93,21,4,.27,ground=True,material=concrete)
-            for side in (-1,1):
-                box(f"{works}_rail_{side}","Bridge guard",x,y-4+side*1.92,z+4.2,13,.16,1.15,
-                    material=style_materials["dark_trim"])
-            box(works+"_cover","Bridge canopy",x,y-4,z+7.2,13,4.3,.19,material=style_materials["dark_trim"])
-            migrate_landmark(key, works, (key+"_slab",))
+            stamp_works(key,x,y,z+.48,site["id"]=="west-factory")
+            remove_generated(*(tag for tag in list(actor_tags) if tag.startswith(key+"_") and tag not in site_keys))
         elif site["id"] == "warehouses":
             resized_site = key
             district = key+"_distribution"
@@ -1719,7 +1739,7 @@ def place():
                               x,by,z+.2,(37,12.7,12),collision=False)
                 record_shell(block,x,by,z+.2,0,37,12.7,12,2.6)
                 civic["hall"](block,x,by,z+.2,37,12.7,3,0,"academic","Apartments",
-                              box,door,cache,encounter,sign,lambda *args: True,style_materials,full_envelope=True)
+                              box,door,cache,encounter,sign,lambda *args: True,style_materials,full_envelope=True,interior=civic_rooms)
             migrate_landmark(key,estate,(key+"_slab",))
         elif site["id"] == "southwest-services":
             new_key = key+"_SixTwelve"
@@ -1766,7 +1786,15 @@ def place():
                 record_shell(key,x,y,z+.2,0,w*.83,d*.86,9*3.45,3.0)
             interiors["place_site"](box, door, ramp, cache, encounter, sign, storefront_window,
                 treatment_bed, furniture, site_tools["building_shell"], site_tools["double_door"], key,
-                site, shop_x, y, z+.2, shop_w, d, style_materials, scatter_caches)
+                site, shop_x, y, z+.2, shop_w, d, style_materials, scatter_caches, residence=home)
+            if site["kind"] in {"village","ranch"}:
+                old_parts=("house_","porch_","eave_","chimney","roof_pitch_","bedrooms_","bed_","bedroom_","dresser_")
+                remove_generated(*(tag for tag in actor_tags if tag.startswith(tuple(key+"_"+suffix for suffix in old_parts))
+                                   and tag not in site_keys), key+"_table",key+"_hearth",key+"_pantry")
+            if site["kind"]=="highrise":
+                civic_rooms(key,x,y,z+.2,w*.83,d*.86,9,3.45,0,"tower",name)
+            elif site["kind"]=="clinic":
+                civic_rooms(key,x,y,z+.2,w*.88,d*.84,1,4.25,0,"hospital",name)
             if site["kind"] == "shops":
                 facade(key+"_shopfront", "Storefront", shop_x, y, z+.2, shop_w*.92, d*.90, 3.65,
                        0, 2.5, 2.9, bundled=True)
@@ -1831,6 +1859,23 @@ def place():
                   lambda actor: actor.set_actor_rotation(unreal.Rotator(yaw=-90), False),
                   always_loaded=True)
 
+    def stamp_downtown():
+        lots = downtown["align_city_foundations"](plan["city_lots"],root/"Saved/WorldBake/crossroads-height.r16",plan["size_m"])
+        downtown["stamp_city"](lots,[] if buildings_only else plan["city_barriers"],box,facade,
+                               communications_art,door,cache,furnishing,tower,church,roof_ladder,style_materials,home,vertical_access,authored)
+        remove_generated(*(previous_infill - touched_infill))
+
+    def save_retired_actors():
+        if retired_actor_packages and not unreal.EditorLoadingAndSavingUtils.save_packages(list(retired_actor_packages),False):
+            raise RuntimeError("Could not retire superseded region actor packages.")
+
+    if buildings_only or factories_only:
+        if buildings_only:
+            stamp_downtown()
+        save_retired_actors()
+        if not unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True,True):
+            raise RuntimeError("Could not save the building bake.")
+        return
     resized_site = None
     for route in plan["m4_route"]:
         place_route(route)
@@ -1915,9 +1960,7 @@ def place():
             perimeter_keys.add(tag+"_warning")
     remove_generated(*(t for t in actor_tags if t.startswith("CrossroadsCordon_") and t not in perimeter_keys))
     resized_site=None
-    downtown["stamp_city"](plan["city_lots"],plan["city_barriers"],box,facade,
-                           communications_art,door,cache,furnishing,tower,church,roof_ladder,style_materials,home)
-    remove_generated(*(previous_infill - touched_infill))
+    stamp_downtown()
     for car in plan["wrecks"]:
         wreck("CrossroadsWreck_"+car["id"],car["x"],car["y"],car["z"],car["yaw"],car["model"])
     # Bounds include the actual loaded landscape, even when artists retained an older bake.
@@ -1972,10 +2015,11 @@ def place():
     missing = parcel_tags - touched_infill
     if missing or not parcel_tags:
         raise RuntimeError(f"Incomplete city bake: stamped {len(parcel_tags)-len(missing)} of {len(parcel_tags)} lots.")
-    homes = sum(tag.endswith("_residence") for tag in site_keys | touched_infill)
-    unreal.log(f"Crossroads: stamped {len(parcel_tags)} infill lots and {homes} authored residences.")
+    homes = sum(tag.endswith("_leaf_entry") for tag in site_keys | touched_infill)
+    unreal.log(f"Crossroads: stamped {len(parcel_tags)} infill lots and {homes} furnished residences.")
     spawn(unreal.TargetPoint, "CrossroadsRegionReady", "Crossroads region bake complete",
           sx, sy, 0, lambda actor: None, always_loaded=True)
+    save_retired_actors()
     if not levels.save_current_level():
         raise RuntimeError(f"Could not save {LEVEL}.")
     unreal.log(f"Stamped {LEVEL}. Saving external actors.")

@@ -22,7 +22,17 @@ public:
     UFUNCTION(BlueprintCallable, Category="Building")
     void ConfigureAccess(ESurvivalAccessType Type, int32 Floors, float FloorHeightCm, UMaterialInterface* Finish);
 
+    virtual void BeginPlay() override;
+    bool IsLift() const { return AccessType==ESurvivalAccessType::ElevatorShaft; }
+
 private:
+    void BuildCabin();
+    UPROPERTY(VisibleAnywhere)
+    TObjectPtr<UStaticMeshComponent> Platform;
+    UPROPERTY(VisibleAnywhere)
+    TObjectPtr<UInstancedStaticMeshComponent> Gates;
+    UPROPERTY(VisibleAnywhere)
+    TObjectPtr<UInstancedStaticMeshComponent> Cabin;
     UPROPERTY(VisibleAnywhere)
     TObjectPtr<UInstancedStaticMeshComponent> Pieces;
     UPROPERTY(EditAnywhere, Category="Building")

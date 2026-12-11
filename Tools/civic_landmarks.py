@@ -15,7 +15,7 @@ CAMPUS_PARKING_END = -98
 
 
 def hall(key, x, y, floor, width, depth, levels, yaw, role, title, box, door, cache, encounter,
-         sign, art, palette, full_envelope=False, damaged_bay=False):
+         sign, art, palette, full_envelope=False, damaged_bay=False, interior=None):
     story = 4.0 if role in {"library", "civic"} else 3.65
     height = levels*story
     exterior_height = height + {"hospital": 5, "tower": 3}.get(role, 0)*story
@@ -48,15 +48,21 @@ def hall(key, x, y, floor, width, depth, levels, yaw, role, title, box, door, ca
             if missing and height>story:
                 part("upper_corner", "Upper facade", width/2-missing/2, front+.15, story,
                      missing,.24,height-story,hidden=skinned)
-        part("back", "Rear wall", 0, depth/2-.15, 0, width, .24, height, hidden=skinned)
+        if damaged_bay:
+            for i,(lo,hi) in enumerate(((-width/2,-3.05),(-1.65,width/2))):
+                part("rear_jamb_"+str(i),"Rear exit wall",(lo+hi)/2,depth/2-.15,0,hi-lo,.24,height)
+        else:
+            part("back", "Rear wall", 0, depth/2-.15, 0, width, .24, height, hidden=skinned)
         part("roof", "Roof", 0, 0, height, width, depth, .18, "dark_trim")
     part("header", "Entrance transom", 0, front+.12, 2.2, entry, .24, story-2.2, "glazing")
     for side in (-1,1):
         leaf(f"entry_{side}", title+" entrance", side*entry/4, front, 0, entry/2, 2.2, reverse=side>0)
+    if interior:
+        interior(key,x,y,floor,width,depth,levels,story,yaw,role,title)
     sign(key+"_sign", title.upper(), *xy(0,front-.24), floor+2.7, yaw=yaw+90)
 
 
-def place_landmark(key, role, x, y, floor, box, door, cache, encounter, sign, art, palette):
+def place_landmark(key, role, x, y, floor, box, door, cache, encounter, sign, art, palette, interior=None):
     width, depth, levels, title = {
         "police": (32, 24, 5, "Crossroads Police Headquarters"),
         "civic": (49, 32, 13, "Crossroads Civic Center"),
@@ -64,10 +70,10 @@ def place_landmark(key, role, x, y, floor, box, door, cache, encounter, sign, ar
     box(key+"_plaza", "Public entrance plaza", x, y-depth/2-1.7, floor-.42,
         width*.53, 3.4, .42, material=palette["concrete"], ground=True)
     hall(key, x, y, floor, width, depth, levels, 0, role, title,
-         box, door, cache, encounter, sign, art, palette)
+         box, door, cache, encounter, sign, art, palette, interior=interior)
 
 
-def campus(key, x, y, floor, box, door, cache, encounter, sign, art, wreck, palette):
+def campus(key, x, y, floor, box, door, cache, encounter, sign, art, wreck, palette, interior=None):
     concrete = palette["concrete"]
     box(key+"_walk", "University central promenade", x, y-9, floor-1, 7, 155, 1,
         material=concrete, ground=True)
@@ -100,6 +106,6 @@ def campus(key, x, y, floor, box, door, cache, encounter, sign, art, wreck, pale
         box(f"{key}_branch_walk_{i}", "Academic hall approach", x+side*(3.5+distance/2), y+v,
             floor-1, distance+.18, 3.6, 1, material=concrete, ground=True)
         hall(f"{key}_wing_{i}", x+u, y+v, floor, width, depth, levels, side*90, "academic", title,
-             box, door, cache, encounter, sign, art, palette, full_envelope=True, damaged_bay=True)
+             box, door, cache, encounter, sign, art, palette, full_envelope=True, damaged_bay=True, interior=interior)
     hall(key+"_library", x, y+84, floor, 62, 42, 5, 0, "library", "University Library",
-         box, door, cache, encounter, sign, art, palette, full_envelope=True, damaged_bay=True)
+         box, door, cache, encounter, sign, art, palette, full_envelope=True, damaged_bay=True, interior=interior)

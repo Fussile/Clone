@@ -650,6 +650,10 @@ void ASurvivalHUD::DrawHUD()
     const FString Bicycle = Character->BicyclePrompt();
     const FString Field = Bicycle.IsEmpty() ? Character->FieldPrompt() : Bicycle;
     if (!Field.IsEmpty()) DrawText(Field, Cyan, CenterX + 14.0f, CenterY + 12.0f);
+    else if (const FString Lift = Character->LiftPrompt(); !Lift.IsEmpty())
+    {
+        DrawText(Lift,FLinearColor::White,Canvas->SizeX*.40f,Canvas->SizeY*.60f);
+    }
     else if (const ASurvivalWorldDoor* Door = Character->FindWorldDoor())
     {
         DrawText(Door->IsOpen() ? TEXT("[E] Close door") : TEXT("[E] Open door"),

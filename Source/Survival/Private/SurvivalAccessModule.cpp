@@ -2,17 +2,35 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
 ASurvivalAccessModule::ASurvivalAccessModule()
 {
+    PrimaryActorTick.bCanEverTick = false;
     Pieces = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Structure"));
     SetRootComponent(Pieces);
     Pieces->SetMobility(EComponentMobility::Static);
     Pieces->SetCollisionProfileName(TEXT("BlockAll"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
     Pieces->SetStaticMesh(Cube.Object);
+    Platform=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Passenger platform"));
+    Gates=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Landing gates"));
+    Platform->SetupAttachment(Pieces);
+    Gates->SetupAttachment(Pieces);
+    Cabin=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Passenger cabin"));
+    Cabin->SetMobility(EComponentMobility::Movable);
+    Cabin->SetupAttachment(Pieces);
+    Cabin->SetStaticMesh(Cube.Object);
+    Cabin->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+    Platform->SetMobility(EComponentMobility::Movable);
+    Gates->SetMobility(EComponentMobility::Movable);
+    Platform->SetStaticMesh(Cube.Object);
+    Gates->SetStaticMesh(Cube.Object);
+    Platform->SetRelativeScale3D(FVector(2.39,2.39,.12));
+    Gates->SetCollisionProfileName(TEXT("BlockAll"));
+    Platform->SetCollisionProfileName(TEXT("BlockAllDynamic"));
 }
 
 void ASurvivalAccessModule::ConfigureAccess(ESurvivalAccessType Type, int32 Floors, float FloorHeightCm,
@@ -29,6 +47,13 @@ void ASurvivalAccessModule::OnConstruction(const FTransform& Transform)
 {
     Super::OnConstruction(Transform);
     Pieces->ClearInstances();
+    Gates->ClearInstances();
+    BuildCabin();
+    Platform->SetVisibility(IsLift());
+    Platform->SetCollisionEnabled(IsLift() ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+    Platform->SetRelativeLocation(FVector(0,0,-6));
+    Platform->SetMaterial(0,Pieces->GetMaterial(0));
+    Gates->SetMaterial(0,Pieces->GetMaterial(0));
     TArray<FTransform> Parts;
     auto Block = [&](double X, double Y, double Z, double W, double D, double H)
     {
@@ -43,6 +68,7 @@ void ASurvivalAccessModule::OnConstruction(const FTransform& Transform)
         const double Z = Level*Rise;
         if (AccessType == ESurvivalAccessType::ElevatorShaft)
         {
+            Gates->AddInstance(FTransform(FQuat::Identity,FVector(0,128,Z+108),FVector(1.20,.08,2.16)));
             // Clear shaft 240 x 240 cm with a 120 x 220 cm landing opening on +Y.
             for (double Side : {-1.,1.})
             {
@@ -88,4 +114,43 @@ void ASurvivalAccessModule::OnConstruction(const FTransform& Transform)
         Block(-HalfRun-70,bOutside ? 25 : 0,Count*Rise-6,140,bOutside ? 338 : 288,12);
     }
     Pieces->AddInstances(Parts,false,false,false);
+}
+
+void ASurvivalAccessModule::BeginPlay()
+{
+    Super::BeginPlay();
+    if (IsLift())
+    {
+        BuildCabin();
+        // Older baked maps have the ground-floor gate parked open.
+        for (int32 Floor=0; Floor<Gates->GetInstanceCount(); ++Floor)
+        {
+            FTransform Gate;
+            Gates->GetInstanceTransform(Floor,Gate);
+            Gate.SetLocation(FVector(0,128,Floor*StoreyHeight+108));
+            Gates->UpdateInstanceTransform(Floor,Gate,false,Floor+1==Gates->GetInstanceCount(),true);
+        }
+    }
+}
+
+void ASurvivalAccessModule::BuildCabin()
+{
+    Cabin->ClearInstances();
+    if (!IsLift()) return;
+    Cabin->SetMaterial(0,Pieces->GetMaterial(0));
+    TArray<FTransform> Interior;
+    auto Panel=[&](FVector Center,FVector Dimensions)
+    {
+        Interior.Emplace(FQuat::Identity,Center,Dimensions/100.);
+    };
+    // The unpowered car is parked behind closed landing doors.
+    for (double Side : {-1.,1.})
+    {
+        Panel(FVector(Side*116,0,116),FVector(4,228,232));
+        Panel(FVector(Side*108,0,92),FVector(4,170,4));
+        Panel(FVector(Side*42,-108,125),FVector(16,5,21));
+    }
+    Panel(FVector(0,-116,116),FVector(228,4,232));
+    Panel(FVector(0,0,234),FVector(234,234,4));
+    Cabin->AddInstances(Interior,false,false,false);
 }

@@ -114,7 +114,7 @@ def generate(seed):
                 and all(math.hypot(px-sx, py-sy) > clearance + sr for sx, sy, sr, _ in plots))
 
     parcel_sizes = {"mall": (136, 96), "car-lot": (88, 66), "school": (114, 84),
-                    "stadium": (156, 138), "air-reserve":(150,60),"south-base":(122,82),"power-northeast":(94,52),"power-southwest":(118,78),"water-treatment":(84,52),"west-factory": (108, 54), "east-factory": (108, 54), "university": CAMPUS_SIZE, "warehouses": (154, 92), "hangars": (180, 90),
+                    "stadium": (156, 138), "air-reserve":(150,60),"south-base":(122,82),"power-northeast":(94,52),"power-southwest":(118,78),"water-treatment":(84,52),"west-factory": (144, 100), "east-factory": (144, 100), "university": CAMPUS_SIZE, "warehouses": (154, 92), "hangars": (180, 90),
                     "west-entertainment": (106, 74), "east-entertainment": (106, 74)}
     pads = []
     for site in plan["sites"]:

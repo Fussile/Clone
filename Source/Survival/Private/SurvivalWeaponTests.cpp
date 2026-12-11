@@ -287,3 +287,64 @@ bool FSurvivalOpticWindows::RunTest(const FString& Parameters)
     return true;
 }
 #endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "SurvivalCharacter.h"
+#include "SurvivalGear.h"
+#include "SurvivalWeaponMods.h"
+#include "Engine/World.h"
+#include "Components/SpotLightComponent.h"
+#include "GameFramework/InputSettings.h"
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNightEquipmentControlTest, "Survival.Equipment.NightVisionControls",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNightEquipmentControlTest::RunTest(const FString&)
+{
+    TArray<FInputActionKeyMapping> Keys;
+    GetDefault<UInputSettings>()->GetActionMappingByName(TEXT("PersonalLight"),Keys);
+    TestTrue(TEXT("F is mapped to equipment lights"),Keys.ContainsByPredicate(
+        [](const auto& Key){ return Key.Key == EKeys::F; }));
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    auto* Player=World->SpawnActor<ASurvivalCharacter>();
+    if (!TestNotNull(TEXT("Player"),Player)) { World->DestroyWorld(false); return false; }
+    int32 Quad=INDEX_NONE, Binos=INDEX_NONE;
+    for (int32 I=0; I<UE_ARRAY_COUNT(SurvivalGear); ++I)
+    {
+        const FStringView Id(SurvivalGear[I].Id);
+        if (Id==TEXT("quad_night_vision_goggle")) Quad=I;
+        if (Id==TEXT("ir_binoculars")) Binos=I;
+    }
+    Player->ActiveHotbarSlot=0;
+    Player->Toolbelt[0].WeaponId=INDEX_NONE;
+    Player->WornGear={FIntVector(Quad,100,0)};
+    Player->TogglePersonalLight();
+    TestTrue(TEXT("Worn goggles switch on with empty hands"),Player->bNightVisionOn);
+    TestTrue(TEXT("Panoramic goggles select the open view"),Player->WornNightDevice()==ASurvivalCharacter::ENightDevice::Goggles);
+    const int32 Weapon=Player->WeaponItems.AddDefaulted();
+    Player->Toolbelt[0].Item=ESurvivalItem::Rifle;
+    Player->Toolbelt[0].WeaponId=Weapon;
+    auto* Lamp=NewObject<USpotLightComponent>(Player);
+    Player->WhiteLamp=Lamp;
+    for (int32 Mod : {int32(Flashlight),int32(IRIlluminator)})
+    {
+        Player->WeaponItems[Weapon].Mods=1ull<<Mod;
+        Player->TogglePersonalLight();
+        TestTrue(TEXT("F turns on the mounted emitter"),Player->HeldLightOn());
+        TestTrue(TEXT("Goggles stay enabled while the weapon has control"),Player->bNightVisionOn);
+        Player->TogglePersonalLight();
+        TestFalse(TEXT("Second press turns off the emitter"),Player->HeldLightOn());
+        TestFalse(TEXT("Visible spotlight follows its switch"),Lamp->IsVisible());
+    }
+    Player->Toolbelt[0].WeaponId=INDEX_NONE;
+    Player->TogglePersonalLight();
+    TestFalse(TEXT("Holstering returns control to the goggles"),Player->bNightVisionOn);
+    Player->WornGear={FIntVector(Binos,100,0)};
+    Player->TogglePersonalLight();
+    TestTrue(TEXT("Binoculars use the enabled night sensor and restricted aperture"),
+        Player->bNightVisionOn && Player->WornNightDevice()==ASurvivalCharacter::ENightDevice::Binoculars);
+    World->DestroyWorld(false);
+    return true;
+}
+#endif

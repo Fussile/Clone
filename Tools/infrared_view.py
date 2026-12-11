@@ -5,11 +5,19 @@ NAME = "M_InfraredView"
 # The visible scene supplies daylight detail. The surface response supplies a passive image in darkness.
 # IR emitters are evaluated on the visible surface in camera-relative centimetres.
 CODE = """
+    float aperture = 1.;
+    if (BinocularMask > .5)
+    {
+        float2 p = GetViewportUV(Parameters) - .5;
+        p.x *= View.ViewSizeAndInvSize.x / View.ViewSizeAndInvSize.y;
+        float radius = length(float2((abs(p.x)-.085)/.29, p.y/.37));
+        aperture = 1. - smoothstep(.955, 1., radius);
+    }
     float3 luma = float3(.2126, .7152, .0722);
     float visible = saturate(dot(Scene.rgb, luma));
     float albedo = sqrt(saturate(dot(Surface.rgb, luma)));
     float distanceCm = length(ViewPosition);
-    if (distanceCm >= 36000.) return visible * Tint.rgb;
+    if (distanceCm >= 36000.) return aperture * visible * Tint.rgb;
     float geometry = 1 - smoothstep(16000, 36000, distanceCm);
     float3 n = Normal.rgb;
     float form = .5 + .5 * dot(n, float3(.36, -.48, .80));
@@ -29,7 +37,7 @@ CODE = """
         float illumination = cone * response * (1. - smoothstep(0., reach, dist));
         signal += (1. - signal) * illumination * (i == 0 ? .68 : .92);
     }
-    return saturate(signal) * Tint.rgb;
+    return aperture * saturate(signal) * Tint.rgb;
 """
 
 
@@ -37,7 +45,7 @@ def prepare(package):
     assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
     path = package + "/" + NAME
     material = assets.load_asset(path) if assets.does_asset_exist(path) else None
-    if material and assets.get_metadata_tag(material, "InfraredViewRevision") == "1":
+    if material and assets.get_metadata_tag(material, "InfraredViewRevision") == "2":
         return
     if not material:
         material = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
@@ -70,6 +78,9 @@ def prepare(package):
         param.set_editor_property("parameter_name", key)
         param.set_editor_property("default_value", unreal.LinearColor(1,1,1,1) if key == "Tint" else unreal.LinearColor(0,0,0,0))
         inputs[key] = param
+    mask = expr(unreal.MaterialExpressionScalarParameter)
+    mask.set_editor_property("parameter_name", "BinocularMask")
+    inputs["BinocularMask"] = mask
     shader = expr(unreal.MaterialExpressionCustom)
     pins = []
     for key in inputs:
@@ -84,6 +95,6 @@ def prepare(package):
     if not lib.connect_material_property(shader, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR):
         raise RuntimeError("Could not connect infrared view output")
     lib.recompile_material(material)
-    assets.set_metadata_tag(material, "InfraredViewRevision", "1")
+    assets.set_metadata_tag(material, "InfraredViewRevision", "2")
     if not assets.save_loaded_asset(material):
         raise RuntimeError("Could not save infrared view material")

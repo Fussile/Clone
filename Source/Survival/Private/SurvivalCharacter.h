@@ -49,6 +49,7 @@ public:
 
 
     ASurvivalSupplyCrate* FindSupplyCrate(FVector* ImpactPoint = nullptr) const;
+    FString LiftPrompt() const;
     ASurvivalWorldDoor* FindWorldDoor(FVector* ImpactPoint = nullptr) const;
     FSurvivalPlanTarget FindPlan() const;
     FSurvivalMaterials GetPlannedCost() const;
@@ -139,6 +140,7 @@ private:
         uint64 Mods = 0;
         int32 Firearm = INDEX_NONE;
         ESurvivalItem Load=ESurvivalItem::None;
+        bool bLightOn = false;
     };
     TArray<FWeaponInstance> WeaponItems;
     int32 SelectedWeaponId = INDEX_NONE;
@@ -158,10 +160,15 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ScopeSensor;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> AimFocusMaterial;
     bool bTriedInfraredMaterial = false;
-    bool HasNightVisionGear() const;
+    friend class FNightEquipmentControlTest;
+    enum class ENightDevice : uint8 { None, Goggles, Binoculars };
+    ENightDevice WornNightDevice() const;
+    bool bNightVisionOn = false;
+    void TogglePersonalLight();
+    bool HeldLightOn() const;
     void UpdatePersonalLights();
     void UpdateSensorView(FPostProcessSettings& Settings, TObjectPtr<UMaterialInstanceDynamic>& Sensor,
-                          bool bEnabled, bool bPhosphor, const FVector& Eye);
+                          bool bEnabled, bool bPhosphor, const FVector& Eye, bool bBinocularMask = false);
     TWeakObjectPtr<UMeshComponent> LensParent;
     FVector LocalLensCenter = FVector::ZeroVector;
     int32 HeldOptic = INDEX_NONE;

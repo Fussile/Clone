@@ -17,7 +17,7 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "City")
     void FitPanels(UStaticMesh* PanelMesh, double WidthCm, double DepthCm, double HeightCm,
-        double GroundHeightCm, double EntranceWidthCm, const TArray<UMaterialInterface*>& Materials, bool bBreachedCorner = false);
+        double GroundHeightCm, double EntranceWidthCm, const TArray<UMaterialInterface*>& Materials, bool bBreachedCorner = false, bool bRearEscape = false);
 
     UFUNCTION(BlueprintCallable, Category = "City")
     void SetStaticInstances(UStaticMesh* InstanceMesh, const TArray<FTransform>& Transforms);
@@ -25,4 +25,6 @@ public:
 private:
     UPROPERTY(VisibleAnywhere, Category = "City")
     TObjectPtr<UInstancedStaticMeshComponent> Panels;
+    UPROPERTY(VisibleAnywhere, Category = "City")
+    TObjectPtr<UInstancedStaticMeshComponent> WallCollision;
 };

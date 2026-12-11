@@ -34,7 +34,7 @@ DETAIL = (
     ("Props/OfficeDrawer/SM_OfficeDrawer", 5, 1, .9, .7, 1.1),
     ("SM_HospitalBed", 5, 1, 2.1, 1, 1),
     ("Props/OfficeCooler/SM_OfficeCooler", 5, 1, .7, .7, 1.4),
-    ("Props/OfficeWorkstation/SM_OfficeWorkstation", 5, 1, 1.7, .8, 1.4),
+    ("Props/OfficeDeskPC/SM_OfficeDeskPC", 5, 1, 1.7, .8, 1.4),
     ("SM_SchoolDesk", 5, 1, 1.2, .75, .85),
 )
 
@@ -104,7 +104,7 @@ def layouts(plan, height):
     return placed
 
 
-def place(tools):
+def place(tools, only_profile=None):
     import unreal
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     saved = tools.parent/"Saved"/"WorldBake"
@@ -125,11 +125,13 @@ def place(tools):
 
     # All settlement pieces are always loaded so retries also find them in a partially streamed editor.
     prefix = "CrossroadsFaction_"
-    known = {str(tag): a for a in existing for tag in a.tags if str(tag).startswith(prefix)}
+    known = {str(tag): a for a in existing for tag in a.tags if str(tag).startswith(prefix if only_profile is None else f"{prefix}{only_profile}_")}
     def actor(cls, key, label, pos):
         tag = prefix + key
         result = known.pop(tag, None)
-        if not result:
+        if result:
+            result.modify()
+        else:
             result = actors.spawn_actor_from_class(cls, pos)
             if not result:
                 raise RuntimeError("Could not place " + label)
@@ -163,6 +165,8 @@ def place(tools):
         return unreal.Transform(pos-offset,rotation,scale)
 
     for profile, name, x, y, patrol in locations:
+        if only_profile is not None and profile != only_profile:
+            continue
         key = f"{profile}_{int(patrol)}"
         marker = actor(outpost_class, key, name, point(x,y))
         marker.set_editor_property("profile", profile)
@@ -220,6 +224,7 @@ def place(tools):
             bounds = mesh.get_bounding_box()
             span = bounds.max-bounds.min
             sx, sy, sz = w*100/max(.01,span.x), d*100/max(.01,span.y), h*100/max(.01,span.z)
+            if path.endswith("/SM_OfficeDeskPC"): sx=sy=sz=1.
             obj.set_actor_scale3d(unreal.Vector(sx,sy,sz))
             obj.set_actor_location(base-unreal.Vector((bounds.max.x+bounds.min.x)*sx/2,
                                    (bounds.max.y+bounds.min.y)*sy/2,bounds.min.z*sz),False,False)

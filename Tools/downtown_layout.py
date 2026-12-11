@@ -1,5 +1,7 @@
 """Bake the street grid, frontage lots, and abandoned traffic for Crossroads."""
+from array import array
 import math
+import sys
 import random
 
 
@@ -164,53 +166,171 @@ def bake_traffic(routes, sites, blockers, seed):
     return parked
 
 
-def tower_interior(width, depth, levels, style):
+def align_city_foundations(lots, heightmap, size):
+    """Give floor plates and their rear landings clearance above the imported R16 terrain."""
+    pixels = array("H")
+    pixels.frombytes(heightmap.read_bytes())
+    if sys.byteorder != "little":
+        pixels.byteswap()
+    n = math.isqrt(len(pixels))
+    if n < 2 or n*n != len(pixels):
+        raise ValueError(f"Invalid square landscape heightmap: {heightmap}")
+    step_x, step_y = (span/(n-1) for span in size)
+    result = []
+    for lot in lots:
+        if lot["id"].endswith("_outer"):
+            result.append(lot)
+            continue
+        # Include grid vertices next to the footprint so interpolation at its
+        # perimeter, including the fire landing, stays below the finished floor.
+        c, s = math.cos(math.radians(lot["yaw"])), math.sin(math.radians(lot["yaw"]))
+        x, y = lot["x"], lot["y"]
+        w, d = lot["w"]/2, lot["d"]/2
+        reach = math.hypot(w,d+3.)+max(step_x,step_y)*2
+        high = lot["z"]
+        for j in range(max(0,int((size[1]-y-reach)/step_y)), min(n,math.ceil((size[1]-y+reach)/step_y)+1)):
+            dy = size[1]-j*step_y-y
+            for i in range(max(0,int((x-reach)/step_x)), min(n,math.ceil((x+reach)/step_x)+1)):
+                dx = i*step_x-x
+                u, v = c*dx-s*dy, s*dx+c*dy
+                if abs(u)<=w+step_x and -d-step_y<=v<=d+3.+step_y:
+                    high = max(high,(pixels[j*n+i]-32768)/128.+.08)
+        result.append(dict(lot,z=high))
+    return result
+
+
+def tower_interior(width, depth, levels, style, grade_drop=0.):
     """Local mesh placements in metres. The rear stair core has a landing at each end."""
-    core = 4.8
-    run = min(width*.58, 14)
-    landing = (width-run)/2
+    core = 6.4
+    well = 2.14
     rear = depth/2-core/2
     height = levels*3.65
     parts = []
     def part(mesh, x, y, center_z, w, d, h, pitch=0, yaw=0):
         parts.append((mesh, (x,y,center_z), (w,d,h), pitch,yaw))
+    # Continue the bottom fire landing down to grade on sloping lots.
+    # The last tread extends just below the lowest foundation survey point.
+    if grade_drop > .05:
+        steps = math.ceil(grade_drop/.17)
+        rise = grade_drop/steps
+        for step in range(steps):
+            x = -3.05-(step+.5)*.30
+            top = -(step+1)*rise
+            part("slab",x,depth/2+1.56,top-.055,.305,1.4,.11)
+            if step%3 == 0 or step==steps-1:
+                part("wall",x,depth/2+2.24,top+.45,.045,.045,.90)
+        run_length = steps*.30
+        part("wall",-3.05-run_length/2,depth/2+2.24,.90-grade_drop/2,
+             math.hypot(run_length,grade_drop),.05,.05,math.degrees(math.atan2(grade_drop,run_length)))
     for side in (-1,1):
-        part("wall",side*(width/2-.14),0,(height+3.24)/2,.28,depth,height-3.24)
-        part("wall",0,side*(depth/2-.14),(height+3.24)/2,width,.28,height-3.24)
+        part("wall",side*(width/2-.14),0,(height+3.65)/2,.28,depth,height-3.65)
+    part("wall",0,-depth/2+.14,(height+3.65)/2,width,.28,height-3.65)
     for n in range(levels):
-        z = 0 if n==0 else 3.24+(n-1)*3.65
+        z = n*3.65
+        # The escape's full-storey landings sit at x=-2.35. Keep a genuine opening
+        # in the structure AND the visual facade at each occupied level.
+        for left,right in ((-width/2,-3.05),(-1.65,width/2)):
+            part("wall",(left+right)/2,depth/2-.14,z+1.825,right-left,.28,3.65)
+        part("wall",-2.35,depth/2-.14,z+3,1.4,.28,1.30)
+        suite_end=depth*.04
+        suite_depth=depth/2+suite_end
+        apartment=style=="CornerShop" or (style=="StoneFacade" and n%3!=1)
+        finish="hardwood" if n and (apartment or n%3==1) else "ceramic"
+        part(finish,0,-depth/2+suite_depth/2,z+.008,width-.42,suite_depth-.05,.016)
+        part("ceramic",0,(suite_end+depth/2-core)/2,z+.008,width-.42,depth/2-core-suite_end,.016)
+        # A short threshold bridges the facade reveal to the outboard escape landing.
+        part("stainless",-2.35,depth/2+.065,z-.04,1.42,.17,.08)
         if n:
             part("slab",0,-core/2,z-.12,width,depth-core,.24)
+            part("slab",0,depth/2-.77,z-.12,width,1.54,.24)
+            centre=rear-.77
+            def strip(x0,x1,y0,y1):
+                part("slab",(x0+x1)/2,(y0+y1)/2,z-.12,x1-x0,y1-y0,.24)
+            strip(-width/2,-well,depth/2-core,depth/2-1.54)
+            east=width/2-(2.84 if levels>=5 else 0.)
+            strip(well,east,depth/2-core,depth/2-1.54)
+            strip(-well,well,depth/2-core,centre-well)
+            strip(-well,well,centre+well,depth/2-1.54)
+            if levels>=5:
+                strip(east,width/2,depth/2-core,depth/2-core+.40)
+                strip(east,width/2,depth/2-core+3.12,depth/2-1.54)
+            # Guards around the well leave the rear landing open to the corridor.
+            for yoff in (-well,well):
+                for lo,hi in ((-well,-.62),(.62,well)) if yoff>0 else ((-well,well),):
+                    part("stainless",(lo+hi)/2,centre+yoff,z+1.,hi-lo,.045,.055)
+                    part("stainless",lo,centre+yoff,z+.5,.045,.045,1.)
+                    part("stainless",hi,centre+yoff,z+.5,.045,.045,1.)
             for side in (-1,1):
-                part("slab",side*(run+landing)/2,rear,z-.12,landing,core,.24)
-            # Two rooms with independent openings onto the stair-side corridor.
+                part("stainless",side*well,centre,z+1.,.045,2*well,.055)
+            # A cross corridor serves both suites without passing through desks or beds.
             for side in (-1,1):
-                for offset in (-1,1):
-                    span = width/4-.95
-                    part("wall",side*width/4+offset*(span/2+.95),-depth*.03,
-                         z+1.57,span,.18,3.14)
-            part("wall",0,-depth*.265,z+1.57,.18,depth*.47,3.14)
+                cx=side*width/4
+                for edge in (-1,1):
+                    span=width/4-.89
+                    part("plaster",cx+edge*(span/2+.89),depth*.04,z+1.55,span,.16,3.10)
+            part("plaster",0,-depth*.23,z+1.55,.16,depth*.54,3.10)
             for side in (-1,1):
-                mesh = ("bed" if style=="StoneFacade" else "shelf" if style=="CornerShop" else "desk")
-                part(mesh,side*width*.29,-depth*.25,z+.6,2.2,1,1.2)
-                if mesh == "bed":
-                    part("desk",side*width*.14,-depth*.36,z+.48,1.4,.75,.96)
-                elif mesh == "desk" and n%3==0:
-                    part("desk",side*width*.14,-depth*.34,z+.58,2,1,1.16)
-                elif mesh == "shelf":
-                    part("shelf",side*width*.13,-depth*.30,z+.8,1.9,.75,1.6)
-                part("files",side*width*.39,depth*.12,z+.75,1.2,.7,1.5)
+                x=side*width*.29
+                part("hardwood",side*(width/2-.23),-depth*.23,z+.12,.13,depth*.50,.24)
+                # An entry console and a place to put down bags sit inside each suite.
+                part("hardwood",side*width*.10,-depth*.07,z+.41,1.35,.43,.82)
+                part("Mug",side*width*.10,-depth*.07,z+.88,.10,.10,.12)
+                if style=="CornerShop" or (style=="StoneFacade" and n%3!=1):
+                    part("linen",x,-depth*.29,z+.37,1.52,2.1,.60)
+                    part("linen",side*width*.22,-depth*.07,z+.24,1.75,.7,.48)
+                    part("linen",side*width*.22,-depth*.07-.29,z+.64,1.75,.15,.37)
+                    part("Wardrobe",side*width*.39,-depth*.16,z+.9,1.15,.6,1.8)
+                    part("DiningTable",side*width*.17,-depth*.21,z+.38,1.45,.82,.76)
+                    part("DiningChair",side*width*.17,-depth*.21+.80,z+.45,.48,.48,.90)
+                    part("Range",side*width*.40,-depth*.37,z+.44,.8,.7,.88)
+                    part("stainless",side*width*.40,-depth*.37+.98,z+.46,.74,1.14,.92)
+                    part("Refrigerator",side*width*.40,-depth*.37+2.02,z+.91,.78,.74,1.82)
+                    part("Mug",side*width*.17,-depth*.21,z+.82,.1,.1,.12)
+                elif n%3==1:
+                    part("files",side*width*.39,-depth*.11,z+.73,1.8,.55,1.46)
+                    part("stainless",side*width*.38,-depth*.36,z+.46,1.8,.65,.92)
+                    part("CoffeeMaker",side*width*.38,-depth*.36,z+1.12,.32,.34,.4)
+                    part("DiningTable",x,-depth*.24,z+.40,2.9,1.25,.80)
+                    for end in (-1,1):
+                        part("DiningChair",x+end*.78,-depth*.24+.95,z+.46,.52,.52,.92)
+                        part("DiningChair",x+end*.78,-depth*.24-.95,z+.46,.52,.52,.92,0,180)
+                else:
+                    for dy in (-depth*.28,-depth*.12):
+                        part("desk",x,dy,z+.62,1.56,.79,1.24)
+                        part("DiningChair",x,dy+.91,z+.45,.52,.52,.90)
+                    part("files",side*width*.40,-depth*.15,z+.83,1.5,.65,1.66)
+                    part("CoffeeMaker",side*width*.17,-depth*.35,z+1.08,.33,.33,.4)
+                    part("timber",side*width*.17,-depth*.35,z+.44,.9,.65,.88)
+        # The square well is open through all levels. A 30-degree level landing
+        # meets the rear corridor, and the other 330 degrees hold 22 risers.
+        centre=rear-.77
+        inner,outer=.59,2.10
+        half=math.radians(7.5)
+        radial=(inner*math.cos(half)+outer)/2
+        tread_size=(outer-inner*math.cos(half),2*outer*math.sin(half),.10)
+        def tread(angle,top):
+            a=math.radians(angle)
+            part("HelicalTread",radial*math.cos(a),centre+radial*math.sin(a),top-.05,
+                 *tread_size,yaw=-angle)
+        for angle in (82.5,97.5): tread(angle,z)
+        part("stainless",0,centre+2.14,z-.05,1.09,.60,.10)
         if n+1<levels:
-            rise = 3.24 if n==0 else 3.65
-            direction = 1 if n%2==0 else -1
-            angle = math.atan2(rise,run)
-            part("slab",direction*.12*math.sin(angle),rear-direction*1.15,
-                 z+rise/2-.12*math.cos(angle), math.hypot(run,rise),2.25,.24,
-                 math.degrees(angle),0 if direction==1 else 180)
+            for i in range(22):
+                angle=105+(i+.5)*15
+                a=math.radians(angle)
+                top=z+(i+1)*3.65/22
+                tread(angle,top)
+                for radius in (.65,2.04):
+                    x,y=radius*math.cos(a),centre+radius*math.sin(a)
+                    if i%2==0 or i==21:
+                        part("stainless",x,y,top+.47,.044,.044,.94)
+                    chord=2*radius*math.sin(half)
+                    part("stainless",x,y,top+.94,math.hypot(chord,3.65/22),.045,.05,
+                         math.degrees(math.atan2(3.65/22,chord)),-angle-90)
     return parts
 
 
-def stamp_city(lots, blockers, box, facade, prop, door, cache, furnishing, tower, church, ladder, palette, home):
+def stamp_city(lots, blockers, box, facade, prop, door, cache, furnishing, tower, church, ladder, palette, home, access, authored=None):
     church_lot = min((lot for lot in lots if min(lot["w"],lot["d"]) >= 27),
                      key=lambda lot: math.hypot(lot["x"]-2451,lot["y"]-2069),default=None)
     for lot in lots:
@@ -228,7 +348,24 @@ def stamp_city(lots, blockers, box, facade, prop, door, cache, furnishing, tower
 
         slab("_base", "City block foundation", 0, 0, lot["base"], w, d, z-lot["base"], "concrete")
         rise = z-lot["road_z"]
-        if rise > .17:
+        if rise > .50 and not lot["id"].endswith("_outer"):
+            # Steep streets get a side approach along the frontage. Keep the bottom
+            # tread at street height and a level landing directly outside the lobby.
+            steps = math.ceil(rise/.17)
+            tread = .30
+            high_end = 1.18
+            low_end = high_end+steps*tread
+            west = -w/2-.20
+            east = w/2+.20
+            slab("_entry_landing","Lobby landing",(west+high_end)/2,-d/2-1.15,
+                 z-.18,high_end-west,2.3,.18,"concrete")
+            for step in range(steps):
+                top = z-(step+1)*rise/steps
+                slab(f"_approach_step_{step}","Lobby approach step",high_end+(step+.5)*tread,-d/2-1.15,
+                     top-.18,tread+.005,2.3,.18,"concrete")
+            slab("_lower_walk","Lower sidewalk",(low_end+east)/2,-d/2-1.15,
+                 lot["road_z"]-.18,east-low_end,2.3,.18,"concrete")
+        elif rise > .17:
             run = lot["setback"]
             pitch = math.atan2(rise,run)
             slab("_entry_ramp", "Lobby approach", 0, -d/2-run/2,
@@ -253,30 +390,35 @@ def stamp_city(lots, blockers, box, facade, prop, door, cache, furnishing, tower
 
         height = lot["levels"]*3.65
         wall = "classical_civic" if style == "StoneFacade" else "modern"
-        shell_only = lot["levels"] >= 5
+        shell_only = bool(authored and authored(key+"_panels",style,w,d,height,3.65,1.75))
         # A few damaged corners alternate with intact street frontages.
         breach = shell_only and sum(map(ord,lot["id"])) % 4 == 0
         # Make the street-level recessed foyer reachable through a real door.
         for side in (-1, 1):
             slab(f"_foyer_{side}", "Foyer side wall", side*(w/2-.13), 0,
-                 z, .26, d, 3.24, wall)
+                 z, .26, d, 3.65, wall)
             gap = 3. if breach and side==1 else 0.
             u = side*(w+1.75)/4-gap/2
             slab(f"_front_{side}", "Retail display backing", u, -d/2+.22,
-                 z, (w-1.75)/2-gap, .42, 3.24, wall)
+                 z, (w-1.75)/2-gap, .42, 3.65, wall)
         door(key+"_foyer_door", "Lobby door", *point(0,-d/2), z, 1.75, 2.35, yaw=yaw)
-        slab("_lintel", "Lobby door lintel", 0, -d/2+.22, z+2.35, 1.75, .42, .89, wall)
-        slab("_rear_wall", "Service wall", 0, d/2-.14, z, w, .28, 3.24, wall)
+        slab("_lintel", "Lobby door lintel", 0, -d/2+.22, z+2.35, 1.75, .42, 1.30, wall)
         if shell_only:
+            slab("_rear_wall","Service wall",0,d/2-.14,z,w,.28,3.65,wall)
             # Leave a weather-tight shell and the street entrance for authored interiors.
             slab("_roof_cap", "Roof", 0, 0, z+height, w, d, .22, "dark_trim")
             facade(key+"_panels", style, x,y,z,w,d,height,yaw,3.65,1.75,breach=breach)
             continue
-        tower(key, x, y, z, yaw, wall, tower_interior(w, d, lot["levels"], lot["facade"]))
+        tower(key, x, y, z, yaw, wall, tower_interior(w, d, lot["levels"], lot["facade"], z-lot["base"]))
 
         # Fit the ground-floor program ahead of the rear stair landings.
-        d -= 4.8
-        x, y = point(0, -2.4)
+        access(key+"_escape","escape",*point(0,d/2+1.56),z,yaw,lot["levels"])
+        for n in range(lot["levels"]):
+            door(key+f"_escape_exit_{n}","Fire exit",*point(-2.35,d/2-.14),z+n*3.65,1.37,2.25,yaw=yaw,finish="petrol")
+        if lot["levels"]>=5:
+            access(key+"_lift","lift",*point(w/2-1.42,d/2-6.4+.40+1.36),z,yaw,lot["levels"])
+        d -= 6.4
+        x, y = point(0, -3.2)
 
         def furnish(suffix, label, mesh, u, v, size, facing=0):
             furnishing(key+"_"+suffix, label, mesh, *point(u, v), z, size, yaw+facing)
@@ -295,6 +437,10 @@ def stamp_city(lots, blockers, box, facade, prop, door, cache, furnishing, tower
             furnish("till", "Checkout desk", "desk", -w*.29, -d*.37, (2.2,.85,1.05))
             furnish("delivery", "Stockroom shelving", "shelf", -w*.24, d*.34, (w*.33,1,2))
             furnish("packing", "Receiving bench", "desk", w*.33, d*.36, (2.1,.9,1.1))
+            furnish("display_table","Food display","DiningTable",w*.31,-d*.20,(1.5,.8,.76))
+            for index,mesh in enumerate(("Preserves","Loaf","SodaBottle")):
+                furnishing(key+"_goods_"+mesh,mesh,mesh,*point(w*.31+(index-1)*.40,-d*.20),z+.76,
+                           ((.13,.13,.17),(.32,.15,.13),(.085,.085,.25))[index],yaw)
             reward, profile = "Stockroom provisions", "FOOD"
         elif style == "StoneFacade":
             partition("waiting", -d*.05, -w/2, w/2, 0)
@@ -311,6 +457,9 @@ def stamp_city(lots, blockers, box, facade, prop, door, cache, furnishing, tower
                 slab(f"_waiting_seat_{i}", "Waiting bench", w*.29, -d*(.20+i*.13),
                      z, 2.3,.62,.45,"timber")
             furnish("exam_files", "Medical records", "files", w*.35, d*.40, (1.6,.65,1.4))
+            for side in (-1,1):
+                slab(f"_prep_{side}","Exam preparation counter",side*w*.40,d*.20,z,.76,2.0,.9,"stainless")
+                furnish(f"stool_{side}","Exam room chair","DiningChair",side*w*.22,d*.25,(.52,.52,.9))
             reward, profile = "Clinic supply case", "MEDICAL"
         else:
             partition("records", d*.14, -w/2, w/2, -w*.21)
@@ -322,11 +471,14 @@ def stamp_city(lots, blockers, box, facade, prop, door, cache, furnishing, tower
             furnish("files", "Record cabinets", "files", w*.27, d*.34, (2.2,.72,1.85))
             furnish("sorting", "Records sorting desk", "desk", -w*.20, d*.32, (2.4,1,1.1))
             furnish("public_files", "Intake filing cabinet", "files", -w*.39, -d*.32, (1.5,.65,1.45))
+            for side in (-1,1):
+                furnish(f"desk_chair_{side}","Office desk chair","DiningChair",side*w*.24,-d*.15-.92,(.52,.52,.9))
+                furnish(f"waiting_chair_{side}","Public waiting chair","DiningChair",side*w*.13,-d*.32,(.54,.53,.9),180)
             reward, profile = "Archive supply case", "OFFICE"
-        original_center = point(0, 2.4)
+        original_center = point(0, 3.2)
         loot_position = point(-w*.36, d*.43)
         x, y = original_center
-        d += 4.8
+        d += 6.4
         # A hatch over the rear landing connects the last occupied floor to the roof.
         hatch_u, hatch_v = -w/2+2.4, d/2-2.4
         left,right = -w/2-.18,w/2+.18
@@ -337,9 +489,9 @@ def stamp_city(lots, blockers, box, facade, prop, door, cache, furnishing, tower
             ("east",hatch_u+1,right,hatch_v-1,hatch_v+1)):
             slab("_roof_"+tag,"Roof slab",(u0+u1)/2,(v0+v1)/2,z+height,
                  u1-u0,v1-v0,.34,"dark_trim")
-        last_floor = z+3.24+(lot["levels"]-2)*3.65
+        last_floor = z+(lot["levels"]-1)*3.65
         ladder(key+"_ladder",*point(hatch_u,hatch_v),last_floor,z+height+.34,yaw)
-        facade(key+"_panels", style, x, y, z, w, d, height, yaw, 3.24, 1.75)
+        facade(key+"_panels", style, x, y, z, w, d, height, yaw, 3.65, 1.75, escape=True)
         cache(key+"_lobby_cache", reward, *loot_position, z,
               profile=profile, chance=82)
 

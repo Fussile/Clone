@@ -55,6 +55,7 @@
 #include "SurvivalSidearm.h"
 #include "SurvivalSupplyCrate.h"
 #include "SurvivalWorldDoor.h"
+#include "SurvivalAccessModule.h"
 #include "SurvivalZombie.h"
 #include "SurvivalWildlife.h"
 #include "SurvivalResident.h"
@@ -450,6 +451,7 @@ void ASurvivalCharacter::UpdateSurvivorAnimation(float DeltaSeconds)
 void ASurvivalCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
     Super::SetupPlayerInputComponent(PlayerInputComponent);
+    PlayerInputComponent->BindAction(TEXT("PersonalLight"),IE_Pressed,this,&ASurvivalCharacter::TogglePersonalLight);
     PlayerInputComponent->BindAxis(TEXT("SwimVertical"), this, &ASurvivalCharacter::SwimVertical);
 #if WITH_EDITOR
     PlayerInputComponent->BindKey(EKeys::F7, IE_Pressed, this, &ASurvivalCharacter::ToggleAttachmentFitting);
@@ -812,6 +814,15 @@ ASurvivalWorldDoor* ASurvivalCharacter::FindWorldDoor(FVector* ImpactPoint) cons
         *ImpactPoint = Hit.ImpactPoint;
     }
     return Cast<ASurvivalWorldDoor>(Hit.GetActor());
+}
+
+FString ASurvivalCharacter::LiftPrompt() const
+{
+    FHitResult Hit;
+    if (FindWorldAimHit(InteractReach,Hit))
+        if (auto* Lift=Cast<ASurvivalAccessModule>(Hit.GetActor()); Lift && Lift->IsLift())
+            return TEXT("Elevator out of service");
+    return {};
 }
 
 void ASurvivalCharacter::ServerToggleWorldDoor_Implementation(ASurvivalWorldDoor* Door,
@@ -2094,7 +2105,7 @@ void ASurvivalCharacter::UpdateScopeCapture(float Blend, bool bVariable)
     }
     ScopeCapture->SetWorldRotation(WeaponAimDirection().Rotation());
     const bool bIRScope = HeldOptic == IRSight || HeldOptic == ThermalSight;
-    const bool bGoggles = HasNightVisionGear();
+    const bool bGoggles = bNightVisionOn && WornNightDevice() != ENightDevice::None;
     UpdateSensorView(ScopeCapture->PostProcessSettings, ScopeSensor, bIRScope || bGoggles,
         bGoggles && !bIRScope, ScopeCapture->GetComponentLocation());
     ScopeCapture->CaptureSceneDeferred();
@@ -4653,7 +4664,9 @@ void ASurvivalCharacter::RefreshAttachments()
             else if (Index == ReflexSight || Index == BowSight) Art = TEXT("ReflexWindow");
             else if (Index == ThermalSight) Art = TEXT("ThermalSight");
             else if (Mod.Slot == EWeaponMount::Laser || Index == IRIlluminator) Art = TEXT("PEQ15");
+            const int32 PreviousParts = AttachmentMeshes.Num();
             Mount(Index, Art);
+            if (AttachmentMeshes.Num() == PreviousParts) continue;
             const bool bLaser = Mod.Slot == EWeaponMount::Laser;
             if (bPreview || !IsLocallyControlled() || (!bLaser && Mod.Slot != EWeaponMount::Light)) continue;
             const bool bInfrared = Index == IRLaser || Index == IRIlluminator;
@@ -4686,6 +4699,7 @@ void ASurvivalCharacter::RefreshAttachments()
                     Light->SetIntensityUnits(ELightUnits::Candelas);
                     Light->SetInverseExposureBlend(0.f);
                     Light->SetIntensity(1200.f);
+                    Light->SetVisibility(WeaponItems[InstanceId].bLightOn);
                     WhiteLamp = Light;
                 }
             }
